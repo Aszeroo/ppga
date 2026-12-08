@@ -4,6 +4,8 @@ import { createClient, type Session } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 
+import { LOGIN_HANDLE_PATTERN, LOGIN_HANDLE_SUFFIX } from '../loginHandle'
+
 /**
  * Ticket #3 server-side Auth module: login, logout and change-password all run
  * here. The client-side browser only ever reaches the anon key; the session is
@@ -20,7 +22,7 @@ const studentIdLoginSchema = z
   .trim()
   .min(3)
   .max(50)
-  .regex(/^[a-z0-9._-]+$/i)
+  .regex(LOGIN_HANDLE_PATTERN)
 
 export const loginFormSchema = z
   .object({
@@ -46,7 +48,7 @@ export interface AuthResult {
 
 /** Synthetic email from a login handle — the whole point of the scheme. */
 export function syntheticEmail(handle: string): string {
-  return `${handle.toLowerCase()}@ppga.local`
+  return `${handle.toLowerCase()}${LOGIN_HANDLE_SUFFIX}`
 }
 
 /** Raw HTTP call the Supabase Auth service expects (PUT /auth/v1/user).
