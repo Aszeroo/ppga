@@ -35,6 +35,7 @@ function renderBoard() {
           label_en: 'Chapter 1',
           present_count: 0,
           early_count: 0,
+          early_submission_count: 2,
           behavior_total: 0,
           xp_total: 0,
           records: [],
@@ -51,7 +52,7 @@ function renderBoard() {
   )
 }
 
-test('the XP preview follows present, early and behaviour, and early only enables while present', () => {
+test('the XP preview follows present, early, early submission and behaviour; both early toggles only enable while present', () => {
   const { container } = renderBoard()
   const preview = () => container.querySelector('[data-ppg-attendance-xp]')?.textContent ?? ''
 
@@ -59,24 +60,45 @@ test('the XP preview follows present, early and behaviour, and early only enable
 
   const present = container.querySelector(`[data-ppg-attendance-present="${LEARNER_A}"]`) as HTMLInputElement
   const early = container.querySelector(`[data-ppg-attendance-early="${LEARNER_A}"]`) as HTMLInputElement
+  const earlySubmission = container.querySelector(
+    `[data-ppg-attendance-early-submission="${LEARNER_A}"]`,
+  ) as HTMLInputElement
   const behavior = container.querySelector(`[data-ppg-attendance-behavior="${LEARNER_A}"]`) as HTMLSelectElement
 
   expect(early.disabled).toBe(true)
+  expect(earlySubmission.disabled).toBe(true)
 
   fireEvent.click(present)
   expect(early.disabled).toBe(false)
+  expect(earlySubmission.disabled).toBe(false)
   expect(preview()).toContain('10 XP')
 
   fireEvent.click(early)
   expect(preview()).toContain('15 XP')
 
+  fireEvent.click(earlySubmission)
+  expect(preview()).toContain('20 XP')
+
   fireEvent.change(behavior, { target: { value: '10' } })
-  expect(preview()).toContain('25 XP')
+  expect(preview()).toContain('30 XP')
 
   fireEvent.click(present)
   expect(early.disabled).toBe(true)
   expect(early.checked).toBe(false)
+  expect(earlySubmission.disabled).toBe(true)
+  expect(earlySubmission.checked).toBe(false)
   expect(preview()).toContain('10 XP')
+})
+
+test('the saved early-submission count shows in the session card and history', () => {
+  const { container } = renderBoard()
+  const session = container.querySelector(`[data-ppg-attendance-session="${SESSION}"]`)
+  expect(session?.textContent).toContain('ส่งงานเร็ว 2')
+
+  const history = container.querySelector(`[data-ppg-attendance-history="${SESSION}"]`)
+  const cells = history?.querySelectorAll('td') ?? []
+  // date, chapter, present, early, early submission, XP
+  expect(cells[4]?.textContent).toBe('2')
 })
 
 test('search filters the roster by name or student id and restores every row when cleared', () => {

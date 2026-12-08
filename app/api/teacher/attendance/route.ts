@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
         learnerId: row.learner_id,
         present: row.present,
         earlyBird: row.early_bird,
+        earlySubmission: row.early_submission,
         behaviorPoints: row.behavior_points,
       })),
     ),
