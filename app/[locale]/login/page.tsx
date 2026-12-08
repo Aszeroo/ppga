@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { useTranslations } from 'next-intl'
 
 import { LanguageSelectorPill } from '../../../components/LanguageSelectorPill'
+import { LOGIN_HANDLE_PATTERN, normalizeLoginIdentifier } from '../../../lib/loginHandle'
 
 /**
  * Ticket #3 login page — client-side submit so the POST body is JSON (the API
@@ -31,7 +32,7 @@ const identifierSchema = z
   .trim()
   .min(3)
   .max(50)
-  .regex(/^[a-z0-9._-]+$/i)
+  .regex(LOGIN_HANDLE_PATTERN)
 
 const formSchema = z
   .object({
@@ -55,15 +56,22 @@ export default function LoginPage() {
     ) => {
       event.preventDefault()
       const form = new FormData(event.currentTarget)
+      // The server accepts the bare handle, its internal email form, any
+      // casing and surrounding whitespace. The client gate must not reject
+      // what the server accepts, so normalise before the Zod parse.
       const parsed = formSchema.safeParse({
-        identifier: form.get('identifier') ?? '',
+        identifier: normalizeLoginIdentifier(String(form.get('identifier') ?? '')),
         password: form.get('password') ?? '',
       })
       if (!parsed.success) {
         setBusy(false)
-        setMessage(
-          parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join(' · '),
-        )
+        if (parsed.error.issues.some((issue) => issue.path[0] === 'identifier')) {
+          setMessage(t('identifierError'))
+        } else {
+          setMessage(
+            parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join(' · '),
+          )
+        }
         return
       }
 
@@ -77,13 +85,28 @@ export default function LoginPage() {
           const result = await res.json()
           if (result.ok && result.redirect) {
             window.location.href = result.redirect
-          } else {
-            setMessage(result.detail ?? `HTTP ${res.status}`)
+            return
           }
+          const detail = typeof result.detail === 'string' ? result.detail : ''
+          // A throttled refusal (429, or the guard's own detail string) speaks
+          // the localised copy; the guard's `Retry-After` header drives the
+          // optional wait time (0 = omit it).
+          if (res.status === 429 || /too many attempts|throttl/i.test(detail)) {
+            const retryAfter = Number.parseInt(res.headers.get('Retry-After') ?? '', 10)
+            const seconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 0
+            setMessage(t('throttled', { seconds }))
+            return
+          }
+          if (/Invalid login credentials/i.test(detail)) {
+            setMessage(t('invalidCredentials'))
+            return
+          }
+          // Every other server detail stays verbatim (the existing contract).
+          setMessage(result.detail ?? `HTTP ${res.status}`)
         })
         .catch(() => setMessage('network error'))
     },
-    [],
+    [t],
   )
 
   /**
@@ -131,10 +154,17 @@ export default function LoginPage() {
                 name="identifier"
                 className="ppg-input"
                 placeholder={t('identifierPlaceholder')}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-describedby="identifier-hint"
                 required
                 minLength={3}
                 maxLength={50}
               />
+              <p id="identifier-hint" className="ppg-title-sub">
+                {t('identifierHint')}
+              </p>
             </div>
             <div className="ppg-login-field">
               <label className="ppg-field-label" htmlFor="password">{t('password')}</label>
@@ -144,6 +174,7 @@ export default function LoginPage() {
                 type="password"
                 className="ppg-input"
                 placeholder={t('passwordPlaceholder')}
+                autoComplete="current-password"
                 required
                 minLength={8}
                 maxLength={72}

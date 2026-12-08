@@ -16,6 +16,7 @@ import {
   newSessionCookieJar,
   syntheticEmail,
 } from '../../../../lib/sup/auth'
+import { normalizeLoginIdentifier } from '../../../../lib/loginHandle'
 
 /**
  * Ticket #3 login: a learner/teacher/admin signs in with their provisioned
@@ -40,7 +41,21 @@ export async function POST(req: NextRequest) {
     .json()
     .catch(() => ({}) as never)
 
-  const parsed = loginFormSchema.safeParse(body)
+  // Tolerate the internal email form (and case/whitespace) BEFORE validation:
+  // `ploenta`, `Ploenta`, `ploenta@ppga.local` and surrounding whitespace all
+  // become the bare handle. Any OTHER `@domain` survives normalisation and the
+  // pattern check rejects it. Authentication semantics are unchanged.
+  const normalizedBody =
+    body !== null &&
+    typeof body === 'object' &&
+    typeof (body as Record<string, unknown>).identifier === 'string'
+      ? {
+          ...(body as Record<string, unknown>),
+          identifier: normalizeLoginIdentifier((body as Record<string, unknown>).identifier as string),
+        }
+      : body
+
+  const parsed = loginFormSchema.safeParse(normalizedBody)
 
   if (!parsed.success) {
     return NextResponse.json({

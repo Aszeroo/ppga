@@ -127,6 +127,29 @@ test('login renders the design card standalone: wordmark heading, welcome, two-l
   }
 })
 
+test('login accepts the internal email form: hint + autofill attributes live on the same ids', () => {
+  for (const locale of ['th', 'en'] as ('th' | 'en')[]) {
+    const m = messagesFor(locale)
+    const { container } = render(
+      <NextIntlClientProvider locale={locale} messages={m}>
+        <LoginPage />
+      </NextIntlClientProvider>,
+    )
+    const identifier = container.querySelector('#identifier') as HTMLInputElement
+    const password = container.querySelector('#password') as HTMLInputElement
+    // Password managers should offer the account, never capitalise the handle.
+    expect(identifier.getAttribute('autocomplete')).toBe('username')
+    expect(identifier.getAttribute('autocapitalize')).toBe('none')
+    expect(identifier.getAttribute('spellcheck')).toBe('false')
+    expect(password.getAttribute('autocomplete')).toBe('current-password')
+    // The hint sits under the field and the input points at it.
+    const hint = container.querySelector('#identifier-hint')
+    expect(hint?.textContent).toBe(m.login.identifierHint)
+    expect(identifier.getAttribute('aria-describedby')).toBe('identifier-hint')
+    cleanup()
+  }
+})
+
 test('logout rides the same standalone card idiom with the #3 mechanics intact', () => {
   for (const locale of ['th', 'en'] as ('th' | 'en')[]) {
     const m = messagesFor(locale)
@@ -161,6 +184,12 @@ test('the title screens keep the #3 mechanics and the toggle never rides them (s
   const logout = fs.readFileSync('app/[locale]/logout/page.tsx', 'utf8')
   expect(login).toContain("fetch('/api/auth/login'")
   expect(login).toContain('formSchema.safeParse')
+  // The client normalises (bare handle / internal email / casing) BEFORE its
+  // Zod gate, exactly as the route does before its own schema.
+  expect(login).toContain('normalizeLoginIdentifier(')
+  const route = fs.readFileSync('app/api/auth/login/route.ts', 'utf8')
+  expect(route).toContain('normalizeLoginIdentifier(')
+  expect(route.indexOf('normalizeLoginIdentifier(')).toBeLessThan(route.indexOf('loginFormSchema.safeParse'))
   expect(logout).toContain("fetch('/api/auth/logout'")
   expect(logout).toContain('{ confirm: true }')
   const shell = fs.readFileSync('components/Shell.tsx', 'utf8')
