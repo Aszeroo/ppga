@@ -62,6 +62,7 @@ interface MutationResponse {
   saved?: number
   present?: number
   early?: number
+  early_submission?: number
   xp_total?: number
 }
 
@@ -139,7 +140,7 @@ export function AttendanceBoard({
 
   function patchRow(
     learnerId: string,
-    patch: Partial<Pick<AttendanceDraftRow, 'present' | 'earlyBird' | 'behaviorPoints'>>,
+    patch: Partial<Pick<AttendanceDraftRow, 'present' | 'earlyBird' | 'earlySubmission' | 'behaviorPoints'>>,
   ) {
     if (!selected) return
     const sessionId = selected.id
@@ -201,6 +202,7 @@ export function AttendanceBoard({
           label_en: chapterTitle(createChapter),
           present_count: 0,
           early_count: 0,
+          early_submission_count: 0,
           behavior_total: 0,
           xp_total: 0,
           records: [],
@@ -238,6 +240,7 @@ export function AttendanceBoard({
         t('savedLine', {
           present: data.present ?? 0,
           early: data.early ?? 0,
+          earlySubmission: data.early_submission ?? 0,
           xp: data.xp_total ?? 0,
         }),
       )
@@ -355,6 +358,7 @@ export function AttendanceBoard({
                         {t('sessionSummary', {
                           present: session.present_count,
                           early: session.early_count,
+                          earlySubmission: session.early_submission_count,
                           xp: session.xp_total,
                         })}
                       </span>
@@ -442,6 +446,21 @@ export function AttendanceBoard({
                             />
                             <span>{t('early')}</span>
                           </label>
+                          <label
+                            className={`ppg-attendance-toggle${row.present ? '' : ' ppg-attendance-toggle-disabled'}`}
+                            htmlFor={`att_early_submission_${row.learnerId}`}
+                          >
+                            <input
+                              id={`att_early_submission_${row.learnerId}`}
+                              type="checkbox"
+                              checked={row.earlySubmission}
+                              disabled={!row.present}
+                              onChange={(event) =>
+                                patchRow(row.learnerId, { earlySubmission: event.target.checked })}
+                              data-ppg-attendance-early-submission={row.learnerId}
+                            />
+                            <span>{t('earlySubmission')}</span>
+                          </label>
                           <label className="ppg-attendance-behavior" htmlFor={`att_behavior_${row.learnerId}`}>
                             <span className="ppg-attendance-behavior-label">{t('behavior')}</span>
                             {/* ds-allow-native-select: deliberate native select, fixed 0/5/10 choice. */}
@@ -501,6 +520,7 @@ export function AttendanceBoard({
                     <th scope="col">{t('colChapter')}</th>
                     <th scope="col">{t('colPresent')}</th>
                     <th scope="col">{t('colEarly')}</th>
+                    <th scope="col">{t('colEarlySubmission')}</th>
                     <th scope="col">{t('colXp')}</th>
                   </tr>
                 </thead>
@@ -515,6 +535,7 @@ export function AttendanceBoard({
                       </td>
                       <td>{session.present_count}</td>
                       <td>{session.early_count}</td>
+                      <td>{session.early_submission_count}</td>
                       <td>{session.xp_total}</td>
                     </tr>
                   ))}

@@ -49,9 +49,10 @@ export interface AttendanceMutationResult {
   saved?: number
   present?: number
   early?: number
+  early_submission?: number
   behavior_points?: number
   xp_total?: number
-  awarded?: { present: number; early: number; behavior: number }
+  awarded?: { present: number; early: number; early_submission: number; behavior: number }
 }
 
 export async function createAttendanceSession(input: {
@@ -88,6 +89,7 @@ export async function saveAttendance(input: {
     learner_id: string
     present: boolean
     early_bird: boolean
+    early_submission: boolean
     behavior_points: number
   }>
 }): Promise<AttendanceMutationResult> {
