@@ -56,7 +56,7 @@
 .ppg-attendance-session-date {
   font-family: var(--font-ppg-display), var(--font-ppg-body);
   font-size: 0.8rem;
-  color: var(--ppg-pink-300);
+  color: var(--ppg-pink-ink);
 }
 
 .ppg-attendance-session-chapter {

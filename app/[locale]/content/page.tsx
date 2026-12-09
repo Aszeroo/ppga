@@ -45,7 +45,7 @@ async function GateStatus() {
           className="ppg-heading ppg-heading-text"
           style={{
             fontFamily: 'var(--font-ppg-display), var(--font-ppg-body)',
-            color: 'var(--ppg-pink-300)',
+            color: 'var(--ppg-pink-ink)',
             fontSize: '28px',
             fontWeight: 800,
           }}

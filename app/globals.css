@@ -132,7 +132,7 @@
   /* ── component state surfaces (locked / available) ──────────────────
    *─ */
   --ppg-state-locked-bg: var(--ppg-gray-100);
-  --ppg-state-locked-fg: var(--ppg-status-locked);
+  --ppg-state-locked-fg: var(--ppg-muted);
   --ppg-state-locked-stripe: repeating-linear-gradient(
     45deg,
     var(--ppg-gray-100) 0,
@@ -178,9 +178,14 @@ body {
  * stripes below are a visual *secondary* cue, the locked state is announced
  * with `aria-disabled/ aria-label` and an `“Locked”` text prefix.
  */
+/* Locked is a QUIET card, not a hazard stripe: the diagonal pattern painted
+ * over the whole surface sat under the title and body and made both hard to
+ * read. The dashed border + the lock glyph + the "locked" copy carry the
+ * state; the surface stays a flat grey so the text keeps its contrast. */
 .ppg-state-locked {
-  border-style: solid;
-  background-image: var(--ppg-state-locked-stripe);
+  border-style: dashed;
+  background-image: none;
+  background-color: var(--ppg-state-locked-bg);
 }
 
 /* PPGA #56 coherence: the AvailableState's own face — the CSS-owned
@@ -335,10 +340,12 @@ body {
 }
 
 .ppg-nav-current {
-  background: linear-gradient(135deg, var(--ppg-pink-300), var(--ppg-purple));
-  color: #fff;
-  border-color: var(--ppg-blue-300);
-  box-shadow: 0 5px 14px rgba(230, 80, 144, 0.4);
+  /* A solid pastel chip with ink text: the old pink-to-purple gradient put
+   * white at 2.6–3.6:1, and gold/pink gradients hide that from axe. */
+  background: var(--ppg-pink-300);
+  color: var(--ppg-ink);
+  border-color: var(--ppg-pink-500);
+  box-shadow: 0 5px 14px rgba(230, 80, 144, 0.3);
 }
 
 .ppg-xp-chip svg,
@@ -752,8 +759,10 @@ body {
   border-width: 3px;
   border-style: solid;
   border-color: var(--ppg-pink-500);
-  color: #fff;
-  box-shadow: 0 6px 18px rgba(230, 80, 144, 0.45);
+  /* Ink, not white: white on this pastel gradient measures 2.6–3.6:1; ink
+   * holds 6.2:1 at the light end and 4.6:1 at the dark end. */
+  color: var(--ppg-ink);
+  box-shadow: 0 5px 14px rgba(230, 80, 144, 0.3);
 }
 
 /*
@@ -2134,11 +2143,15 @@ a.ppg-cta {
 
 .ppg-lesson-card-title {
   margin: 0;
-  font-family: var(--font-ppg-display), var(--font-ppg-body);
-  font-size: 1rem;
-  line-height: 1.45;
+  /* Thai body copy, not the pixel face: the display font's adjusted
+   * fallback broke words mid-syllable in the narrow card ("การเตรี/ยมตัว").
+   * The body face shapes and wraps Thai correctly at this width. */
+  font-family: var(--font-ppg-body);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.5;
   color: var(--ppg-fg-heading);
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 
 .ppg-lesson-card-link {
