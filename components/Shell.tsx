@@ -130,7 +130,7 @@ export async function Shell({ role, contextTitle, standalone, activeSection, xpS
            * `ppg_xp_summary` read), the compact switcher and
            * the logout chip. */}
           <div className="ppg-hud-cluster">
-            <XPHud summary={xpSummary} />
+            {role === 'teacher' || role === 'admin' ? null : <XPHud summary={xpSummary} />}
             <LanguageSelector />
             <HeaderLogoutButton label={navT('logout')} fallbackHref={`/${locale}/logout`} />
           </div>

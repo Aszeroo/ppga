@@ -37,7 +37,10 @@ export async function XPHud({ summary: provided }: { summary?: XpSummaryState } 
       {summary.status === 'ok' ? (
         <>
           <span className="ppg-xp-chip">
-            <span aria-hidden="true">⭐</span> {xp} {t('xpUnit')}
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
+              <path d="M12 2.5l2.9 6.2 6.6.7-5 4.5 1.5 6.6-6-3.4-6 3.4 1.5-6.6-5-4.5 6.6-.7z" />
+            </svg>{' '}
+            {xp} {t('xpUnit')}
           </span>
           <span className="ppg-level-chip" role="img" aria-label={`${t('level')} ${level}`}>
             <i className="ppg-level-chip-label">{t('levelChip')}</i>
@@ -49,7 +52,10 @@ export async function XPHud({ summary: provided }: { summary?: XpSummaryState } 
             className="ppg-hud-progress"
             aria-label={`${t('progress')} ${xp} / ${levelThreshold}`}
           >
-            <span aria-hidden="true">⚡</span> {xp} / {levelThreshold}
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12" fill="currentColor">
+              <path d="M13 2L4 14h6l-1 8 9-12h-6z" />
+            </svg>{' '}
+            {xp} / {levelThreshold}
           </span>
         </>
       ) : null}

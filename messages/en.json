@@ -92,7 +92,7 @@
         "unauthorized": "unauthorized — sign in first",
         "notConfigured": "not-configured"
       },
-      "title": "📥 Import learner roster"
+      "title": "Import learner roster"
     },
     "publication": {
       "list": "Publication states (modules)",
@@ -108,7 +108,7 @@
     },
     "export": {
       "heading": "Research export",
-      "downloadTitle": "📦 Data export",
+      "downloadTitle": "Data export",
       "intro": "CSV, XLSX and SQL extracts of the CAI research tables — one row per participant with the global pre-test and Final Test, per-chapter pre/post scores and attempts, Knowledge Mission results, and the satisfaction survey. Practical/rubric fields are kept and marked legacy. Teacher/Admin only — a learner is denied at the database, not just the page.",
       "auditNote": "Every export run writes one audit event (who, what, when): the download itself is the audited call, never the page view.",
       "counts": "The cohort right now",
@@ -157,14 +157,14 @@
     "identifierError": "That username is not valid. Use letters, numbers, dots, hyphens, or underscores, 3-50 characters.",
     "password": "Password",
     "passwordPlaceholder": "Enter your password",
-    "submit": "🚀 Sign in",
+    "submit": "Sign in",
     "busy": "Signing in…",
     "afterSuccess": "once you sign in, you land on your profile page.",
     "invalidCredentials": "The username or password is incorrect.",
     "throttled": "Too many attempts. {seconds, plural, =0 {Please wait a moment and try again.} other {Try again in # seconds.}}",
     "fallbackSuspense": "Preparing the login form…",
     "welcome": "Welcome!",
-    "blurbLine1": "🎮 Start the adventure",
+    "blurbLine1": "Start the adventure",
     "blurbLine2": "Learn PowerPoint with Gamification"
   },
   "changePassword": {
@@ -204,9 +204,9 @@
     "fallbackSuspense": "Checking Supabase Postgres…",
     "systemTitle": "System status",
     "systemSub": "Service health and database connectivity",
-    "statusOk": "System operating normally ✓",
-    "statusDown": "System check failed ✗",
-    "statusNotConfigured": "Not configured ⚠"
+    "statusOk": "System operating normally",
+    "statusDown": "System check failed",
+    "statusNotConfigured": "Not configured"
   },
   "home": {
     "fallbackSuspense": "Preparing the dashboard…",

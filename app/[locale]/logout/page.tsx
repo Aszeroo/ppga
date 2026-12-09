@@ -7,6 +7,7 @@ import { useCallback, useState } from 'react'
 import { useTranslations } from 'next-intl'
 
 import { LanguageSelectorPill } from '../../../components/LanguageSelectorPill'
+import { Icon } from '../../../components/Icon'
 
 /**
  * Ticket #3 logout page: one button that clears the httpOnly session cookies
@@ -63,8 +64,8 @@ export default function LogoutPage() {
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
       <section className="ppg-login-card ppg-strip-top">
         <div className="ppg-mascot" aria-hidden="true">
-          🎓
-        </div>
+            <Icon name="cap" size={56} />
+          </div>
         <h1 className="ppg-title-h1">{tShell('logo')}</h1>
         <p className="ppg-title-sub ppg-title-blurb">{t('intro')}</p>
         <button type="button" className="ppg-button ppg-cta ppg-cta-block" onClick={handleClick}>

@@ -20,6 +20,7 @@ import { chapterStatusText, type LoopAction } from '../../lib/chapterProgress'
 import { XPBar } from '../../components/XPBar'
 import { ProgressBar } from '../../components/ProgressBar'
 import { Badge } from '../../components/Badge'
+import { Icon, type IconName } from '../../components/Icon'
 import { RewardCelebration } from '../../components/RewardCelebration'
 
 /**
@@ -127,11 +128,11 @@ function XpRow({ copy, xp }: { copy: HubCopy; xp: StatusViewProps['xp'] }) {
     <div className="ppg-xp-panel">
       <p className="ppg-xp-panel-row">
         <span>
-          <span aria-hidden="true">⭐ </span>
+          <Icon name="star" size={14} className="ppg-inline-icon" />
           {copy.htCopy('level')} {xp.level}
         </span>
         <span>
-          <span aria-hidden="true">⚡ </span>
+          <Icon name="bolt" size={14} className="ppg-inline-icon" />
           {copy.htCopy('progress')} {xp.totalXp} / {xp.level * 100} {copy.htCopy('xpUnit')}
         </span>
       </p>
@@ -145,7 +146,7 @@ function ProgressRow({ copy, progress }: { copy: HubCopy; progress: StatusViewPr
   return (
     <div className="ppg-status-card ppg-strip-top">
       <h3 className="ppg-status-card-title">
-        <span aria-hidden="true">📚 </span>
+        <Icon name="book" size={16} className="ppg-inline-icon" />
         {copy.tCopy('courseProgress')}
       </h3>
       <p className="ppg-status-card-value">
@@ -161,7 +162,7 @@ function BadgesRow({ copy, badges }: { copy: HubCopy; badges: StatusViewProps['b
   return (
     <div className="ppg-status-card ppg-strip-top">
       <h3 className="ppg-status-card-title">
-        <span aria-hidden="true">🏆 </span>
+        <Icon name="trophy" size={16} className="ppg-inline-icon" />
         {copy.htCopy('badge')}
       </h3>
       <p className="ppg-status-card-value">
@@ -194,7 +195,7 @@ function ChapterRow({ copy, chapter }: { copy: HubCopy; chapter: StatusViewProps
   return (
     <div className="ppg-status-card ppg-strip-top">
       <h3 className="ppg-status-card-title">
-        <span aria-hidden="true">🎯 </span>
+        <Icon name="target" size={16} className="ppg-inline-icon" />
         {copy.tCopy('chapterCurrent')}
       </h3>
       <p className="ppg-status-card-value">
@@ -301,7 +302,7 @@ async function LearnerHub() {
 interface StaffCard {
   key: string
   href: string
-  icon: string
+  icon: IconName
   title: string
   description?: string
 }
@@ -311,7 +312,7 @@ function StaffCard({ card }: { card: StaffCard }) {
     <div className="ppg-status-card ppg-strip-top" data-ppg-staff-card={card.key}>
       <h2 className="ppg-status-card-title">
         <Link className="ppg-link" href={card.href as never}>
-          <span aria-hidden="true">{card.icon} </span>
+          <Icon name={card.icon} size={16} className="ppg-inline-icon" />
           {card.title}
         </Link>
       </h2>
@@ -344,14 +345,14 @@ async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
   const progressCard: StaffCard = {
     key: 'progress',
     href: '/teacher/progress',
-    icon: '📈',
+    icon: 'chart',
     title: tProgress('title'),
     description: tProgress('sub'),
   }
   const healthCard: StaffCard = {
     key: 'health',
     href: '/health',
-    icon: '🩺',
+    icon: 'health',
     title: role === 'admin' ? tNav('health') : tHealth('systemTitle'),
     description: tHealth('systemSub'),
   }
@@ -359,11 +360,11 @@ async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
     {
       key: 'leaderboard',
       href: '/leaderboard',
-      icon: '🥇',
+      icon: 'medal',
       title: tHome('linkLeaderboard'),
       description: tLeaderboard('weekSub'),
     },
-    { key: 'profile', href: '/profile', icon: '👤', title: tNav('profile') },
+    { key: 'profile', href: '/profile', icon: 'user', title: tNav('profile') },
   ]
   const adminCards: StaffCard[] =
     role === 'admin'
@@ -371,25 +372,25 @@ async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
           {
             key: 'publication',
             href: '/admin/publication',
-            icon: '📖',
+            icon: 'book',
             title: tNav('coursePublication'),
             description: tAdmin('publication.sub'),
           },
           {
             key: 'users',
             href: '/admin/users',
-            icon: '👥',
+            icon: 'users',
             title: tNav('adminUsers'),
             description: tAdmin('users.sub'),
           },
-          { key: 'audit', href: '/admin/audit', icon: '📜', title: tNav('adminAudit') },
+          { key: 'audit', href: '/admin/audit', icon: 'audit', title: tNav('adminAudit') },
           {
             key: 'provisioning',
             href: '/admin/provisioning',
-            icon: '📥',
+            icon: 'inbox',
             title: tNav('adminProvisioning'),
           },
-          { key: 'export', href: '/admin/export', icon: '📦', title: tNav('adminExport') },
+          { key: 'export', href: '/admin/export', icon: 'package', title: tNav('adminExport') },
         ]
       : []
   const cards = [progressCard, ...adminCards, healthCard, ...commonCards]

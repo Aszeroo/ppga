@@ -391,7 +391,7 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable 
           </div>
 
           <div className="ppg-sc-cta-row ppg-lesson-nav">
-            <button type="button" className="ppg-cta" onClick={goBack} disabled={safeIndex === 0} data-ppg-nav="back">
+            <button type="button" className="ppg-btn-secondary" onClick={goBack} disabled={safeIndex === 0} data-ppg-nav="back">
               {t('back')}
             </button>
             <button
