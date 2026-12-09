@@ -5,6 +5,7 @@ import { Link } from '../../../lib/i18n/routing'
 
 import { readOwnProfile } from '../../../lib/sup/profile'
 import { Badge } from '../../../components/Badge'
+import { Icon } from '../../../components/Icon'
 
 /**
  * Ticket #3 profile page, #54 V3 dressing (presentation only — the read,
@@ -30,13 +31,8 @@ import { Badge } from '../../../components/Badge'
  */
 export const dynamic = 'force-dynamic'
 
-/* The Shell's own role presentation (icon + the verbatim `shell` copy key)
-   — presentation mapping only, never a new label. */
-const ROLE_ICON: Record<'learner' | 'teacher' | 'admin', string> = {
-  learner: '🎓',
-  teacher: '🧑‍🏫',
-  admin: '🛡️',
-}
+/* The Shell's own role presentation (the verbatim `shell` copy key) —
+   presentation mapping only, never a new label. */
 const ROLE_COPY: Record<'learner' | 'teacher' | 'admin', 'userLearner' | 'userTeacher' | 'userAdmin'> = {
   learner: 'userLearner',
   teacher: 'userTeacher',
@@ -57,7 +53,7 @@ async function ProfileContent() {
       {state.status === 'ok' && row ? (
         <div className="ppg-profile-hero">
           <span className="ppg-profile-avatar" aria-hidden="true">
-            🧑‍🎓
+            <Icon name="cap" size={40} />
           </span>
           <div style={{ flex: 1, minWidth: '220px' }}>
             <h1
@@ -75,10 +71,10 @@ async function ProfileContent() {
             </p>
             <p style={{ display: 'flex', gap: 'var(--ppg-space-2)', flexWrap: 'wrap' }}>
               <Badge
-                text={`${ROLE_ICON[row.role]} ${ts(ROLE_COPY[row.role])}`}
+                text={ts(ROLE_COPY[row.role])}
                 tone="neutral"
               />
-              <Badge text={`🌐 ${row.locale}`} tone="neutral" />
+              <Badge text={row.locale} tone="neutral" />
             </p>
           </div>
         </div>

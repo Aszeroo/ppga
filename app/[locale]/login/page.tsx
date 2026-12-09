@@ -10,6 +10,7 @@ import { useTranslations } from 'next-intl'
 
 import { LanguageSelectorPill } from '../../../components/LanguageSelectorPill'
 import { LOGIN_HANDLE_PATTERN, normalizeLoginIdentifier } from '../../../lib/loginHandle'
+import { Icon } from '../../../components/Icon'
 
 /**
  * Ticket #3 login page — client-side submit so the POST body is JSON (the API
@@ -135,7 +136,7 @@ export default function LoginPage() {
       <section className="ppg-login-card ppg-login-card-split ppg-strip-top">
         <div className="ppg-login-brand">
           <div className="ppg-mascot" aria-hidden="true">
-            🎓
+            <Icon name="cap" size={56} />
           </div>
           <h1 className="ppg-title-h1">{tShell('logo')}</h1>
           <p className="ppg-title-welcome">{t('welcome')}</p>
@@ -162,7 +163,7 @@ export default function LoginPage() {
                 minLength={3}
                 maxLength={50}
               />
-              <p id="identifier-hint" className="ppg-title-sub">
+              <p id="identifier-hint" className="ppg-field-hint">
                 {t('identifierHint')}
               </p>
             </div>

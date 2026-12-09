@@ -2,6 +2,8 @@
 
 import { useCallback, useState, type ReactNode } from 'react'
 
+import { Icon } from './Icon'
+
 /**
  * Ticket #41 stage 2: the mobile collapse affordance — the SAME Shell concept
  * on small screens (the issue: "primary nav collapses into a compact
@@ -57,7 +59,7 @@ export function MenuWrap({ labels, menuId = 'ppg-nav-menu', toggleId = 'ppg-menu
         aria-label={open ? labels.closeLabel : labels.menuLabel}
         onClick={toggleOpen}
       >
-        ☰
+        <Icon name="menu" size={20} />
       </button>
       <section className={`ppg-menu-wrap${open ? ' ppg-nav-open' : ''}`}>{children}</section>
     </>
