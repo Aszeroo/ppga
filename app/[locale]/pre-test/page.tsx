@@ -8,6 +8,7 @@ import { Badge } from '../../../components/Badge'
 import { PreTestItems } from '../../../components/PreTestItems'
 import { InstrumentProgress } from '../../../components/InstrumentProgress'
 import { StatusPill } from '../../../components/StatusPill'
+import { Icon } from '../../../components/Icon'
 
 /**
  * Ticket #8 Pre-Test, #54 V3 dressing, #83 per-item answers (the reads, the
@@ -68,7 +69,7 @@ async function GateStatus({ state }: { state: Awaited<ReturnType<typeof readGate
 
       {state.status === 'ok' && state.submitted ? (
         <div className="ppg-instr-receipt">
-          <h2 className="ppg-sc-result-title">{'✓ '}<span>{t('receiptHeading')}</span></h2>
+          <h2 className="ppg-sc-result-title"><Icon name="check" size={20} className="ppg-inline-icon" />{' '}<span>{t('receiptHeading')}</span></h2>
           <p>{t('states.score')} {state.detail} ({state.instrumentVersion} / {state.language} / {state.score})</p>
           <p>{t('immutableNote')}</p>
           <StatusPill tone="success" label={t('immutableTag')} />

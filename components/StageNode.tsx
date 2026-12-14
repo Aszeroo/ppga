@@ -2,6 +2,7 @@ import { type CSSProperties } from 'react'
 
 import { Link, type AppHref } from '../lib/i18n/routing'
 import { type StageState } from '../lib/courseStages'
+import { Icon, type IconName } from './Icon'
 
 /**
  * The StageNode primitive (#41 stage 3, ticket #44; V3-dressed by ticket #52)
@@ -78,10 +79,10 @@ const CONNECTOR_BY_STATE: Record<StageState, string> = {
 
 /** The gallery's per-state chip icons (aria-hidden decoration beside the
  * state COPY — the copy stays the authoritative non-colour cue). */
-const STATE_ICON: Record<StageState, string> = {
-  cleared: '✓',
-  open: '▶️',
-  locked: '🔒',
+const STATE_ICON: Record<StageState, IconName> = {
+  cleared: 'check',
+  open: 'play',
+  locked: 'lock',
 }
 
 /**
@@ -169,7 +170,7 @@ export function StageNode({
             className="ppg-stage-clear-mark"
             aria-hidden="true"
           >
-            ✓
+            <Icon name="check" size={14} />
           </span>
         ) : null}
         <h2 className="ppg-heading ppg-heading-text">
@@ -191,7 +192,9 @@ export function StageNode({
         ) : null}
         <div className="ppg-stage-chips">
           <span className="ppg-stage-state-chip" data-ppg-stage-state={state} style={chipStyle}>
-            <span aria-hidden="true">{`${STATE_ICON[state]} `}</span>
+            <span aria-hidden="true">
+              <Icon name={STATE_ICON[state]} size={12} className="ppg-inline-icon" />
+            </span>{' '}
             {stateCopy}
           </span>
           {isNext && nextCopy ? (

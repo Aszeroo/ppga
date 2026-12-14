@@ -144,7 +144,7 @@ test('Card is focusable and names its heading in the aria-label', () => {
 test('BadgeCard is a focusable earned/locked badge card whose state rides the data-ppg-state + the aria-label text', () => {
   const { getByRole } = render(
     <NextIntlClientProvider locale="en" messages={enMessages}>
-      <BadgeCard heading="First Steps" body="Criteria shown" status="locked" icon="⭐" />
+      <BadgeCard heading="First Steps" body="Criteria shown" status="locked" icon="star" />
     </NextIntlClientProvider>,
   )
   // A focusable `section` is a `region` role in jsdom; the `.ppg-badge-card`
@@ -164,7 +164,7 @@ test('BadgeCard is a focusable earned/locked badge card whose state rides the da
 
   const { getByRole: getRegion2 } = render(
     <NextIntlClientProvider locale="th" messages={thMessages}>
-      <BadgeCard heading="ก้าวแรก" body="Criteria shown" status="available" icon="⭐" />
+      <BadgeCard heading="ก้าวแรก" body="Criteria shown" status="available" icon="star" />
     </NextIntlClientProvider>,
   )
   const earned = getRegion2('region')
@@ -343,7 +343,11 @@ test('StageMap renders the ordered stage road: cleared marks, the current node, 
   }
   const lockedChip = locked.querySelector('.ppg-stage-state-chip') as HTMLElement
   expect(lockedChip.textContent).toContain('locked-copy')
-  expect(lockedChip.querySelector('[aria-hidden="true"]')?.textContent).toContain('🔒')
+  expect(
+    lockedChip.querySelector('[aria-hidden="true"] svg')?.getAttribute('data-ppg-icon'),
+  ).toBe('lock')
   const clearedChip = items[0].querySelector('.ppg-stage-state-chip') as HTMLElement
-  expect(clearedChip.querySelector('[aria-hidden="true"]')?.textContent).toContain('✓')
+  expect(
+    clearedChip.querySelector('[aria-hidden="true"] svg')?.getAttribute('data-ppg-icon'),
+  ).toBe('check')
 })

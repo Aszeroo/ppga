@@ -1773,6 +1773,7 @@ a.ppg-cta {
 }
 
 .ppg-stage-clear-mark {
+  display: inline-flex;
   color: var(--ppg-status-success);
 }
 
@@ -2013,8 +2014,8 @@ a.ppg-cta {
 }
 
 .ppg-sc-result-emoji {
-  display: block;
-  font-size: 48px;
+  display: grid;
+  place-items: center;
   line-height: 1;
   margin-bottom: var(--ppg-space-2);
 }
@@ -3114,7 +3115,6 @@ a.ppg-cta {
   place-items: center;
   width: 56px;
   height: 56px;
-  font-size: 28px;
   line-height: 1;
   background-color: var(--ppg-pink-100);
   border-width: 3px;
@@ -3165,10 +3165,18 @@ a.ppg-cta {
 }
 
 .ppg-drop-emoji {
-  display: block;
-  font-size: 44px;
+  display: grid;
+  place-items: center;
   line-height: 1;
   margin-bottom: var(--ppg-space-2);
+}
+
+.ppg-drop[data-ppg-upload-state='valid'] .ppg-drop-emoji {
+  color: var(--ppg-status-success);
+}
+
+.ppg-drop[data-ppg-upload-state='invalid'] .ppg-drop-emoji {
+  color: var(--ppg-status-error);
 }
 
 /* The picked file's real name — long unbreakable names wrap INSIDE the
@@ -3485,8 +3493,8 @@ a.ppg-cta {
   width: 96px;
   height: 96px;
   margin: 0 auto var(--ppg-space-3);
-  font-size: 44px;
   line-height: 1;
+  color: var(--ppg-bg-surface);
   background-image: linear-gradient(135deg, var(--ppg-success-soft), var(--ppg-status-success));
   border-width: 6px;
   border-style: solid;
@@ -3653,7 +3661,7 @@ a.ppg-cta {
   border-color: var(--ppg-gold);
   display: grid;
   place-items: center;
-  font-size: 34px;
+  color: var(--ppg-ink);
   transition: transform 0.3s steps(8);
 }
 
@@ -3736,7 +3744,6 @@ a.ppg-cta {
   background-color: var(--ppg-bg-surface);
   display: grid;
   place-items: center;
-  font-size: 28px;
   border-width: var(--ppg-border-3);
   border-color: var(--ppg-line);
 }

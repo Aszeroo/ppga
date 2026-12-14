@@ -4,6 +4,7 @@ import { Link, type AppHref } from '../lib/i18n/routing'
 import { type MissionPanelState } from '../lib/challengeStages'
 import { stageChipStyle } from './StageNode'
 import { XpRewardChip, type XpRewardChipProps } from './XpRewardChip'
+import { Icon } from './Icon'
 
 /**
  * The MissionPanel primitive (#41 stage 4, ticket #45; V3 panel face for
@@ -68,7 +69,9 @@ export function MissionPanel({
       data-ppg-mission-panel={state}
     >
       <div className="ppg-mission-head">
-        <span className="ppg-mission-tile" aria-hidden="true">🎯</span>
+        <span className="ppg-mission-tile" aria-hidden="true">
+          <Icon name="target" size={28} />
+        </span>
         <h2 className="ppg-heading ppg-heading-text">{heading}</h2>
         <span
           className="ppg-stage-state-chip"
@@ -79,7 +82,14 @@ export function MissionPanel({
           {/* The stage-win flourish rides the chip of a panel the SERVER
               says is won — copy + icon + marker, never hue alone; the 🎉
               is the gallery's own `#s-clear` mega-icon. */}
-          {state === 'challenge' ? null : <span aria-hidden="true"> 🎉</span>}
+          {state === 'challenge' ? null : (
+            <>
+              {' '}
+              <span aria-hidden="true">
+                <Icon name="sparkles" size={13} className="ppg-inline-icon" />
+              </span>
+            </>
+          )}
         </span>
       </div>
       {reward ? (

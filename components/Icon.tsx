@@ -1,12 +1,13 @@
 /**
  * The UI icon set: one stroke family (24px grid, 2px stroke, currentColor)
- * for chrome, headings and status marks. Presentation only — every icon is
+ * for chrome, headings and status marks. Presentation only. Every icon is
  * aria-hidden, because the visible text beside it always carries the name.
  *
- * The V3 copy used emoji as icons in the HUD, the hub cards and the profile
- * badge; emoji render differently per OS, sit on their own baseline and are
- * read aloud by some screen readers. This component replaces them with a
- * consistent vector set that inherits the surrounding colour token.
+ * The V3 copy used emoji as icons across the HUD, hub, badges and the
+ * lesson/celebration surfaces; emoji render differently per OS, sit on
+ * their own baseline and are read aloud by some screen readers. This
+ * component replaces them with one vector set that inherits the
+ * surrounding colour token.
  */
 export type IconName =
   | 'star'
@@ -29,6 +30,16 @@ export type IconName =
   | 'check'
   | 'play'
   | 'lock'
+  | 'crown'
+  | 'flag'
+  | 'palette'
+  | 'percent'
+  | 'clock'
+  | 'sparkles'
+  | 'map'
+  | 'alert'
+  | 'file'
+  | 'refresh'
 
 interface IconProps {
   name: IconName
@@ -57,12 +68,23 @@ const PATHS: Record<IconName, string> = {
   check: 'M4 12l5 5L20 6',
   play: 'M8 4l12 8-12 8z',
   lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
+  crown: 'M3 8l4 4 5-6 5 6 4-4v10H3zM3 21h18',
+  flag: 'M5 3v18M5 4h12l-2 3 2 3H5',
+  palette: 'M12 21a9 9 0 1 1 0-18c5 0 8 3 8 6 0 2-2 3-4 3h-2a2 2 0 0 0 0 4c0 2-1 3-2 3zM7 12a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM9 8a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM14 7a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
+  percent: 'M6 18L18 6M7.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM16.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  sparkles: 'M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8zM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z',
+  map: 'M9 4l6 2 6-2v14l-6 2-6-2-6 2V6zM9 4v14M15 6v14',
+  alert: 'M12 3l9 16H3zM12 9v4M12 16h.01',
+  file: 'M7 3h7l4 4v14H7zM14 3v4h4',
+  refresh: 'M3 12a9 9 0 0 1 15-6l3 3M21 4v5h-5M21 12a9 9 0 0 1-15 6l-3-3M3 20v-5h5',
 }
 
 export function Icon({ name, size = 16, className }: IconProps) {
   return (
     <svg
       aria-hidden="true"
+      data-ppg-icon={name}
       width={size}
       height={size}
       viewBox="0 0 24 24"
