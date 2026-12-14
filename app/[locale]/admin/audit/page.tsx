@@ -33,7 +33,7 @@ async function AuditStream() {
       </div>
       <section aria-label={t('audit.stream')} className="ppg-work-card">
         {state.status === 'ok' ? (
-          <div className="ppg-table-wrap">
+          <div className="ppg-table-wrap" tabIndex={0}>
             <table className="ppg-table">
               <thead>
                 <tr>
