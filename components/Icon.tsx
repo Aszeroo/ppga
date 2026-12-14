@@ -40,6 +40,8 @@ export type IconName =
   | 'alert'
   | 'file'
   | 'refresh'
+  | 'home'
+  | 'sliders'
 
 interface IconProps {
   name: IconName
@@ -78,6 +80,8 @@ const PATHS: Record<IconName, string> = {
   alert: 'M12 3l9 16H3zM12 9v4M12 16h.01',
   file: 'M7 3h7l4 4v14H7zM14 3v4h4',
   refresh: 'M3 12a9 9 0 0 1 15-6l3 3M21 4v5h-5M21 12a9 9 0 0 1-15 6l-3-3M3 20v-5h5',
+  home: 'M3 11l9-8 9 8M5 10v11h5v-7h4v7h5V10',
+  sliders: 'M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4',
 }
 
 export function Icon({ name, size = 16, className }: IconProps) {

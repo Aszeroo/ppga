@@ -214,7 +214,7 @@ export function TokenSheet() {
           PPGA
         </div>
         <p style={{ ...valueStyle, margin: 'var(--ppg-space-2) 0 var(--ppg-space-3)' }}>
-          Display · Press Start 2P · ASCII-only
+          Display, Press Start 2P, ASCII-only
         </p>
         {TYPE_ROWS.map((row) => (
           <p
@@ -258,7 +258,7 @@ export function TokenSheet() {
       </ul>
 
       <h3 className="ppg-heading ppg-heading-text" style={{ ...headingStyle, fontSize: '16px', marginTop: 'var(--ppg-space-3)' }}>
-        RADIUS · BORDER · SHADOW
+        RADIUS, BORDER, SHADOW
       </h3>
       <ul style={swatchListStyle} aria-label="Radius tokens">
         {RADIUS_TOKENS.map((token) => (

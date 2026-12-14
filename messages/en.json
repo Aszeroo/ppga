@@ -17,7 +17,13 @@
     "adminProvisioning": "Provision roster",
     "progress": "Chapter progress",
     "students": "Students",
-    "attendance": "Attendance"
+    "attendance": "Attendance",
+    "groupMain": "Overview",
+    "groupTeaching": "Teaching",
+    "groupContent": "Content",
+    "groupSystem": "System",
+    "groupAccount": "Account",
+    "groupLearning": "Learning"
   },
   "shell": {
     "identity": "PPGA — Gamified Presentation Program",
@@ -32,7 +38,9 @@
     "logo": "PPGA",
     "userLearner": "Learner",
     "userTeacher": "Teacher",
-    "userAdmin": "Admin"
+    "userAdmin": "Admin",
+    "skipToContent": "Skip to content",
+    "mobileNavLabel": "Quick navigation"
   },
   "admin": {
     "fallbackSuspense": "Preparing the console…",
@@ -279,7 +287,18 @@
       "passed": "passed",
       "notPassed": "not passed"
     },
-    "chapterCurrent": "Current chapter"
+    "chapterCurrent": "Current chapter",
+    "questPathLabel": "Course path",
+    "quickActions": "Quick actions",
+    "classSnapshot": "Class snapshot",
+    "learnersCount": "Learners",
+    "clearedAll": "All chapters cleared",
+    "notStarted": "Not started",
+    "finalTaken": "Final test taken",
+    "sessionsCount": "Saved sessions",
+    "latestSession": "Latest session",
+    "questCurrent": "Current",
+    "questLocked": "Locked"
   },
   "pretest": {
     "gateLabel": "Pre-Test gate",

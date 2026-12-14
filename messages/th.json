@@ -17,7 +17,13 @@
     "adminExport": "ส่งออกข้อมูลวิจัย",
     "progress": "ความคืบหน้าบทเรียน",
     "students": "ผู้เรียน",
-    "attendance": "เช็คชื่อ"
+    "attendance": "เช็คชื่อ",
+    "groupMain": "ภาพรวม",
+    "groupTeaching": "การสอน",
+    "groupContent": "เนื้อหา",
+    "groupSystem": "ระบบ",
+    "groupAccount": "บัญชี",
+    "groupLearning": "การเรียนรู้"
   },
   "admin": {
     "fallbackSuspense": "กำลังเตรียมหน้าจัดการ…",
@@ -264,7 +270,18 @@
       "passed": "ผ่าน",
       "notPassed": "ยังไม่ผ่าน"
     },
-    "chapterCurrent": "บทปัจจุบัน"
+    "chapterCurrent": "บทปัจจุบัน",
+    "questPathLabel": "เส้นทางหลักสูตร",
+    "quickActions": "งานด่วน",
+    "classSnapshot": "ภาพรวมชั้นเรียน",
+    "learnersCount": "ผู้เรียน",
+    "clearedAll": "เรียนครบทุกบท",
+    "notStarted": "ยังไม่เริ่ม",
+    "finalTaken": "ทำข้อสอบปลายภาคแล้ว",
+    "sessionsCount": "คาบเรียนที่บันทึก",
+    "latestSession": "คาบล่าสุด",
+    "questCurrent": "ด่านปัจจุบัน",
+    "questLocked": "ยังไม่เปิด"
   },
   "pretest": {
     "gateLabel": "ประตูข้อสอบก่อนเรียน",
@@ -758,7 +775,9 @@
     "logo": "PPGA",
     "userLearner": "นักเรียน",
     "userTeacher": "ครูผู้สอน",
-    "userAdmin": "ผู้ดูแลระบบ"
+    "userAdmin": "ผู้ดูแลระบบ",
+    "skipToContent": "ข้ามไปยังเนื้อหา",
+    "mobileNavLabel": "เมนูลัด"
   },
   "challenge": {
     "trackLabel": "ลำดับการท้าทาย",

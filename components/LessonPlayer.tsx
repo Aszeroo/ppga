@@ -73,7 +73,7 @@ function StepKindIcon({ kind }: { kind: LessonStep['kind'] }) {
   }
   if (kind === 'objective') {
     return (
-      <svg {...common}>
+      <svg {...common} aria-hidden="true">
         <circle cx="12" cy="12" r="8" />
         <circle cx="12" cy="12" r="3" />
       </svg>
@@ -81,7 +81,7 @@ function StepKindIcon({ kind }: { kind: LessonStep['kind'] }) {
   }
   if (kind === 'example') {
     return (
-      <svg {...common}>
+      <svg {...common} aria-hidden="true">
         <path d="M12 20h9" />
         <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
       </svg>
@@ -89,7 +89,7 @@ function StepKindIcon({ kind }: { kind: LessonStep['kind'] }) {
   }
   if (kind === 'check') {
     return (
-      <svg {...common}>
+      <svg {...common} aria-hidden="true">
         <circle cx="12" cy="12" r="9" />
         <path d="M9.2 9a3 3 0 1 1 4.3 2.7c-.9.6-1.5 1.2-1.5 2.3" />
         <path d="M12 17h.01" />
@@ -98,13 +98,13 @@ function StepKindIcon({ kind }: { kind: LessonStep['kind'] }) {
   }
   if (kind === 'summary') {
     return (
-      <svg {...common}>
+      <svg {...common} aria-hidden="true">
         <path d="M20 6 9 17l-5-5" />
       </svg>
     )
   }
   return (
-    <svg {...common}>
+    <svg {...common} aria-hidden="true">
       <path d="M4 6h16M4 12h16M4 18h10" />
     </svg>
   )

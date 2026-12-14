@@ -157,7 +157,7 @@ async function TestScreen({ chapterKey, phase }: { chapterKey: string; phase: Ch
               const q = questions.find((row) => row.order_index === f.order_index)
               return (
                 <li key={f.order_index}>
-                  {t('questionTag', { n: String(f.order_index) })}: {q ? pick(locale, q.prompt_th, q.prompt_en) : ''} —{' '}
+                  {t('questionTag', { n: String(f.order_index) })}: {q ? pick(locale, q.prompt_th, q.prompt_en) : ''}:{' '}
                   {f.correct ? t('feedbackCorrect') : t('feedbackIncorrect')}
                 </li>
               )

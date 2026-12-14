@@ -11,17 +11,20 @@ import { readCourseMapViaRpc } from '../../lib/sup/curriculum'
 import { readHubRowsViaTables } from '../../lib/sup/hub'
 import { readChapterProgressData } from '../../lib/sup/chapterProgress'
 import { readOwnProfile } from '../../lib/sup/profile'
+import { readAttendanceOverview } from '../../lib/sup/attendance'
+import { checkDatabaseConnectivity } from '../../lib/sup/health'
 import {
   buildHubView,
   type HubStateLine,
   type HubViewModel,
 } from '../../lib/dashboardHub'
-import { chapterStatusText, type LoopAction } from '../../lib/chapterProgress'
+import { buildRosterProgress, type LoopAction } from '../../lib/chapterProgress'
 import { XPBar } from '../../components/XPBar'
 import { ProgressBar } from '../../components/ProgressBar'
 import { Badge } from '../../components/Badge'
 import { Icon, type IconName } from '../../components/Icon'
 import { RewardCelebration } from '../../components/RewardCelebration'
+import { StatusPill } from '../../components/StatusPill'
 
 /**
  * Ticket #8 dashboard (the home): the next action per state, always shown
@@ -116,7 +119,6 @@ interface StatusViewProps {
   xp: HubViewModel['xp']
   badges: HubViewModel['badges']
   progress: HubViewModel['chapterProgress']
-  chapter: HubViewModel['currentChapter']
 }
 
 function XpRow({ copy, xp }: { copy: HubCopy; xp: StatusViewProps['xp'] }) {
@@ -180,42 +182,68 @@ function BadgesRow({ copy, badges }: { copy: HubCopy; badges: StatusViewProps['b
   )
 }
 
-function ChapterRow({ copy, chapter }: { copy: HubCopy; chapter: StatusViewProps['chapter'] }) {
-  if (!chapter) return null
-  const status = chapterStatusText(chapter, {
-    pre: copy.tCopy('chapterStatus.pre'),
-    post: copy.tCopy('chapterStatus.post'),
-    mission: copy.tCopy('chapterStatus.mission'),
-    missionDone: copy.tCopy('chapterStatus.missionDone'),
-    missionPending: copy.tCopy('chapterStatus.missionPending'),
-    notStarted: copy.tCopy('chapterStatus.notStarted'),
-    passed: copy.tCopy('chapterStatus.passed'),
-    notPassed: copy.tCopy('chapterStatus.notPassed'),
-  })
+/** The nine-node course path: the game map in one row on desktop and a
+ * swipeable track on phones. Every module is a real course-map row; a locked
+ * node is a plain block, never a dead link. */
+function QuestPath({ modules, currentOrder, copy, pick }: {
+  modules: NonNullable<Awaited<ReturnType<typeof readCourseMapViaRpc>>['modules']>
+  currentOrder: number
+  copy: HubCopy
+  pick: (th: string, en: string) => string
+}) {
+  const tCopy = copy.tCopy
   return (
-    <div className="ppg-status-card ppg-strip-top">
-      <h3 className="ppg-status-card-title">
-        <Icon name="target" size={16} className="ppg-inline-icon" />
-        {copy.tCopy('chapterCurrent')}
-      </h3>
-      <p className="ppg-status-card-value">
-        {chapter.order_index}. {copy.pick(chapter.title_th, chapter.title_en)}
-      </p>
-      <p className="ppg-card-text">{status}</p>
-      <Link
-        className="ppg-link"
-        href={{
-          pathname: '/course/[moduleKey]' as const,
-          params: { moduleKey: chapter.chapter_key },
-        }}
-      >
-        {copy.tCopy('linkContent')}
-      </Link>
-    </div>
+    <section aria-label={tCopy('questPathLabel')} className="ppg-quest-card" data-ppg-quest-path="true">
+      <div className="ppg-quest-head">
+        <h2 className="ppg-heading ppg-heading-text">{tCopy('questPathLabel')}</h2>
+        {currentOrder > 0 ? (
+          <p className="ppg-card-text">
+            <Icon name="flag" size={14} className="ppg-inline-icon" />{' '}
+            {tCopy('chapterCurrent')} {currentOrder}
+          </p>
+        ) : null}
+      </div>
+      <ol className="ppg-quest-path">
+        {modules.map((module) => {
+          const state =
+            currentOrder === 0
+              ? module.lock_state === 'open' ? 'current' : 'locked'
+              : module.order_index < currentOrder
+                ? 'done'
+                : module.order_index === currentOrder
+                  ? 'current'
+                  : 'locked'
+          const stateLabel =
+            state === 'done' ? tCopy('chapterStatus.passed') : state === 'current' ? tCopy('questCurrent') : tCopy('questLocked')
+          const title = pick(module.title_th, module.title_en)
+          const body = (
+            <>
+              <span className="ppg-quest-dot" aria-hidden="true">{String(module.order_index).padStart(2, '0')}</span>
+              <span className="ppg-quest-title">{title}</span>
+              <span className="ppg-quest-state">{stateLabel}</span>
+            </>
+          )
+          return (
+            <li className="ppg-quest-node" data-ppg-quest-state={state} key={module.module_key}>
+              {state === 'locked'
+                ? <span className="ppg-quest-link" aria-disabled="true">{body}</span>
+                : (
+                  <Link
+                    className="ppg-quest-link"
+                    href={{ pathname: '/course/[moduleKey]' as const, params: { moduleKey: module.module_key } }}
+                  >
+                    {body}
+                  </Link>
+                )}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
   )
 }
 
-function HubStatusView({ copy, xp, badges, progress, chapter }: StatusViewProps) {
+function HubStatusView({ copy, xp, badges, progress }: StatusViewProps) {
   return (
     <section aria-label={copy.tCopy('statusLabel')} data-ppg-hub="status">
       <h2 className="ppg-heading ppg-heading-text ppg-hub-status-title">{copy.tCopy('statusLabel')}</h2>
@@ -223,7 +251,6 @@ function HubStatusView({ copy, xp, badges, progress, chapter }: StatusViewProps)
       <div className="ppg-hub-grid">
         <ProgressRow copy={copy} progress={progress} />
         <BadgesRow copy={copy} badges={badges} />
-        <ChapterRow copy={copy} chapter={chapter} />
       </div>
     </section>
   )
@@ -264,6 +291,7 @@ async function LearnerHub() {
   const action = view.nextAction
   const chapterTitle = pick(action?.chapterTitleTh ?? '', action?.chapterTitleEn ?? '')
   const actionValues = { chapter: chapterTitle, n: String(action?.chapterOrder ?? '') }
+  const modules = map.status === 'ok' ? map.modules ?? [] : []
   return (
     <div className="ppg-page-wrap">
       <HubNextActionView
@@ -275,12 +303,19 @@ async function LearnerHub() {
         actionLabel={action ? tRaw(action.labelKey, actionValues) : null}
         explanation={action?.explanationKey ? tRaw(action.explanationKey, actionValues) : null}
       />
+      {modules.length > 0 ? (
+        <QuestPath
+          modules={modules}
+          currentOrder={view.currentChapter?.order_index ?? 0}
+          copy={{ tCopy: (key) => t(key as never), htCopy: (key) => ht(key as never), pick }}
+          pick={pick}
+        />
+      ) : null}
       <HubStatusView
         copy={{ tCopy: (key) => t(key as never), htCopy: (key) => ht(key as never), pick }}
         xp={view.xp}
         badges={view.badges}
         progress={view.chapterProgress}
-        chapter={view.currentChapter}
       />
       {/* #53: the level-up celebration — the hub is the ONLY page that reads
           the derived level, so it owns the LEVEL section. The first observed
@@ -296,9 +331,7 @@ async function LearnerHub() {
   )
 }
 
-/** One destination card on the staff overview: the icon is decoration, the
- * title doubles as the link's accessible name, and the description is shown
- * only when an existing `messages/*` key describes the destination. */
+/** One destination card: icon, title, optional description, one arrow. */
 interface StaffCard {
   key: string
   href: string
@@ -309,29 +342,97 @@ interface StaffCard {
 
 function StaffCard({ card }: { card: StaffCard }) {
   return (
-    <div className="ppg-status-card ppg-strip-top" data-ppg-staff-card={card.key}>
-      <h2 className="ppg-status-card-title">
-        <Link className="ppg-link" href={card.href as never}>
-          <Icon name={card.icon} size={16} className="ppg-inline-icon" />
-          {card.title}
-        </Link>
-      </h2>
-      {card.description ? <p className="ppg-card-text">{card.description}</p> : null}
-    </div>
+    <Link className="ppg-action-card" href={card.href as never} data-ppg-staff-card={card.key}>
+      <span className="ppg-action-icon" aria-hidden="true">
+        <Icon name={card.icon} size={22} />
+      </span>
+      <span className="ppg-action-body">
+        <span className="ppg-action-title">{card.title}</span>
+        {card.description ? <span className="ppg-action-desc">{card.description}</span> : null}
+      </span>
+      <span className="ppg-action-arrow" aria-hidden="true">
+        <Icon name="play" size={14} />
+      </span>
+    </Link>
   )
 }
 
-/**
- * The Teacher/Admin overview. The learner gate/close screen belongs to the
- * learner loop (a staff account has no consent by construction, so it showed
- * a misleading consent explanation and research-close sentence). Staff get
- * the destinations they actually own instead: the same routes the role nav
- * carries, each as a card with a title, an existing short description and a
- * plain `.ppg-link`. No hero CTA: the cards are the actions, so the ONE
- * `.ppg-cta` rule is untouched. Every label/description is an existing
- * `messages/*` key — no new copy, no client code, no extra DB read (the
- * layout already read the role).
- */
+/** The teacher's class snapshot: real roster counts plus the saved-session
+ * count. Every number is a row the staff read already returns. */
+async function TeacherSnapshot() {
+  const t = await getTranslations('home')
+  const tp = await getTranslations('teacherProgress')
+  const [data, overview] = await Promise.all([
+    readChapterProgressData({ roster: true }),
+    readAttendanceOverview(),
+  ])
+  if (data.status !== 'ok') {
+    return (
+      <section aria-label={t('classSnapshot')} className="ppg-panel">
+        <h2 className="ppg-panel-title">{t('classSnapshot')}</h2>
+        <p className="ppg-state-line">{tp(`states.${data.status === 'not-configured' ? 'notConfigured' : data.status}` as never)} {data.detail}</p>
+      </section>
+    )
+  }
+  const chapters = (data.modules ?? []).map((m) => ({
+    chapter_key: m.module_key,
+    order_index: m.order_index,
+    title_th: m.title_th,
+    title_en: m.title_en,
+    open: true,
+  }))
+  const roster = buildRosterProgress(
+    data.learners ?? [],
+    chapters,
+    data.attempts ?? [],
+    data.missions ?? [],
+    data.responses ?? [],
+    data.retries ?? [],
+  )
+  const stats = [
+    { key: 'learners', label: t('learnersCount'), value: roster.length },
+    { key: 'cleared', label: t('clearedAll'), value: roster.filter((l) => l.cleared === l.total && l.total > 0).length },
+    { key: 'notStarted', label: t('notStarted'), value: roster.filter((l) => l.cleared === 0).length },
+    { key: 'final', label: t('finalTaken'), value: roster.filter((l) => l.final_test?.completed).length },
+    { key: 'sessions', label: t('sessionsCount'), value: overview.sessions.length },
+  ]
+  const latest = overview.sessions[0]
+  return (
+    <section aria-label={t('classSnapshot')} className="ppg-panel" data-ppg-class-snapshot="true">
+      <div className="ppg-panel-head">
+        <h2 className="ppg-panel-title">{t('classSnapshot')}</h2>
+        {latest ? (
+          <p className="ppg-panel-note">
+            {t('latestSession')}: {latest.session_date} · {latest.present_count} {t('learnersCount')}
+          </p>
+        ) : null}
+      </div>
+      <div className="ppg-stat-grid">
+        {stats.map((stat) => (
+          <div className="ppg-stat" data-ppg-stat={stat.key} key={stat.key}>
+            <span className="ppg-stat-value">{stat.value}</span>
+            <span className="ppg-stat-label">{stat.label}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+async function AdminHealthPill() {
+  const t = await getTranslations('health')
+  const result = await checkDatabaseConnectivity()
+  const pill =
+    result.status === 'ok'
+      ? { tone: 'success' as const, label: t('statusOk') }
+      : result.status === 'error'
+        ? { tone: 'error' as const, label: t('statusDown') }
+        : { tone: 'warning' as const, label: t('statusNotConfigured') }
+  return <StatusPill tone={pill.tone} label={pill.label} />
+}
+
+/** The Teacher/Admin overview: a role hero, role quick actions, and grouped
+ * destinations. Learner gates never render here. */
 async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
   const tShell = await getTranslations('shell')
   const tProgress = await getTranslations('teacherProgress')
@@ -340,6 +441,7 @@ async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
   const tHome = await getTranslations('home')
   const tAdmin = await getTranslations('admin')
   const tLeaderboard = await getTranslations('leaderboard')
+  const tAtt = await getTranslations('attendance')
 
   const roleTitle = role === 'admin' ? tShell('userAdmin') : tShell('userTeacher')
   const progressCard: StaffCard = {
@@ -356,6 +458,13 @@ async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
     title: role === 'admin' ? tNav('health') : tHealth('systemTitle'),
     description: tHealth('systemSub'),
   }
+  const attendanceCard: StaffCard = {
+    key: 'attendance',
+    href: '/teacher/attendance',
+    icon: 'clock',
+    title: tAtt('title'),
+    description: tAtt('sub'),
+  }
   const commonCards: StaffCard[] = [
     {
       key: 'leaderboard',
@@ -366,50 +475,110 @@ async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
     },
     { key: 'profile', href: '/profile', icon: 'user', title: tNav('profile') },
   ]
-  const adminCards: StaffCard[] =
-    role === 'admin'
-      ? [
-          {
-            key: 'publication',
-            href: '/admin/publication',
-            icon: 'book',
-            title: tNav('coursePublication'),
-            description: tAdmin('publication.sub'),
-          },
-          {
-            key: 'users',
-            href: '/admin/users',
-            icon: 'users',
-            title: tNav('adminUsers'),
-            description: tAdmin('users.sub'),
-          },
-          { key: 'audit', href: '/admin/audit', icon: 'audit', title: tNav('adminAudit') },
-          {
-            key: 'provisioning',
-            href: '/admin/provisioning',
-            icon: 'inbox',
-            title: tNav('adminProvisioning'),
-          },
-          { key: 'export', href: '/admin/export', icon: 'package', title: tNav('adminExport') },
-        ]
-      : []
-  const cards = [progressCard, ...adminCards, healthCard, ...commonCards]
+
+  if (role === 'teacher') {
+    return (
+      <div className="ppg-page-wrap" data-ppg-hub="staff" data-ppg-staff-role={role}>
+        <section aria-label={roleTitle} className="ppg-console-hero">
+          <div>
+            <h1 className="ppg-heading ppg-heading-text ppg-hero-title">{roleTitle}</h1>
+            <p className="ppg-card-text ppg-state-line">{tProgress('sub')}</p>
+          </div>
+        </section>
+
+        <section aria-label={tHome('quickActions')} className="ppg-console-section">
+          <h2 className="ppg-heading ppg-heading-text ppg-hub-status-title">{tHome('quickActions')}</h2>
+          <div className="ppg-action-grid">
+            <StaffCard card={attendanceCard} />
+            <StaffCard card={progressCard} />
+            <StaffCard
+              card={{
+                key: 'students',
+                href: '/teacher/students',
+                icon: 'users',
+                title: tNav('students'),
+              }}
+            />
+            <StaffCard
+              card={{
+                key: 'review',
+                href: '/teacher/review',
+                icon: 'inbox',
+                title: tNav('reviewQueue'),
+              }}
+            />
+          </div>
+        </section>
+
+        <Suspense fallback={<p className="ppg-state-line">{tHome('fallbackSuspense')}</p>}>
+          <TeacherSnapshot />
+        </Suspense>
+
+        <section aria-label={tNav('groupAccount')} className="ppg-console-section">
+          <h2 className="ppg-heading ppg-heading-text ppg-hub-status-title">{tNav('groupAccount')}</h2>
+          <div className="ppg-action-grid">
+            {commonCards.map((card) => <StaffCard key={card.key} card={card} />)}
+          </div>
+        </section>
+      </div>
+    )
+  }
+
+  const groups: Array<{ key: string; label: string; cards: StaffCard[] }> = [
+    { key: 'teaching', label: tNav('groupTeaching'), cards: [progressCard, attendanceCard] },
+    {
+      key: 'content',
+      label: tNav('groupContent'),
+      cards: [
+        {
+          key: 'publication',
+          href: '/admin/publication',
+          icon: 'book',
+          title: tNav('coursePublication'),
+          description: tAdmin('publication.sub'),
+        },
+        { key: 'export', href: '/admin/export', icon: 'package', title: tNav('adminExport') },
+      ],
+    },
+    {
+      key: 'system',
+      label: tNav('groupSystem'),
+      cards: [
+        {
+          key: 'users',
+          href: '/admin/users',
+          icon: 'users',
+          title: tNav('adminUsers'),
+          description: tAdmin('users.sub'),
+        },
+        { key: 'provisioning', href: '/admin/provisioning', icon: 'inbox', title: tNav('adminProvisioning') },
+        { key: 'audit', href: '/admin/audit', icon: 'audit', title: tNav('adminAudit') },
+        healthCard,
+      ],
+    },
+    { key: 'account', label: tNav('groupAccount'), cards: commonCards },
+  ]
 
   return (
     <div className="ppg-page-wrap" data-ppg-hub="staff" data-ppg-staff-role={role}>
-      <section aria-label={roleTitle} className="ppg-hub-hero">
-        <div className="ppg-hero-main">
+      <section aria-label={roleTitle} className="ppg-console-hero">
+        <div>
           <h1 className="ppg-heading ppg-heading-text ppg-hero-title">{roleTitle}</h1>
-          <p className="ppg-card-text ppg-state-line">{tProgress('sub')}</p>
+          <p className="ppg-card-text ppg-state-line">{tAdmin('heading')}</p>
         </div>
+        <Suspense fallback={null}>
+          <AdminHealthPill />
+        </Suspense>
       </section>
-      <section aria-label={roleTitle}>
-        <div className={`ppg-hub-grid ppg-staff-grid ppg-staff-grid-${role}`}>
-          {cards.map((card) => (
-            <StaffCard key={card.key} card={card} />
-          ))}
-        </div>
-      </section>
+
+      {groups.map((group) => (
+        <section aria-label={group.label} className="ppg-console-section" key={group.key}>
+          <h2 className="ppg-heading ppg-heading-text ppg-hub-status-title">{group.label}</h2>
+          <div className="ppg-action-grid">
+            {group.cards.map((card) => <StaffCard key={card.key} card={card} />)}
+          </div>
+        </section>
+      ))}
     </div>
   )
 }

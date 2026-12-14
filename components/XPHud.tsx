@@ -15,7 +15,7 @@ import { getTranslations } from 'next-intl/server'
  * The V3 design sheet's HUD is chip-only (the progress bar + the earned-badge
  * chips ride the dashboard cards — stage #52); the header's chips + the copy
  * line keep the REAL state with the same loading/empty/error copy
- * (`header.states.*`). The `⭐` + `XP` + `LV` are the design sheet's literal
+ * (`header.states.*`). The star icon + `XP` + `LV` are the design sheet's literal
  * marks (the `lv`/`xp` allowlist in `scripts/validate-thai.py`); the
  * announcement stays the full `header.level` label on the chip.
  *

@@ -130,12 +130,10 @@ async function CourseStageMap() {
                 {finalTest.completed ? (
                   <>
                     <p className="ppg-card-text">
-                      {t('finalTest.firstScore')}: {finalTest.first_score ?? '—'} ·{' '}
-                      {t('finalTest.bestScore')}: {finalTest.best_score ?? '—'} ·{' '}
-                      {t('finalTest.attempts')}: {finalTest.attempts}
+                      {t('finalTest.firstScore')}: {finalTest.first_score ?? '-'}, {t('finalTest.bestScore')}: {finalTest.best_score ?? '-'}, {t('finalTest.attempts')}: {finalTest.attempts}
                     </p>
                     <p className="ppg-card-text">
-                      {t('finalTest.instrumentVersion')}: {finalTest.instrument_version ?? '—'}
+                      {t('finalTest.instrumentVersion')}: {finalTest.instrument_version ?? '-'}
                     </p>
                   </>
                 ) : null}

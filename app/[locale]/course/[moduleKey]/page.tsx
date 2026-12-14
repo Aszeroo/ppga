@@ -204,7 +204,7 @@ async function ChapterOverview({ chapterKey }: { chapterKey: string }) {
               className="ppg-chapter-test-action"
               href={{ pathname: '/course/[moduleKey]/chapter-test/[phase]' as const, params: { moduleKey: chapterKey, phase: 'pre' } }}
             >
-              {t('openPre')} <span aria-hidden="true">→</span>
+              {t('openPre')}
             </Link>
           </article>
           <article className="ppg-chapter-test-card" data-ppg-chapter-test="post">
@@ -232,7 +232,7 @@ async function ChapterOverview({ chapterKey }: { chapterKey: string }) {
               className="ppg-chapter-test-action"
               href={{ pathname: '/course/[moduleKey]/chapter-test/[phase]' as const, params: { moduleKey: chapterKey, phase: 'post' } }}
             >
-              {t('openPost')} <span aria-hidden="true">→</span>
+              {t('openPost')}
             </Link>
           </article>
         </section>

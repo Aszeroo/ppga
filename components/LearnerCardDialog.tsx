@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from 'react'
 
+import { Icon } from './Icon'
+
 /**
  * PPGA learner-card modal: the grid stays server-rendered, and this client
  * shell gives each learner card one accessible trigger that opens a native
@@ -126,7 +128,7 @@ export function LearnerCardDialog({
         onClick={open}
       >
         <span className="ppg-teacher-card-chevron" aria-hidden="true">
-          ›
+          <Icon name="play" size={12} />
         </span>
       </button>
 

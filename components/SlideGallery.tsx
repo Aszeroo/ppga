@@ -110,7 +110,7 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
               onClick={() => goTo(index - 1)}
               disabled={atStart}
             >
-              <span aria-hidden="true">←</span> {t('previous')}
+              {t('previous')}
             </button>
             <p className="ppg-slide-counter" aria-live="polite">
               {t('slideOf', { n: index + 1, total })}
@@ -121,7 +121,7 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
               onClick={() => goTo(index + 1)}
               disabled={atEnd}
             >
-              {t('next')} <span aria-hidden="true">→</span>
+              {t('next')}
             </button>
           </div>
 

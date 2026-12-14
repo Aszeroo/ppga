@@ -145,7 +145,7 @@ export default function ProvisioningPage() {
         {message ? <p className="ppg-state-line">{message}</p> : null}
         {lines ? <Report lines={lines} /> : null}
         <p className="ppg-state-line">
-          {t('provisioning.handout')} — {t('provisioning.handoutHint')}
+          {t('provisioning.handout')}. {t('provisioning.handoutHint')}
         </p>
         <p>
           <Link className="ppg-link" href="/admin/users">{t('provisioning.linkUsers')}</Link>

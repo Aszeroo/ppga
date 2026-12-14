@@ -192,7 +192,7 @@ export default function LoginPage() {
            * the locale navigation). */}
           <LanguageSelectorPill />
           <p className="ppg-title-sub ppg-title-after">
-            {t('intro')} — {t('afterSuccess')}
+            {t('intro')}. {t('afterSuccess')}
           </p>
         </div>
       </section>
