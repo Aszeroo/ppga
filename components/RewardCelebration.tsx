@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from '../lib/i18n/routing'
 import { type MissionUnlockInfo } from './MissionPanel'
 import { type XpRewardChipProps } from './XpRewardChip'
+import { Icon } from './Icon'
 
 /**
  * The reward-moment celebration popup (#53, V3 reskin stage 3): the gallery's
@@ -186,12 +187,16 @@ export function RewardCelebration({ reward, unlocked, level, copy }: RewardCeleb
         className="ppg-celebration-card"
         data-ppg-celebration={kind}
       >
-        <span className="ppg-celebration-tile" aria-hidden="true">🎉</span>
+        <span className="ppg-celebration-tile" aria-hidden="true">
+          <Icon name="sparkles" size={44} />
+        </span>
         <h2 id={titleId} className="ppg-celebration-title">{copy.title}</h2>
         {sections.xp && reward
           ? (
             <p className="ppg-celebration-row" data-ppg-celebration-section="xp">
-              <span aria-hidden="true">⭐ </span>
+              <span aria-hidden="true">
+                <Icon name="star" size={14} className="ppg-inline-icon" />
+              </span>{' '}
               <span className="ppg-celebration-label">{reward.label}</span>{' '}
               {/* The row's OWN amount — the ledger figure, never a schedule
                   claim. NO data-ppg-xp-event here: that observable stays
@@ -211,7 +216,9 @@ export function RewardCelebration({ reward, unlocked, level, copy }: RewardCeleb
         {sections.unlock && unlocked
           ? (
             <p className="ppg-celebration-row" data-ppg-celebration-section="unlock">
-              <span aria-hidden="true">🗺️ </span>
+              <span aria-hidden="true">
+                <Icon name="map" size={14} className="ppg-inline-icon" />
+              </span>{' '}
               {unlocked.copy}{' '}
               {/* The text-link face, and NO data-ppg-unlock marker: the
                   band's count-1 gate belongs to the page's band alone. */}

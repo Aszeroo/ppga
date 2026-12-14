@@ -6,6 +6,7 @@ import { Link } from '../../../lib/i18n/routing'
 import { readLeaderboardViaRpc } from '../../../lib/sup/leaderboard'
 import { Badge } from '../../../components/Badge'
 import { StatusPill } from '../../../components/StatusPill'
+import { Icon } from '../../../components/Icon'
 
 /**
  * Ticket #12 XP leaderboard page, #54 V3 dressing (presentation only — the
@@ -53,7 +54,7 @@ async function LeaderTable() {
                 {row.rank}
               </span>
               <span className="ppg-pod-avatar" aria-hidden="true">
-                🧑‍🎓
+                <Icon name="cap" size={26} />
               </span>
               <span className="ppg-pod-name">{row.full_name}</span>
               <span className="ppg-pod-xp">

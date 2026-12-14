@@ -10,6 +10,7 @@ import { Card } from '../../../../../components/Card'
 import { ChallengeTrack } from '../../../../../components/ChallengeTrack'
 import { MissionPanel } from '../../../../../components/MissionPanel'
 import { RewardCelebration } from '../../../../../components/RewardCelebration'
+import { Icon } from '../../../../../components/Icon'
 
 /**
  * Ticket #11 Knowledge Mission attempt page (#45 stage-4 framing; V3 panel
@@ -102,7 +103,9 @@ async function MissionAttempt({ moduleKey }: { moduleKey: string }) {
                    success tone retires in favour of the V3 card face. */
                 <div className="ppg-status-card ppg-strip-top">
                   <p className="ppg-status-card-title">
-                    <span aria-hidden="true">🏅 </span>
+                    <span aria-hidden="true">
+                      <Icon name="medal" size={18} className="ppg-inline-icon" />
+                    </span>{' '}
                     {t('badgeNote')}
                   </p>
                 </div>
@@ -114,11 +117,15 @@ async function MissionAttempt({ moduleKey }: { moduleKey: string }) {
                       attempt IS (retry freely); no success-tone pill that
                       could read like a grant before one exists. */}
                   <p className="ppg-mission-note">
-                    <span aria-hidden="true">✓ </span>
+                    <span aria-hidden="true">
+                      <Icon name="check" size={16} className="ppg-inline-icon" />
+                    </span>{' '}
                     {t('passState')}
                   </p>
                   <p className="ppg-mission-note">
-                    <span aria-hidden="true">↺ </span>
+                    <span aria-hidden="true">
+                      <Icon name="refresh" size={16} className="ppg-inline-icon" />
+                    </span>{' '}
                     {t('failNote')}
                   </p>
                 </>

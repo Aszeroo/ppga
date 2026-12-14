@@ -1,5 +1,6 @@
 import { XpRewardChip, type XpRewardChipProps } from './XpRewardChip'
 import { Badge } from './Badge'
+import { Icon } from './Icon'
 
 /**
  * The SelfCheckPanel primitive (#41 stage 4, ticket #10; V3-dressed by
@@ -144,7 +145,9 @@ export function SelfCheckPanel({
       {outcome === 'correct'
         ? (
           <div className="ppg-sc-result" data-ppg-sc-result="correct">
-            <span className="ppg-sc-result-emoji" aria-hidden="true">🎉</span>
+            <span className="ppg-sc-result-emoji" aria-hidden="true">
+              <Icon name="sparkles" size={48} />
+            </span>
             <h3 className="ppg-sc-result-title">{outcomeCopy}</h3>
             <p className="ppg-sc-result-line">
               {reward ? <XpRewardChip {...reward} /> : null}
@@ -161,7 +164,9 @@ export function SelfCheckPanel({
           // exactly where the shipped page showed it (what a pass brings),
           // stated forward — nothing claims a grant that has not landed.
           <div className="ppg-sc-result" data-ppg-sc-result="retry">
-            <span className="ppg-sc-result-emoji" aria-hidden="true">💪</span>
+            <span className="ppg-sc-result-emoji" aria-hidden="true">
+              <Icon name="bolt" size={48} />
+            </span>
             <p className="ppg-sc-result-note">{retryCopy}</p>
             <p className="ppg-sc-result-line">
               {outcomeCopy}

@@ -2,6 +2,8 @@
 
 import { useState, type ChangeEvent } from 'react'
 
+import { Icon } from './Icon'
+
 /**
  * The practical-upload area in the V3 drop-face vocabulary (gallery
  * `#s-submit`: the bordered drop with its state icon + the picked file's
@@ -81,7 +83,7 @@ export function UploadArea({
       {/* `role=status` announces the state change (the emoji stays decoration). */}
       <div className="ppg-drop" data-ppg-upload-state={state} role="status">
         <span className="ppg-drop-emoji" aria-hidden="true">
-          {state === 'valid' ? '✅' : state === 'invalid' ? '⚠️' : '📄'}
+          <Icon name={state === 'valid' ? 'check' : state === 'invalid' ? 'alert' : 'file'} size={40} />
         </span>
         {picked === null
           ? <p className="ppg-drop-name">{fileLabel}</p>

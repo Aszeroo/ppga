@@ -2,6 +2,7 @@ import { Link, type AppHref } from '../lib/i18n/routing'
 import { type StageState } from '../lib/courseStages'
 import { type ChallengeStepKey } from '../lib/challengeStages'
 import { stageNodeStyle, stageConnectorStyle, stageChipStyle } from './StageNode'
+import { Icon, type IconName } from './Icon'
 
 /**
  * The ChallengeTrack primitive (#41 stage 4, ticket #45) — the module
@@ -52,10 +53,10 @@ export interface ChallengeTrackProps {
 /** The step chip's gallery icon (mirrors `StageNode`'s `STATE_ICON` — the
  * same ✓ | ▶️ | 🔒 decoration beside the COPY; the copy stays the
  * authoritative non-colour cue, so the track may not diverge from the map). */
-const STEP_STATE_ICON: Record<StageState, string> = {
-  cleared: '✓',
-  open: '▶️',
-  locked: '🔒',
+const STEP_STATE_ICON: Record<StageState, IconName> = {
+  cleared: 'check',
+  open: 'play',
+  locked: 'lock',
 }
 
 /** The step's chip row: the state chip (the copy cue + the gallery icon) +
@@ -78,7 +79,9 @@ function StepChips({ step }: { step: ChallengeTrackStep }) {
         data-ppg-stage-state={step.state}
         style={stageChipStyle(step.state)}
       >
-        <span aria-hidden="true">{`${STEP_STATE_ICON[step.state]} `}</span>
+        <span aria-hidden="true">
+          <Icon name={STEP_STATE_ICON[step.state]} size={12} className="ppg-inline-icon" />
+        </span>{' '}
         {step.stateCopy}
       </span>
       {currentChip ? (
@@ -121,7 +124,7 @@ function StepNode({ step }: { step: ChallengeTrackStep }) {
           className="ppg-stage-clear-mark"
           aria-hidden="true"
         >
-          ✓
+          <Icon name="check" size={14} />
         </span>
       ) : null}
       <span className="ppg-heading ppg-heading-text" style={{ display: 'block' }}>

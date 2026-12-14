@@ -2,6 +2,8 @@
 
 import { useTranslations } from 'next-intl'
 
+import { Icon, type IconName } from './Icon'
+
 /**
  * The BadgeCard primitive — the V3 gallery's `#s-badges` badge card that
  * names an earned or locked achievement. A real focusable `section`
@@ -26,7 +28,7 @@ export interface BadgeCardProps {
   heading: string
   body: string
   status: 'available' | 'locked'
-  icon: string
+  icon: IconName
 }
 
 export function BadgeCard({ heading, body, status, icon }: BadgeCardProps) {
@@ -40,7 +42,7 @@ export function BadgeCard({ heading, body, status, icon }: BadgeCardProps) {
       tabIndex={0}
     >
       <span className="ppg-badge-icon" aria-hidden="true">
-        {icon}
+        <Icon name={icon} size={30} />
       </span>
       <h2 className="ppg-heading ppg-badge-card-title">{heading}</h2>
       <p className="ppg-card-text">{body}</p>

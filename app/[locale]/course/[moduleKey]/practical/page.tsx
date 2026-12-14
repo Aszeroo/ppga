@@ -14,6 +14,7 @@ import { MissionPanel } from '../../../../../components/MissionPanel'
 import { RewardCelebration } from '../../../../../components/RewardCelebration'
 import { UnavailableSurface } from '../../../../../components/UnavailableSurface'
 import { UploadArea } from '../../../../../components/UploadArea'
+import { Icon } from '../../../../../components/Icon'
 
 /**
  * Ticket #13 practical mission attempt page (#45 stage-4 framing; V3 dress
@@ -124,7 +125,9 @@ export async function PracticalAttempt({ moduleKey }: { moduleKey: string }) {
                  before an approval exists (the journey's count-0 gate). */
               <div className="ppg-status-card ppg-strip-top">
                 <p className="ppg-status-card-title">
-                  <span aria-hidden="true">🕒 </span>
+                  <span aria-hidden="true">
+                    <Icon name="clock" size={18} className="ppg-inline-icon" />
+                  </span>{' '}
                   {t('submittedState')}
                 </p>
                 <p className="ppg-status-card-value">{t('xpSeamNote')}</p>

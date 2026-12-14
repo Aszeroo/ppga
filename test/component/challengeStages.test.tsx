@@ -386,7 +386,9 @@ test('ChallengeTrack renders the stage vocabulary: cleared marks, current chip, 
   const clearedNumeral = cleared.querySelector('.ppg-stage-numeral') as HTMLElement
   expect(clearedNumeral.getAttribute('style')).toBeNull()
   const clearedChip = cleared.querySelector('.ppg-stage-state-chip') as HTMLElement
-  expect(clearedChip.querySelector('span[aria-hidden="true"]')?.textContent).toBe('✓ ')
+  expect(
+    clearedChip.querySelector('span[aria-hidden="true"] svg')?.getAttribute('data-ppg-icon'),
+  ).toBe('check')
   expect(clearedChip.textContent).toContain('cleared-copy')
   // (The inline-style serialization is read off the attribute so the var()
   // forms survive jsdom; what matters is WHICH declarations the shared
@@ -446,8 +448,9 @@ test('MissionPanel frames the three states: chip + PK-marked reward + the real u
   // above carried NO icon.
   const stateChip = clearedPanel.querySelector('[data-ppg-mission-state]') as HTMLElement
   expect(stateChip.textContent).toContain('clear-copy')
-  expect(stateChip.textContent).toContain('🎉')
-  expect(stateChip.querySelector('[aria-hidden]')?.textContent).toContain('🎉')
+  expect(
+    stateChip.querySelector('[aria-hidden] svg')?.getAttribute('data-ppg-icon'),
+  ).toBe('sparkles')
   const band = clearedPanel.querySelector('[data-ppg-unlock="next-module"]') as HTMLElement
   expect(band.textContent).toContain('unlocked-copy')
   expect(band.querySelector('a')).toBeTruthy()

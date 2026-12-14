@@ -11,6 +11,7 @@ import { Badge } from '../../../components/Badge'
 import { InstrumentItems } from '../../../components/PreTestItems'
 import { InstrumentProgress } from '../../../components/InstrumentProgress'
 import { StatusPill } from '../../../components/StatusPill'
+import { Icon } from '../../../components/Icon'
 
 /**
  * Ticket #15 Satisfaction Survey, #54 V3 dressing, per-item radio controls
@@ -60,7 +61,7 @@ async function UnlockStatus() {
 
       {state.status === 'ok' && state.submitted ? (
         <div className="ppg-instr-receipt">
-          <h2 className="ppg-sc-result-title">{'✓ '}<span>{t('receiptHeading')}</span></h2>
+          <h2 className="ppg-sc-result-title"><Icon name="check" size={20} className="ppg-inline-icon" />{' '}<span>{t('receiptHeading')}</span></h2>
           <p>{t('states.submittedOnce')} {state.detail} ({state.instrumentVersion} / {state.language})</p>
           <p>{t('immutableNote')}</p>
           <StatusPill tone="success" label={t('immutableTag')} />

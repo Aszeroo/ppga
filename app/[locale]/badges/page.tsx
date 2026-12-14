@@ -7,6 +7,7 @@ import { readBadgeGalleryViaRpc } from '../../../lib/sup/missions'
 import { BadgeCard } from '../../../components/BadgeCard'
 import { Badge } from '../../../components/Badge'
 import { StatusPill } from '../../../components/StatusPill'
+import type { IconName } from '../../../components/Icon'
 
 /**
  * Ticket #11 Badge gallery, #54 V3 dressing (presentation only — the RPC
@@ -28,29 +29,29 @@ import { StatusPill } from '../../../components/StatusPill'
 export const dynamic = 'force-dynamic'
 
 // The gallery's own icon mapping for the badge taxonomy (presentation only:
-// an earned badge is named by its real label, the pixel icon rides the key
-// family the design's `#s-badges` cards pair with — never a fabricated award).
-const ICON_BY_KEY: Record<string, string> = {
-  first_steps: '⭐',
-  mission_ready: '🎯',
-  module_01_mission: '🥇',
-  module_02_mission: '🥇',
-  module_03_mission: '🥇',
-  module_04_mission: '🥇',
-  module_05_mission: '🥇',
-  module_06_mission: '🥇',
-  module_07_mission: '🥇',
-  module_08_mission: '🥇',
-  module_09_mission: '🥇',
-  module_10_mission: '🥇',
-  module_11_mission: '🥇',
-  final_boss: '🏆',
-  level_5: '👑',
-  course_complete: '🎨',
-  first_chapter_cleared: '📘',
-  perfect_chapter_posttest: '💯',
-  all_chapters_cleared: '🎓',
-  final_test_complete: '🏁',
+// an earned badge is named by its real label, the stroke icon rides the key
+// family the design's `#s-badges` cards pair with, never a fabricated award).
+const ICON_BY_KEY: Record<string, IconName> = {
+  first_steps: 'star',
+  mission_ready: 'target',
+  module_01_mission: 'medal',
+  module_02_mission: 'medal',
+  module_03_mission: 'medal',
+  module_04_mission: 'medal',
+  module_05_mission: 'medal',
+  module_06_mission: 'medal',
+  module_07_mission: 'medal',
+  module_08_mission: 'medal',
+  module_09_mission: 'medal',
+  module_10_mission: 'medal',
+  module_11_mission: 'medal',
+  final_boss: 'trophy',
+  level_5: 'crown',
+  course_complete: 'palette',
+  first_chapter_cleared: 'book',
+  perfect_chapter_posttest: 'percent',
+  all_chapters_cleared: 'cap',
+  final_test_complete: 'flag',
 }
 
 async function GalleryList() {
@@ -58,7 +59,7 @@ async function GalleryList() {
   const locale = await getLocale()
   const state = await readBadgeGalleryViaRpc()
   const pick = (th: string, en: string) => (locale === 'th' ? th : en)
-  const iconFor = (key: string) => ICON_BY_KEY[key] ?? '🏅'
+  const iconFor = (key: string): IconName => ICON_BY_KEY[key] ?? 'medal'
   const rows = state.badges?.sort((a, b) => a.badge_key.localeCompare(b.badge_key)) ?? []
   const earnedCount = rows.filter((row) => row.earned).length
   const lockedCount = rows.length - earnedCount
@@ -91,7 +92,7 @@ async function GalleryList() {
                 body={
                   row.earned
                     ? `${t('criteria')}: ${pick(row.criteria_th, row.criteria_en)}`
-                    : `🔒 ${pick(row.criteria_th, row.criteria_en)}`
+                    : pick(row.criteria_th, row.criteria_en)
                 }
                 status={row.earned ? 'available' : 'locked'}
                 icon={iconFor(row.badge_key)}

@@ -12,6 +12,7 @@ import { Badge } from '../../../components/Badge'
 import { InstrumentItems } from '../../../components/PreTestItems'
 import { InstrumentProgress } from '../../../components/InstrumentProgress'
 import { StatusPill } from '../../../components/StatusPill'
+import { Icon } from '../../../components/Icon'
 
 /**
  * The Final Test screen (#84, the Close of the CAI course): the #15 engine
@@ -64,7 +65,7 @@ async function UnlockStatus({ state, finalState }: {
 
       {state.status === 'ok' && state.unlocked && state.submitted ? (
         <div className="ppg-instr-receipt">
-          <h2 className="ppg-sc-result-title">{'✓ '}<span>{t('receiptHeading')}</span></h2>
+          <h2 className="ppg-sc-result-title"><Icon name="check" size={20} className="ppg-inline-icon" />{' '}<span>{t('receiptHeading')}</span></h2>
           <p>
             {t('states.submittedOnce')} ({t('firstScoreLabel')}: {state.score})
           </p>
