@@ -185,9 +185,10 @@ function BadgesRow({ copy, badges }: { copy: HubCopy; badges: StatusViewProps['b
 /** The nine-node course path: the game map in one row on desktop and a
  * swipeable track on phones. Every module is a real course-map row; a locked
  * node is a plain block, never a dead link. */
-function QuestPath({ modules, currentOrder, copy, pick }: {
+function QuestPath({ modules, currentOrder, allDone, copy, pick }: {
   modules: NonNullable<Awaited<ReturnType<typeof readCourseMapViaRpc>>['modules']>
   currentOrder: number
+  allDone: boolean
   copy: HubCopy
   pick: (th: string, en: string) => string
 }) {
@@ -206,13 +207,15 @@ function QuestPath({ modules, currentOrder, copy, pick }: {
       <ol className="ppg-quest-path">
         {modules.map((module) => {
           const state =
-            currentOrder === 0
-              ? module.lock_state === 'open' ? 'current' : 'locked'
-              : module.order_index < currentOrder
-                ? 'done'
-                : module.order_index === currentOrder
-                  ? 'current'
-                  : 'locked'
+            allDone
+              ? 'done'
+              : currentOrder === 0
+                ? module.lock_state === 'open' ? 'current' : 'locked'
+                : module.order_index < currentOrder
+                  ? 'done'
+                  : module.order_index === currentOrder
+                    ? 'current'
+                    : 'locked'
           const stateLabel =
             state === 'done' ? tCopy('chapterStatus.passed') : state === 'current' ? tCopy('questCurrent') : tCopy('questLocked')
           const title = pick(module.title_th, module.title_en)
@@ -307,6 +310,7 @@ async function LearnerHub() {
         <QuestPath
           modules={modules}
           currentOrder={view.currentChapter?.order_index ?? 0}
+          allDone={view.currentChapter === null}
           copy={{ tCopy: (key) => t(key as never), htCopy: (key) => ht(key as never), pick }}
           pick={pick}
         />
