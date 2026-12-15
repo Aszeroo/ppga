@@ -6297,3 +6297,14 @@ a.ppg-quest-link:hover {
     height: calc(100dvh - 108px);
   }
 }
+
+/* V5: HUD state copy (unauthorized/error/not-configured) rides the dark
+ * scoreboard plate, so it uses the rail text colour instead of inheriting
+ * the page body ink. The XP and level chips keep their own faces. */
+.ppg-hud > span:not(.ppg-xp-chip):not(.ppg-level-chip) {
+  color: var(--ppg-rail-text);
+  font-family: var(--font-ppg-body);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
