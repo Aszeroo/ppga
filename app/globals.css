@@ -6308,3 +6308,83 @@ a.ppg-quest-link:hover {
   font-weight: 600;
   line-height: 1.35;
 }
+
+/* V5 teacher dialog: the nine chapters as a real table --------------- */
+.ppg-dialog-table-wrap {
+  padding: 0;
+  border-radius: 10px;
+}
+
+.ppg-dialog-table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  font-family: var(--font-ppg-body);
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-dialog-table thead th {
+  padding: 10px 12px;
+  background-color: var(--ppg-ink);
+  color: var(--ppg-bg-surface);
+  font-family: var(--font-ppg-body);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ppg-dialog-table tbody th,
+.ppg-dialog-table tbody td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ppg-line);
+  vertical-align: middle;
+  text-align: left;
+}
+
+.ppg-dialog-table tbody th {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ppg-ink);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ppg-dialog-table tbody td {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ppg-dialog-table tbody tr:nth-child(even) {
+  background-color: var(--ppg-cream);
+}
+
+.ppg-dialog-table tbody tr:last-child th,
+.ppg-dialog-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ppg-dialog-table td[data-ppg-dialog-phase='post'][data-passed='true'] {
+  color: var(--ppg-status-success);
+  font-weight: 700;
+}
+
+.ppg-dialog-chapter-num {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 8px;
+  background-color: var(--ppg-gold);
+  border: 2px solid var(--ppg-ink);
+  border-radius: 6px;
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 9px;
+  color: var(--ppg-ink);
+  vertical-align: 0.05em;
+}
+
+.ppg-dialog-table .ppg-status-pill {
+  white-space: nowrap;
+}

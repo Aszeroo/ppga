@@ -914,7 +914,10 @@
       "passed": "ผ่าน",
       "notPassed": "ยังไม่ผ่าน",
       "inProgress": "กำลังเรียน"
-    }
+    },
+    "colChapter": "บทเรียน",
+    "colStatus": "สถานะ",
+    "tableLabel": "ตารางความคืบหน้ารายบท"
   },
   "studentAdmin": {
     "title": "ผู้เรียน",

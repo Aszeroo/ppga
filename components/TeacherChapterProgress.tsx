@@ -110,26 +110,65 @@ export async function TeacherChapterProgress() {
                   finalTestLine={finalTestLine}
                   closeLabel={rewardT('dismiss')}
                   detail={
-                    <ul className="ppg-board-list">
-                      {learner.chapters.map((chapter) => (
-                        <li key={chapter.chapter_key} className="ppg-board-item">
-                          <span>
-                            {chapter.order_index}. {pick(chapter.title_th, chapter.title_en)} ·{' '}
-                            {chapterStatusText(chapter, statusCopy)}
-                          </span>{' '}
-                          <StatusPill
-                            tone={chapter.post.passed ? 'success' : chapter.open ? 'warning' : 'locked'}
-                            label={
-                              chapter.post.passed
-                                ? t('chapterStatus.passed')
-                                : chapter.pre.submitted
-                                  ? t('chapterStatus.inProgress')
-                                  : t('chapterStatus.notStarted')
+                    <div
+                      className="ppg-table-wrap ppg-dialog-table-wrap"
+                      role="region"
+                      aria-label={t('tableLabel')}
+                      tabIndex={0}
+                    >
+                      <table className="ppg-dialog-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">{t('colChapter')}</th>
+                            <th scope="col">{t('chapterStatus.pre')}</th>
+                            <th scope="col">{t('chapterStatus.post')}</th>
+                            <th scope="col">{t('chapterStatus.mission')}</th>
+                            <th scope="col">{t('colStatus')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {learner.chapters.map((chapter) => {
+                            const cell = (phase: 'pre' | 'post') => {
+                              const p = chapter[phase]
+                              return p.submitted
+                                ? `${p.best_score ?? 0}/${p.item_count}`
+                                : t('chapterStatus.notStarted')
                             }
-                          />
-                        </li>
-                      ))}
-                    </ul>
+                            return (
+                              <tr key={chapter.chapter_key} data-ppg-chapter-row={chapter.chapter_key}>
+                                <th scope="row">
+                                  <span className="ppg-dialog-chapter-num" aria-hidden="true">
+                                    {chapter.order_index}
+                                  </span>
+                                  {pick(chapter.title_th, chapter.title_en)}
+                                </th>
+                                <td data-ppg-dialog-phase="pre">{cell('pre')}</td>
+                                <td data-ppg-dialog-phase="post" data-passed={chapter.post.passed ? 'true' : 'false'}>
+                                  {cell('post')}
+                                </td>
+                                <td>
+                                  {chapter.mission_complete
+                                    ? t('chapterStatus.missionDone')
+                                    : t('chapterStatus.missionPending')}
+                                </td>
+                                <td>
+                                  <StatusPill
+                                    tone={chapter.post.passed ? 'success' : chapter.open ? 'warning' : 'locked'}
+                                    label={
+                                      chapter.post.passed
+                                        ? t('chapterStatus.passed')
+                                        : chapter.pre.submitted
+                                          ? t('chapterStatus.inProgress')
+                                          : t('chapterStatus.notStarted')
+                                    }
+                                  />
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   }
                 >
                   <h2 className="ppg-teacher-card-name">{learner.full_name}</h2>
