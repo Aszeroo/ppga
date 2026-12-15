@@ -19,6 +19,9 @@ const secretGuard = {
     // not a character class.
     'app/health/**/*',
     'app/\\[locale\\]/health/**/*',
+    // The role dashboards read the same server-only health probe for the admin
+    // status pill; the page is force-dynamic and never a client component.
+    'app/\\[locale\\]/page.tsx',
     'test/**/*',
     'eslint.config.mjs',
     'next.config.ts',

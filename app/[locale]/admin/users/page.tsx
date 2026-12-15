@@ -44,7 +44,7 @@ async function UsersList() {
               {state.rows?.map((row: NonNullable<UsersState['rows']>[0]) => (
                 <tr key={row.id}>
                   <td>
-                    {row.student_id} — {row.full_name}
+                    {row.student_id}, {row.full_name}
                   </td>
                   <td>
                     <Badge

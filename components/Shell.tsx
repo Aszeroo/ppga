@@ -115,39 +115,70 @@ export async function Shell({ role, contextTitle, standalone, activeSection, xpS
     )
   }
 
+  const roleLabel =
+    role === 'admin' ? t('userAdmin') : role === 'teacher' ? t('userTeacher') : role === 'learner' ? t('userLearner') : null
+
   return (
-    <section>
-      <header className="ppg-shell-header ppg-strip-bottom">
-        <div className="ppg-shell-in" data-ppg-role={role ?? 'anonymous'}>
-          {/** LEFT: the pixel identity + the contextual Course/Module title. */}
-          <div className="ppg-brand">
-            <span className="ppg-logo">{t('logo')}</span>
-            {contextTitle ? <p className="ppg-context-title">{contextTitle}</p> : null}
-          </div>
-          {/** CENTER: the role-gated primary navigation (active section on). */}
-          <Nav role={role} activeSection={activeSection} />
-          {/** RIGHT (the gallery's `.hright`): XP + Level chips (the REAL
-           * `ppg_xp_summary` read), the compact switcher and
-           * the logout chip. */}
-          <div className="ppg-hud-cluster">
-            {role === 'teacher' || role === 'admin' ? null : <XPHud summary={xpSummary} />}
-            <LanguageSelector />
-            <HeaderLogoutButton label={navT('logout')} fallbackHref={`/${locale}/logout`} />
-          </div>
+    <div className="ppg-app" data-ppg-role={role ?? 'anonymous'}>
+      <a className="ppg-skip-link" href="#ppg-main">{t('skipToContent')}</a>
+
+      <aside className="ppg-rail">
+        <div className="ppg-rail-brand">
+          <span className="ppg-logo">{t('logo')}</span>
+          {roleLabel ? <span className="ppg-rail-role">{roleLabel}</span> : null}
         </div>
-      </header>
+        <Nav role={role} activeSection={activeSection} variant="rail" />
+        <div className="ppg-rail-foot">
+          {role === 'teacher' || role === 'admin' ? null : (
+            <div className="ppg-rail-hud">
+              <XPHud summary={xpSummary} />
+            </div>
+          )}
+          <div className="ppg-rail-strip" aria-hidden="true" />
+        </div>
+      </aside>
 
-      {/** The page's own content rides an UNLABELLED section so the page's
-       * `<main>` stays the only `main` landmark (axe duplicate-landmark). */}
-      <section>{children}</section>
+      <div className="ppg-app-body">
+        <header className="ppg-topbar">
+          <div className="ppg-topbar-main">
+            <span className="ppg-logo ppg-logo-mobile">{t('logo')}</span>
+            {contextTitle
+              ? <p className="ppg-context-title">{contextTitle}</p>
+              : roleLabel ? <p className="ppg-topbar-title">{roleLabel}</p> : null}
+          </div>
+          <div className="ppg-topbar-tools">
+            {role === 'teacher' || role === 'admin' ? null : (
+              <div className="ppg-topbar-hud">
+                <XPHud summary={xpSummary} />
+              </div>
+            )}
+            <div className="ppg-topbar-lang">
+              <LanguageSelector />
+            </div>
+            <div className="ppg-topbar-desktop-only">
+              <HeaderLogoutButton label={navT('logout')} fallbackHref={`/${locale}/logout`} />
+            </div>
+            <Nav
+              role={role}
+              activeSection={activeSection}
+              variant="drawer"
+              tools={(
+                <div className="ppg-drawer-account">
+                  <HeaderLogoutButton label={navT('logout')} fallbackHref={`/${locale}/logout`} />
+                </div>
+              )}
+            />
+          </div>
+        </header>
 
-      {/** Simple footer: the gallery's `.ft` — white panel (`ppg-shell-footer`)
-       * with the rainbow strip riding its top edge (`ppg-strip-top`) + ONE copy
-       * line naming the course + the audience (`shell.footerAttribution`, the
-       * design gallery's verbatim Thai + English). */}
-      <footer className="ppg-shell-footer ppg-strip-top">
-        <p className="ppg-footer-copy">{t('footerAttribution')}</p>
-      </footer>
-    </section>
+        {/** The page's own content rides an UNLABELLED section so the page's
+         * `<main>` stays the only `main` landmark (axe duplicate-landmark). */}
+        <section id="ppg-main">{children}</section>
+
+        <footer className="ppg-shell-footer ppg-strip-top">
+          <p className="ppg-footer-copy">{t('footerAttribution')}</p>
+        </footer>
+      </div>
+    </div>
   )
 }

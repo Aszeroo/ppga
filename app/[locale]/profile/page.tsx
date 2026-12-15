@@ -67,7 +67,7 @@ async function ProfileContent() {
               {row.full_name || t('heroTitle')}
             </h1>
             <p className="ppg-card-text">
-              {t('heroTitle')} · {t('enrolled')} — {row.student_id}
+              {t('heroTitle')}: {t('enrolled')}, {row.student_id}
             </p>
             <p style={{ display: 'flex', gap: 'var(--ppg-space-2)', flexWrap: 'wrap' }}>
               <Badge

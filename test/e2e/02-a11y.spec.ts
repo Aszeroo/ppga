@@ -227,10 +227,13 @@ test.describe('PPGA #18 accessibility sweep', () => {
     return null
   }
 
-  /** The Shell nav landmark's link pathnames (the learner's five). */
+  /** The Shell nav's link pathnames (the learner's five). V5 renders the
+   * same grouped list in the desktop rail and the mobile drawer; the drawer
+   * nav owns `#ppg-nav-menu`, so its list is the one keyed set at every
+   * width (the rail links point at the same paths). */
   async function navPaths(page: Page): Promise<string[]> {
     return page.evaluate(() =>
-      Array.from(document.querySelectorAll('nav a')).map((a) => new URL((a as HTMLAnchorElement).href).pathname))
+      Array.from(document.querySelectorAll('#ppg-nav-menu a')).map((a) => new URL((a as HTMLAnchorElement).href).pathname))
   }
 
   test('a11y keyboard: every Shell nav item is Tab-reachable with visible focus; Enter reaches the destination', async ({ page }, testInfo) => {

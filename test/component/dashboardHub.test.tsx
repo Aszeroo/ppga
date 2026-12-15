@@ -326,7 +326,7 @@ test('the hub page renders ONE primary CTA, tokens only, and reads the hub via t
   expect(hub).not.toMatch(/SERVICE_ROLE/i)
 })
 
-test('the hub V3 framing (PPGA #52): the ONE CTA rides the .ppg-cta face and the status rows are real-data cards', () => {
+test('the hub V5 framing: the ONE CTA rides the .ppg-cta face, the quest path is the real map, and the status rows stay real-data cards', () => {
   const src = fs.readFileSync('app/[locale]/page.tsx', 'utf8')
   // the single primary action carries the V3 CTA face (the gallery's btn-p).
   expect(src).toContain('className="ppg-cta" data-ppg-cta="primary"')
@@ -335,8 +335,12 @@ test('the hub V3 framing (PPGA #52): the ONE CTA rides the .ppg-cta face and the
   // the submission and feedback cards; every remaining row keeps its
   // null-guard (a missing datum renders NO card: zero fabricated data).
   expect(src).toContain('ppg-xp-panel')
-  expect(src.match(/ppg-status-card/g)?.length).toBeGreaterThanOrEqual(3)
-  expect(src.match(/if \(!\w+\) return null/g)?.length).toBeGreaterThanOrEqual(4)
+  expect(src).toContain('ppg-xp-panel')
+  expect(src).toContain('ppg-quest-path')
+  expect(src).toContain('data-ppg-quest-path')
+  expect(src).toContain('modules={modules}')
+  expect(src.match(/ppg-status-card/g)?.length).toBeGreaterThanOrEqual(2)
+  expect(src.match(/if \(!\w+\) return null/g)?.length).toBeGreaterThanOrEqual(3)
   // the earned badge's observable stays inside the status region (the
   // #51 chip-only HUD moved the award row here — the `data-ppg-badge` seam).
   expect(src).toContain('data-ppg-badge={b.badge_key}')

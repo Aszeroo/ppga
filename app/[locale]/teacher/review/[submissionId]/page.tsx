@@ -65,7 +65,7 @@ export async function ReviewForm({
       </p>
       <div className="ppg-work-head">
         <h1 className="ppg-heading ppg-heading-text ppg-work-head-title">
-          {t('rubricTitle')} — {moduleKey} #{submissionSeq}
+          {t('rubricTitle')}: {moduleKey} #{submissionSeq}
         </h1>
         <p className="ppg-work-head-sub">{t('rubricHeading')}</p>
       </div>
@@ -95,7 +95,7 @@ export async function ReviewForm({
                   >
                     <div className="ppg-rubric-crit-label">
                       <span>{criterion.ordinal}. {criterion.label_en}</span>
-                      <span>1–5</span>
+                      <span>1-5</span>
                     </div>
                     <ul className="ppg-rubric-descriptors">
                       {descriptors
@@ -103,7 +103,7 @@ export async function ReviewForm({
                         .sort((a: RubricDescriptor, b: RubricDescriptor) => a.score_band - b.score_band)
                         .map((d: RubricDescriptor) => (
                           <li key={`${d.criterion_key}-${d.score_band}`}>
-                            <strong>{d.score_band}</strong> — {d.descriptor_en} / {d.descriptor_th}
+                            <strong>{d.score_band}</strong>: {d.descriptor_en} / {d.descriptor_th}
                           </li>
                         ))}
                     </ul>

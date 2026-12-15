@@ -1,133 +1,192 @@
 import 'server-only'
 
+import { type ReactNode } from 'react'
+
 import { getTranslations } from 'next-intl/server'
 
 import { Link } from '../lib/i18n/routing'
 
 import { MenuWrap } from './MenuWrap'
+import { Icon, type IconName } from './Icon'
 
 /**
- * Ticket #51: the V3 nav pills — the role→nav-items mapping is UNCHANGED,
- * server-derived from the authenticated session/profile (the issue:
- * "the role→nav-items mapping is server-side from the authenticated
- * session/profile"). The issue's lists are implemented verbatim and ONLY the
- * existing routes:
+ * The role-aware navigation. The role -> items mapping stays server-derived
+ * from the authenticated profile, and the only destinations are existing
+ * routes. This revision turns the single top bar into two surfaces that share
+ * one item list: a persistent rail on desktop and the accessible drawer on
+ * small screens. Groups give each role a readable structure (overview,
+ * teaching, content, system, account) instead of one long row.
  *
- * - Learner: Dashboard (`/`, `nav.home`), Course (`/course`, `nav.course`),
- *   Badges (`/badges`, `nav.badges`), Leaderboard (`/leaderboard`,
- *   `nav.leaderboard`), Profile (`/profile`, `nav.profile`).
- * - Teacher: Dashboard, Profile. The retired Review Queue (#85) no longer
- *   rides the active navigation; its route keeps an unavailable state for an
- *   old bookmark.
- * - Admin: Dashboard, Course / Publication (`/admin/publication`,
- *   `nav.coursePublication`), User list (`/admin/users`, `nav.adminUsers`),
- *   Audit stream (`/admin/audit`, `nav.adminAudit`), Provision roster
- *   (`/admin/provisioning`, `nav.adminProvisioning`), Export (`/admin/export`,
- *   `nav.adminExport`), Health (`/health`, `nav.health`), Profile.
+ * Unauthorised destinations never render for another role: a caller without a
+ * role gets an empty list. Hiding is a UX affordance; RLS and the RPC gates
+ * remain the security boundary.
  *
- * Unauthorized destinations NEVER render for another role (`story #11`): the
- * renderer emits nothing for a missing role (`role == undefined` -> empty) —
- * the hide is a UX affordance, never the security mechanism (RLS + the RPC
- * gates stay authoritative at the row level; an other role's direct visit
- * hits its own denied state server-side, unchanged).
- *
- * Ticket #51 adds ONLY the visual current-page state — the gallery's
- * `.nl.on` active-section pill: the item whose route owns the current
- * pathname suffix rides `.ppg-nav-current` (gradient + blue border) AND
- * `aria-current="page"` (state never by colour alone). The suffix is the
- * locale layout's `x-ppga-path` read — presentation, never a decision.
- *
- * The labels come from the existing `nav.*` keys; complete in Thai and
- * English, no raw keys anywhere (`story #31`). The mobile collapse rides
- * `MenuWrap` (the accessible `aria-expanded` toggle; `story #8`/`#10`) — no
- * sidebar; below the V3 tablet breakpoint (<1000px) the links hide behind the
- * toggle while the HUD cluster stays visible.
+ * The current route keeps `aria-current="page"` and the active face, so the
+ * state is never colour alone. Every icon is decorative (the visible label
+ * carries the name).
  */
 export interface NavProps {
   role?: 'learner' | 'teacher' | 'admin'
-  /** The pathname AFTER the locale prefix (`''` = Dashboard, `course`,
-   * `course/module-01`, …) — decides the ACTIVE pill. */
+  /** The pathname AFTER the locale prefix (`''` = Dashboard, `course`, ...). */
   activeSection?: string
+  /** `rail` is the persistent desktop column; `drawer` is the small-screen
+   * collapse. Both render the same item list. */
+  variant?: 'rail' | 'drawer'
+  /** Drawer-only account tools (language, logout) so the mobile top bar
+   * keeps one row. Ignored by the rail. */
+  tools?: ReactNode
 }
+
+type NavGroupKey = 'main' | 'learning' | 'teaching' | 'content' | 'system' | 'account'
 
 interface NavItem {
   href: string
   key: string
+  icon: IconName
+  group: NavGroupKey
 }
 
 const NAV_ITEMS = {
   learner: [
-    { href: '/', key: 'home' },
-    { href: '/course', key: 'course' },
-    { href: '/badges', key: 'badges' },
-    { href: '/leaderboard', key: 'leaderboard' },
-    { href: '/profile', key: 'profile' },
+    { href: '/', key: 'home', icon: 'home', group: 'main' },
+    { href: '/course', key: 'course', icon: 'book', group: 'learning' },
+    { href: '/badges', key: 'badges', icon: 'medal', group: 'learning' },
+    { href: '/leaderboard', key: 'leaderboard', icon: 'trophy', group: 'learning' },
+    { href: '/profile', key: 'profile', icon: 'user', group: 'account' },
   ] as NavItem[],
   teacher: [
-    { href: '/', key: 'home' },
-    { href: '/teacher/progress', key: 'progress' },
-    { href: '/teacher/students', key: 'students' },
-    { href: '/teacher/attendance', key: 'attendance' },
-    { href: '/profile', key: 'profile' },
+    { href: '/', key: 'home', icon: 'home', group: 'main' },
+    { href: '/teacher/progress', key: 'progress', icon: 'chart', group: 'teaching' },
+    { href: '/teacher/students', key: 'students', icon: 'users', group: 'teaching' },
+    { href: '/teacher/attendance', key: 'attendance', icon: 'clock', group: 'teaching' },
+    { href: '/profile', key: 'profile', icon: 'user', group: 'account' },
   ] as NavItem[],
   admin: [
-    { href: '/', key: 'home' },
-    { href: '/teacher/progress', key: 'progress' },
-    { href: '/teacher/attendance', key: 'attendance' },
-    { href: '/admin/publication', key: 'coursePublication' },
-    { href: '/admin/users', key: 'adminUsers' },
-    { href: '/admin/audit', key: 'adminAudit' },
-    { href: '/admin/provisioning', key: 'adminProvisioning' },
-    { href: '/admin/export', key: 'adminExport' },
-    { href: '/health', key: 'health' },
-    { href: '/profile', key: 'profile' },
+    { href: '/', key: 'home', icon: 'home', group: 'main' },
+    { href: '/teacher/progress', key: 'progress', icon: 'chart', group: 'teaching' },
+    { href: '/teacher/attendance', key: 'attendance', icon: 'clock', group: 'teaching' },
+    { href: '/admin/publication', key: 'coursePublication', icon: 'book', group: 'content' },
+    { href: '/admin/export', key: 'adminExport', icon: 'package', group: 'content' },
+    { href: '/admin/users', key: 'adminUsers', icon: 'users', group: 'system' },
+    { href: '/admin/provisioning', key: 'adminProvisioning', icon: 'inbox', group: 'system' },
+    { href: '/admin/audit', key: 'adminAudit', icon: 'audit', group: 'system' },
+    { href: '/health', key: 'health', icon: 'health', group: 'system' },
+    { href: '/profile', key: 'profile', icon: 'user', group: 'account' },
   ] as NavItem[],
 }
 
-/** The section a nav item owns: `/` owns the locale root (`''`); every other
- * item owns its own path + every path UNDER it (`/course` owns
- * `course/module-01/...`). A string comparison only — the routes themselves
- * are guarded server-side by the RLS/redirects, unchanged. */
+const GROUP_ORDER: Record<'learner' | 'teacher' | 'admin', NavGroupKey[]> = {
+  learner: ['main', 'learning', 'account'],
+  teacher: ['main', 'teaching', 'account'],
+  admin: ['main', 'teaching', 'content', 'system', 'account'],
+}
+
+const GROUP_LABEL: Record<NavGroupKey, string> = {
+  main: 'groupMain',
+  learning: 'groupLearning',
+  teaching: 'groupTeaching',
+  content: 'groupContent',
+  system: 'groupSystem',
+  account: 'groupAccount',
+}
+
+/** The section a nav item owns: `/` owns the locale root (''); every other
+ * item owns its own path and everything under it. */
 function ownsPath(href: string, activeSection: string | undefined): boolean {
   if (activeSection === undefined) return false
   const section = href === '/' ? '' : href.slice(1)
   return activeSection === section || (section !== '' && activeSection.startsWith(`${section}/`))
 }
 
-export async function Nav({ role, activeSection }: NavProps) {
+function NavItemLink({
+  item,
+  label,
+  current,
+}: {
+  item: NavItem
+  label: string
+  current: boolean
+}) {
+  return (
+    <Link
+      className={`ppg-nav-item ppg-nav-pill${current ? ' ppg-nav-current' : ''}`}
+      aria-current={current ? 'page' : undefined}
+      href={item.href as never}
+    >
+      <span className="ppg-nav-icon" aria-hidden="true">
+        <Icon name={item.icon} size={18} />
+      </span>
+      <span className="ppg-nav-label">{label}</span>
+    </Link>
+  )
+}
+
+export async function Nav({ role, activeSection, variant = 'rail', tools }: NavProps) {
   const t = await getTranslations('shell')
   const navT = await getTranslations('nav')
 
   const items = role ? NAV_ITEMS[role] : []
 
+  if (variant === 'drawer') {
+    return (
+      <nav className="ppg-nav ppg-nav-drawer" id="ppg-nav-menu" aria-label={t('navLabel')}>
+        <MenuWrap
+          labels={{
+            menuLabel: t('menuLabel'),
+            openLabel: t('menuOpenLabel'),
+            closeLabel: t('menuCollapseLabel'),
+          }}
+        >
+          <div className="ppg-nav-list">
+            {role
+              ? GROUP_ORDER[role].map((group) => {
+                  const groupItems = items.filter((item) => item.group === group)
+                  if (groupItems.length === 0) return null
+                  return (
+                    <div className="ppg-nav-group-block" key={group}>
+                      <p className="ppg-nav-group">{navT(GROUP_LABEL[group] as never)}</p>
+                      {groupItems.map((item) => (
+                        <NavItemLink
+                          key={item.key}
+                          item={item}
+                          label={navT(item.key as never)}
+                          current={ownsPath(item.href, activeSection)}
+                        />
+                      ))}
+                    </div>
+                  )
+                })
+              : null}
+          </div>
+          {tools ? <div className="ppg-drawer-tools">{tools}</div> : null}
+        </MenuWrap>
+      </nav>
+    )
+  }
+
   return (
-    <nav className="ppg-nav" id="ppg-nav-menu" aria-label={t('navLabel')}>
-      <MenuWrap
-        labels={{
-          menuLabel: t('menuLabel'),
-          openLabel: t('menuOpenLabel'),
-          closeLabel: t('menuCollapseLabel'),
-        }}
-      >
-        {items.map((item) => {
-          const current = ownsPath(item.href, activeSection)
-          return (
-            // The issue's "only existing routes" — every destination below is a
-            // `routing.ts` pathname (the `pathnames` map carries them verbatim);
-            // the cast is the locale-aware `Link`'s pathname type, never an
-            // invented route (the guard + the RLS would deny any off-list link
-            // server-side, unchanged).
-            <Link
-              key={item.key}
-              className={`ppg-nav-item ppg-nav-pill${current ? ' ppg-nav-current' : ''}`}
-              aria-current={current ? 'page' : undefined}
-              href={item.href as never}
-            >
-              {navT(item.key)}
-            </Link>
-          )
-        })}
-      </MenuWrap>
+    <nav className="ppg-nav ppg-nav-rail" aria-label={t('navLabel')}>
+      <div className="ppg-nav-list">
+        {role
+          ? GROUP_ORDER[role].map((group) => {
+              const groupItems = items.filter((item) => item.group === group)
+              if (groupItems.length === 0) return null
+              return (
+                <div className="ppg-nav-group-block" key={group}>
+                  <p className="ppg-nav-group">{navT(GROUP_LABEL[group] as never)}</p>
+                  {groupItems.map((item) => (
+                    <NavItemLink
+                      key={item.key}
+                      item={item}
+                      label={navT(item.key as never)}
+                      current={ownsPath(item.href, activeSection)}
+                    />
+                  ))}
+                </div>
+              )
+            })
+          : null}
+      </div>
     </nav>
   )
 }
