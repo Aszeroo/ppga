@@ -914,7 +914,10 @@
       "passed": "passed",
       "notPassed": "not passed",
       "inProgress": "in progress"
-    }
+    },
+    "colChapter": "Chapter",
+    "colStatus": "Status",
+    "tableLabel": "Chapter progress table"
   },
   "studentAdmin": {
     "title": "Students",
