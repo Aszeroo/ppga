@@ -10,7 +10,7 @@ import { t } from './helpers'
  *
  * What is verified per width, in both languages:
  * - the login page renders and the sign-in works at every width (the gate
- *   redirect lands the learner on /profile);
+ *   redirect lands the learner on the dashboard);
  * - the page does NOT overflow horizontally (no horizontal scroll on any
  *   signed-in stage of the journey: the course map, a lesson, the teacher
  *   queue);
@@ -42,7 +42,7 @@ test.describe('PPGA #18 responsive sweep', () => {
       const page = await context.newPage()
 
       // Sign in at the width (the gate's redirect is observable).
-      await signIn(page, locale, learner, '/profile')
+      await signIn(page, locale, learner, '')
 
       // No horizontal overflow on the dashboard, the course map, a chapter,
       // the CAI lesson player, a chapter test and the Knowledge Mission —

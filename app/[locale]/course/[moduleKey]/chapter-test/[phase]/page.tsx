@@ -212,9 +212,7 @@ export default async function ChapterTestPage({
   const { moduleKey, phase } = await params
   return (
     <Suspense fallback={<div>{t('states.error')}</div>}>
-      <main>
-        <TestScreen chapterKey={moduleKey} phase={phase as ChapterTestPhase} />
-      </main>
+      <TestScreen chapterKey={moduleKey} phase={phase as ChapterTestPhase} />
     </Suspense>
   )
 }

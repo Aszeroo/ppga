@@ -73,7 +73,7 @@ test('Badge is a focusable accessible label whose tone maps to the token', () =>
   )
   // A focusable `span` gets the `generic` role in jsdom; the `data-*` marker
   // + the `aria-label` name it.
-  const badge = getByRole('generic', { name: /— slide/ })
+  const badge = getByRole('note', { name: /— slide/ })
   expect(badge.getAttribute('data-ppg-tone')).toBe('success')
   expect(badge.getAttribute('aria-label')).toContain(
     `${thMessages.gallery.tones.success} — slide`,

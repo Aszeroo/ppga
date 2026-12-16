@@ -103,7 +103,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
       const locale = testInfo.project.use.locale as string
       const learner = accounts.learners[locale]
 
-      if (path !== '/login') await signIn(page, locale, learner, '/profile')
+      if (path !== '/login') await signIn(page, locale, learner, '')
       await page.goto(`/${locale}${path}`)
       const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
       expectAxeV3Clean(results)
@@ -114,7 +114,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
     test(`a11y axe: ${stageName}`, async ({ page }, testInfo) => {
       const locale = testInfo.project.use.locale as string
 
-      await signIn(page, locale, identifier, '/profile')
+      await signIn(page, locale, identifier, '')
       await page.goto(`/${locale}${path}`)
       const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
       expectAxeV3Clean(results)
@@ -125,7 +125,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
     const locale = testInfo.project.use.locale as string
     const learner = accounts.learners[locale]
 
-    await signIn(page, locale, learner, '/profile')
+    await signIn(page, locale, learner, '')
 
     // Keyboard: Tab from the document lands on a focusable control — never
     // the body, never a mouse-only affordance.
@@ -239,7 +239,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
   test('a11y keyboard: every Shell nav item is Tab-reachable with visible focus; Enter reaches the destination', async ({ page }, testInfo) => {
     const locale = testInfo.project.use.locale as string
 
-    await signIn(page, locale, accounts.learners[locale], '/profile')
+    await signIn(page, locale, accounts.learners[locale], '')
     await page.goto(`/${locale}`)
 
     const paths = await navPaths(page)
@@ -263,7 +263,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
   test('a11y keyboard: the collapsed 360px menu opens by keyboard; every item visible focus; Enter reaches a destination', async ({ page }, testInfo) => {
     const locale = testInfo.project.use.locale as string
 
-    await signIn(page, locale, accounts.learners[locale], '/profile')
+    await signIn(page, locale, accounts.learners[locale], '')
     await page.setViewportSize({ width: 360, height: 640 })
     await page.goto(`/${locale}`)
 
@@ -302,7 +302,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
   test('a11y reduced-motion: the HUD XP fill + the stage progress fill drop their motion under reduce', async ({ page }, testInfo) => {
     const locale = testInfo.project.use.locale as string
 
-    await signIn(page, locale, accounts.learners[locale], '/profile')
+    await signIn(page, locale, accounts.learners[locale], '')
     await page.emulateMedia({ reducedMotion: 'reduce' })
 
     // The ONLY animated surfaces the platform ships are the XP/progress

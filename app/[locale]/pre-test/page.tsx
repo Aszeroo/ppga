@@ -85,7 +85,7 @@ async function GateStatus({ state }: { state: Awaited<ReturnType<typeof readGate
 }
 
 // fallow-ignore-next-line complexity
-async function PreTestForm({ locale, state }: { locale: string; state: Awaited<ReturnType<typeof readItemsViaTable>> }) {
+async function PreTestForm({ locale, state, hideForm = false }: { locale: string; state: Awaited<ReturnType<typeof readItemsViaTable>>; hideForm?: boolean }) {
   const t = await getTranslations('pretest')
   const items = state.status === 'ok' ? state.items ?? [] : []
   return (
@@ -103,6 +103,7 @@ async function PreTestForm({ locale, state }: { locale: string; state: Awaited<R
         submitted; the route's `item_` filter and the server-side answer key
         already speak the same names. #54's `data-ppg-*` attrs and the
         `^[A-D]$` contract are unchanged. */}
+      {hideForm ? null : (
       <div className="ppg-sc-panel">
         <form
           data-ppg-pretest-form="prettest"
@@ -130,6 +131,7 @@ async function PreTestForm({ locale, state }: { locale: string; state: Awaited<R
           </div>
         </form>
       </div>
+      )}
       <p>
         <Link className="ppg-link" href="/content">{t('linkContent')}</Link>
       </p>
@@ -149,7 +151,7 @@ export default async function PreTestPage() {
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
       <div className="ppg-page-wrap">
         <GateStatus state={gate} />
-        <PreTestForm locale={locale} state={items} />
+        <PreTestForm locale={locale} state={items} hideForm={gate.status === 'ok' && Boolean(gate.submitted)} />
       </div>
     </Suspense>
   )

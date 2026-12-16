@@ -96,7 +96,7 @@ test.describe('PPGA #99 CAI critical journey', () => {
     // the admin's cookies out of the learner's jar).
     const adminCtx = await page.context().browser()!.newContext()
     const admin = await adminCtx.newPage()
-    await signIn(admin, locale, accounts.admin, '/profile')
+    await signIn(admin, locale, accounts.admin, '')
     await admin.goto(`/${locale}/admin/users`)
     await expectShellNav(admin, locale, 'admin')
     await admin.locator('#admin_consent_target_id').fill(uuid)
@@ -126,7 +126,7 @@ test.describe('PPGA #99 CAI critical journey', () => {
     // The gate OPEN is a new login read (the cookies ride the login, not the
     // submit response — the shipped wire the production learner walks).
     await signOut(page, locale)
-    await signIn(page, locale, learner, '/profile')
+    await signIn(page, locale, learner, '')
 
     // 5. The dashboard's ONE next action is the chapter-01 pre-test: the CAI
     // loop's entry point, linked from the server's own reads.

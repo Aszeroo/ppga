@@ -110,7 +110,7 @@ export async function Shell({ role, contextTitle, standalone, activeSection, xpS
         {TITLE_DECO.map((deco, i) => (
           <span key={i} className={deco.className} style={deco.style} aria-hidden="true" />
         ))}
-        {children}
+        <main className="ppg-standalone-main">{children}</main>
       </div>
     )
   }
@@ -171,9 +171,9 @@ export async function Shell({ role, contextTitle, standalone, activeSection, xpS
           </div>
         </header>
 
-        {/** The page's own content rides an UNLABELLED section so the page's
-         * `<main>` stays the only `main` landmark (axe duplicate-landmark). */}
-        <section id="ppg-main">{children}</section>
+        {/** The one main landmark for every framed page. Pages render their
+         * content inside it and never add a nested main. */}
+        <main id="ppg-main">{children}</main>
 
         <footer className="ppg-shell-footer ppg-strip-top">
           <p className="ppg-footer-copy">{t('footerAttribution')}</p>

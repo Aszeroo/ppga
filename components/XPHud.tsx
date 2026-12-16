@@ -50,6 +50,7 @@ export async function XPHud({ summary: provided }: { summary?: XpSummaryState } 
            * numbers-only so the header keeps one row at every width. */}
           <span
             className="ppg-hud-progress"
+            role="note"
             aria-label={`${t('progress')} ${xp} / ${levelThreshold}`}
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12" fill="currentColor">

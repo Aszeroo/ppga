@@ -38,6 +38,7 @@ export function Badge({ text, tone = 'neutral' }: BadgeProps) {
   return (
     <span
       className="ppg-badge"
+      role="note"
       data-ppg-tone={tone}
       aria-label={`${t(`tones.${tone}`)} — ${text}`}
       tabIndex={0}

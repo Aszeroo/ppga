@@ -983,7 +983,7 @@ body {
 }
 
 .ppg-field-label::before {
-  content: '\25B6';
+  content: '\25B6' / '';
   color: var(--ppg-pink-300);
   font-size: 11px;
 }
@@ -6387,4 +6387,32 @@ a.ppg-quest-link:hover {
 
 .ppg-dialog-table .ppg-status-pill {
   white-space: nowrap;
+}
+
+/* The standalone title screens own one main landmark too. */
+.ppg-standalone-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Keep the chapter column visible while the dialog table scrolls sideways
+ * on a phone. */
+.ppg-dialog-table thead th:first-child,
+.ppg-dialog-table tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background-color: var(--ppg-bg-surface);
+}
+
+.ppg-dialog-table thead th:first-child {
+  z-index: 2;
+  background-color: var(--ppg-ink);
+}
+
+.ppg-dialog-table tbody tr:nth-child(even) th {
+  background-color: var(--ppg-cream);
 }
