@@ -593,13 +593,13 @@ export default async function HomePage() {
   const role = profile.status === 'ok' ? profile.row?.role : undefined
   return (
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
-      <main>
+      <>
         {role === 'learner' ? (
           <LearnerHub />
         ) : (
           <StaffHome role={role === 'admin' ? 'admin' : 'teacher'} />
         )}
-      </main>
+      </>
     </Suspense>
   )
 }

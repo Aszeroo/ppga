@@ -160,9 +160,7 @@ export default async function CoursePage() {
   const t = await getTranslations('course')
   return (
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
-      <main>
-        <CourseStageMap />
-      </main>
+      <CourseStageMap />
     </Suspense>
   )
 }

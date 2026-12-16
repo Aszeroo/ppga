@@ -26,24 +26,24 @@ export async function TeacherChapterProgress() {
   const role = profile.status === 'ok' ? profile.row?.role : undefined
   if (role !== 'teacher' && role !== 'admin') {
     return (
-      <main>
+      <>
         <section aria-label={t('title')} className="ppg-page-wrap">
           <h1 className="ppg-heading ppg-heading-text">{t('title')}</h1>
           <p className="ppg-state-line">{t('states.denied')}</p>
         </section>
-      </main>
+      </>
     )
   }
 
   const data = await readChapterProgressData({ roster: true })
   if (data.status !== 'ok') {
     return (
-      <main>
+      <>
         <section aria-label={t('title')} className="ppg-page-wrap">
           <h1 className="ppg-heading ppg-heading-text">{t('title')}</h1>
           <p className="ppg-state-line">{t(`states.${data.status === 'not-configured' ? 'notConfigured' : data.status}` as never)} {data.detail}</p>
         </section>
-      </main>
+      </>
     )
   }
 
@@ -77,7 +77,7 @@ export async function TeacherChapterProgress() {
     chapter.post.passed ? 'passed' : chapter.pre.submitted ? 'in-progress' : 'not-started'
 
   return (
-    <main>
+    <>
       <section aria-label={t('title')} className="ppg-page-wrap" data-ppg-teacher-progress="true">
         <h1 className="ppg-heading ppg-heading-text">{t('title')}</h1>
         <p className="ppg-work-head-sub">{t('sub')}</p>
@@ -220,6 +220,6 @@ export async function TeacherChapterProgress() {
           </div>
         ) : null}
       </section>
-    </main>
+    </>
   )
 }

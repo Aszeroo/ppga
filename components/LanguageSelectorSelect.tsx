@@ -60,7 +60,6 @@ export function LanguageSelectorSelect({ labels }: Props) {
       className="ppg-lang-compact"
       value={locale}
       onChange={handleChange}
-      role="listbox"
       tabIndex={0}
       style={{ minWidth: 72, maxWidth: '33vw', minHeight: 0 }}
       data-current-locale={locale}

@@ -298,6 +298,7 @@ export function AttendanceBoard({
               className="ppg-input"
               id="attendance_date"
               type="date"
+              aria-label={t('dateLabel')}
               value={createDate}
               onChange={(event) => setCreateDate(event.target.value)}
               required

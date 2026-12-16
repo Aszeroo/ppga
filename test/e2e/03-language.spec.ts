@@ -29,7 +29,7 @@ test.describe('PPGA #18 language selection & persistence', () => {
 
     // 1. The learner signs in (the journey's own helper: the real login
     // page + the real `/api/auth/login`; the gate's redirect is observable).
-    await signIn(page, locale, learner, '/profile')
+    await signIn(page, locale, learner, '')
 
     // 2. The switch: the SELECT's keyboard-driven control (the option the
     // CALLER clicks, not a hidden value) posts the choice to the SERVER and
@@ -44,13 +44,13 @@ test.describe('PPGA #18 language selection & persistence', () => {
     // The switch re-lands the SAME pathname under the new locale (the
     // selector's own `router.replace(pathname, { locale })`) — the profile
     // page step 1 landed on, now wearing the other locale.
-    await expect(page).toHaveURL(new RegExp(`/${other}/profile$`))
+    await expect(page).toHaveURL(new RegExp(`/${other}/?$`))
 
     // 3. Persistence across the logout: the profile outlasts the httpOnly
     // session cookies; the next login's redirect lands under the CHOSEN
     // locale. The journey's signOut + signIn helpers drive the real forms.
     await signOut(page, other)
-    await signIn(page, other, learner, '/profile')
+    await signIn(page, other, learner, '')
 
     // 4. No raw keys on any of the three visited screens (the journey's own
     // leak regex: a legit copy has dots only inside numerals/parens, never a

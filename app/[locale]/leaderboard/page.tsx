@@ -42,10 +42,11 @@ async function LeaderTable() {
       ) : null}
 
       {podium.length ? (
-        <div className="ppg-podium" aria-label={t('tableLabel')}>
+        <div className="ppg-podium" role="list" aria-label={t('tableLabel')}>
           {podium.map((row, i) => (
             <div
               className="ppg-pod"
+              role="listitem"
               data-ppg-pod-position={String(i + 1)}
               key={row.rank}
               aria-label={`${t('rank')} ${row.rank} — ${row.full_name}: ${t('level')} ${row.level}, ${t('xp')} ${row.total_xp}`}
@@ -66,10 +67,11 @@ async function LeaderTable() {
       ) : null}
 
       {rest.length ? (
-        <div className="ppg-board-list">
+        <div className="ppg-board-list" role="list" aria-label={t('tableLabel')}>
           {rest.map((row) => (
             <div
               className="ppg-board-item"
+              role="listitem"
               data-ppg-own={state.ownRank === row.rank ? 'true' : undefined}
               key={row.rank}
               aria-label={`${t('rank')} ${row.rank} — ${row.full_name}: ${t('level')} ${row.level}, ${t('xp')} ${row.total_xp}`}

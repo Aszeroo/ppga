@@ -51,8 +51,8 @@ test('selector is labelled, shows current language and is keyboard accessible', 
         <LanguageSelectorSelect labels={labels} />
       </NextIntlClientProvider>,
     )
-    // A real `select` is a listbox role (interactive, keyboard-focusable).
-    const select = getByRole('listbox')
+    // A native select exposes the combobox role (interactive, keyboard-focusable).
+    const select = getByRole('combobox')
     expect(select.getAttribute('aria-label')).toBe(labels.label)
     expect(select.getAttribute('id')).toBe('ppga-locale-selector')
     expect(select.getAttribute('data-current-locale')).toBe(locale)
@@ -85,7 +85,7 @@ test('selector label is the selected language copy, never a raw key or undefined
       />
     </NextIntlClientProvider>,
   )
-  const select = getByRole('listbox')
+  const select = getByRole('combobox')
   expect(select.getAttribute('aria-label')).toContain('ภาษา')
   expect(select.getAttribute('aria-label')).not.toContain('selector.notAKey')
   expect(select.getAttribute('aria-label')).not.toContain('undefined')

@@ -217,7 +217,7 @@ export async function POST(req: NextRequest) {
   // submitted (or audited-override — the #54 story) Learner sees the
   // locked-content placeholder (the override is what opened the gate,
   // not a submit).
-  let gateRedirect = '/profile'
+  let gateRedirect = '/'
   // PPGA #18 (production verification, finding #3, in one with the
   // middleware's same scoping): the #8 consent gate is a LEARNER's gate —
   // paper consent is the research-participant's own flag; every seeded
@@ -244,15 +244,16 @@ export async function POST(req: NextRequest) {
   // deeper redirect on any pathname, and the change-password/login pathname
   // is the allowlist the #3 guard already carries.
 
+  const noConsentLearner = gateRole === 'learner' && !consent && !flag
   const res = NextResponse.json({
     ok: true,
     detail:
       gateRedirect === '/change-password'
         ? 'signed in; password change forced'
-        : gateRedirect === '/'
-        ? 'signed in; no consent — the explanation is the next action'
         : gateRedirect === '/pre-test'
         ? 'signed in; Pre-Test only (content locked server-side until submit)'
+        : noConsentLearner
+        ? 'signed in; no consent — the explanation is the next action'
         : 'signed in; gate opened (content readable server-side)',
     redirect: gateRedirect,
   })

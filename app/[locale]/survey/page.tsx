@@ -36,9 +36,8 @@ import { Icon } from '../../../components/Icon'
  */
 export const dynamic = 'force-dynamic'
 
-async function UnlockStatus() {
+async function UnlockStatus({ state }: { state: Awaited<ReturnType<typeof readSurveyState>> }) {
   const t = await getTranslations('survey')
-  const state = await readSurveyState()
   return (
     <section aria-label={t('gateLabel')}>
       {/** The course/badges header pattern: left-aligned ink title, the
@@ -77,7 +76,7 @@ async function UnlockStatus() {
 }
 
 // fallow-ignore-next-line complexity
-async function SurveyForm({ locale }: { locale: string }) {
+async function SurveyForm({ locale, hideForm = false }: { locale: string; hideForm?: boolean }) {
   const t = await getTranslations('survey')
   const state = await readSurveyItemsViaTable()
   const items = state.status === 'ok' ? state.items ?? [] : []
@@ -93,6 +92,7 @@ async function SurveyForm({ locale }: { locale: string }) {
         required `item_<n>` radio group is submitted; the route's `item_`
         filter forwards them to the RPC. The shipped `data-ppg-*` attrs,
         method, action and the single submit button are unchanged. */}
+      {hideForm ? null : (
       <div className="ppg-sc-panel">
         <form
           data-ppg-survey-form="survey"
@@ -121,6 +121,7 @@ async function SurveyForm({ locale }: { locale: string }) {
           </div>
         </form>
       </div>
+      )}
       <p>
         <Link className="ppg-link" href="/post-test">{t('linkPostTest')}</Link>
       </p>
@@ -137,11 +138,12 @@ async function SurveyForm({ locale }: { locale: string }) {
 export default async function SurveyPage() {
   const t = await getTranslations('survey')
   const locale = await getLocale()
+  const state = await readSurveyState()
   return (
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
       <div className="ppg-page-wrap">
-        <UnlockStatus />
-        <SurveyForm locale={locale} />
+        <UnlockStatus state={state} />
+        <SurveyForm locale={locale} hideForm={state.status === 'ok' && Boolean(state.submitted)} />
       </div>
     </Suspense>
   )

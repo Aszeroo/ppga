@@ -18,7 +18,7 @@ export interface UnavailableSurfaceProps {
 
 export function UnavailableSurface({ title, body, linkLabel, linkHref = '/course' }: UnavailableSurfaceProps) {
   return (
-    <main>
+    <>
       <section aria-label={title} className="ppg-page-wrap" data-ppg-unavailable="true">
         <h1 className="ppg-heading ppg-heading-text">{title}</h1>
         <p className="ppg-card-text">{body}</p>
@@ -28,6 +28,6 @@ export function UnavailableSurface({ title, body, linkLabel, linkHref = '/course
           </Link>
         </p>
       </section>
-    </main>
+    </>
   )
 }

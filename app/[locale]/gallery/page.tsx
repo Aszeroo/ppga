@@ -51,7 +51,7 @@ export default function GalleryPage() {
 
   return (
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
-      <main>
+      <>
         <section>
           <h1 className="ppg-heading ppg-heading-text" style={{ fontFamily: 'var(--font-ppg-display), var(--font-ppg-body)' }}>
             {t('title')}
@@ -258,7 +258,7 @@ export default function GalleryPage() {
         <section>
           <Link href="/health">{t('healthLink')}</Link>
         </section>
-      </main>
+      </>
     </Suspense>
   )
 }
