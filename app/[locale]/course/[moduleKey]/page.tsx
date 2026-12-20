@@ -113,6 +113,7 @@ async function LessonsList({
                   heading={`${row.order_index}. ${pick(row.title_th, row.title_en)}`}
                   body={pick(row.what_learn_th, row.what_learn_en)}
                   status="available"
+                  headingLevel="h2"
                 />
               ))}
           </div>

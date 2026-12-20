@@ -97,7 +97,7 @@ async function PublicationToggleControl() {
           id="admin_publication_key"
           name="target_key"
           required
-          pattern="^(module-\d{2})|(module-\d{2}-lesson-\d{2})$"
+          pattern="^(?:module|chapter)-\d{2}(?:-lesson-\d{2})?$"
         />
         <label className="ppg-field-label" htmlFor="admin_publication_state">{t('publication.newState')}</label>
         <select className="ppg-input" id="admin_publication_state" name="new_state" required>

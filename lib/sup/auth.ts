@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 
 import { LOGIN_HANDLE_PATTERN, LOGIN_HANDLE_SUFFIX } from '../loginHandle'
+import { looksLikeJwt } from '../sessionIdentity'
 
 /**
  * Ticket #3 server-side Auth module: login, logout and change-password all run
@@ -290,7 +291,7 @@ export type StaleSessionOutcome =
 export async function sessionActiveViaHttp(accessToken: string): Promise<boolean | null> {
   const url = process.env.NEXT_PUBLIC_SUP_URL
   const anonKey = process.env.NEXT_PUBLIC_SUP_ANON_KEY
-  if (!url || !anonKey) return null
+  if (!url || !anonKey || !looksLikeJwt(accessToken)) return null
   try {
     const resp = await fetch(`${url}/rest/v1/rpc/ppg_session_valid`, {
       method: 'POST',
@@ -300,6 +301,7 @@ export async function sessionActiveViaHttp(accessToken: string): Promise<boolean
         Authorization: `Bearer ${accessToken}`,
       },
       body: '{}',
+      signal: AbortSignal.timeout(5000),
     })
     if (!resp.ok) return null
     const data = (await resp.json().catch(() => null)) as unknown
@@ -332,7 +334,7 @@ export interface SessionState {
 export async function sessionStateViaHttp(accessToken: string): Promise<SessionState | null> {
   const url = process.env.NEXT_PUBLIC_SUP_URL
   const anonKey = process.env.NEXT_PUBLIC_SUP_ANON_KEY
-  if (!url || !anonKey) return null
+  if (!url || !anonKey || !looksLikeJwt(accessToken)) return null
   try {
     const resp = await fetch(`${url}/rest/v1/rpc/ppg_session_state`, {
       method: 'POST',
@@ -342,6 +344,7 @@ export async function sessionStateViaHttp(accessToken: string): Promise<SessionS
         Authorization: `Bearer ${accessToken}`,
       },
       body: '{}',
+      signal: AbortSignal.timeout(5000),
     })
     if (!resp.ok) return null
     const data = (await resp.json().catch(() => null)) as unknown

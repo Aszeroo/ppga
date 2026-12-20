@@ -18,7 +18,7 @@ import {
   type HubStateLine,
   type HubViewModel,
 } from '../../lib/dashboardHub'
-import { buildRosterProgress, type LoopAction } from '../../lib/chapterProgress'
+import { buildRosterProgress, chapterCleared, type ChapterProgress, type LoopAction } from '../../lib/chapterProgress'
 import { XPBar } from '../../components/XPBar'
 import { ProgressBar } from '../../components/ProgressBar'
 import { Badge } from '../../components/Badge'
@@ -196,8 +196,10 @@ function BadgesRow({ copy, badges }: { copy: HubCopy; badges: StatusViewProps['b
 /** The nine-node course path: the game map in one row on desktop and a
  * swipeable track on phones. Every module is a real course-map row; a locked
  * node is a plain block, never a dead link. */
-function QuestPath({ modules, currentOrder, allDone, copy, pick }: {
+function QuestPath({ modules, chapters, chapterReadOk, currentOrder, allDone, copy, pick }: {
   modules: NonNullable<Awaited<ReturnType<typeof readCourseMapViaRpc>>['modules']>
+  chapters: readonly ChapterProgress[]
+  chapterReadOk: boolean
   currentOrder: number
   allDone: boolean
   copy: HubCopy
@@ -217,16 +219,15 @@ function QuestPath({ modules, currentOrder, allDone, copy, pick }: {
       </div>
       <ol className="ppg-quest-path">
         {modules.map((module) => {
-          const state =
-            allDone
+          const chapter = chapters.find((c) => c.chapter_key === module.module_key)
+          const cleared = chapter ? chapterCleared(chapter) : false
+          const state = !chapterReadOk
+            ? (allDone ? 'done' : module.lock_state === 'open' ? 'current' : 'locked')
+            : cleared
               ? 'done'
-              : currentOrder === 0
-                ? module.lock_state === 'open' ? 'current' : 'locked'
-                : module.order_index < currentOrder
-                  ? 'done'
-                  : module.order_index === currentOrder
-                    ? 'current'
-                    : 'locked'
+              : module.lock_state === 'open'
+                ? 'current'
+                : 'locked'
           const stateLabel =
             state === 'done' ? tCopy('chapterStatus.passed') : state === 'current' ? tCopy('questCurrent') : tCopy('questLocked')
           const title = pick(module.title_th, module.title_en)
@@ -350,8 +351,10 @@ async function LearnerHub() {
       {modules.length > 0 ? (
         <QuestPath
           modules={modules}
+          chapters={view.chapters}
+          chapterReadOk={view.chapters.length > 0}
           currentOrder={view.currentChapter?.order_index ?? 0}
-          allDone={view.currentChapter === null}
+          allDone={view.currentChapter === null && view.chapters.length > 0}
           copy={{ tCopy: (key) => t(key as never), htCopy: (key) => ht(key as never), pick }}
           pick={pick}
         />

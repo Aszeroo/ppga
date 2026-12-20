@@ -358,6 +358,20 @@ export async function submitChapterTest(page: Page, phase: 'pre' | 'post'): Prom
  * refreshed 7-day gate cookies), so the observable is the landing page, not a
  * JSON body. Returns the 303 status for callers that assert the redirect.
  */
+export async function submitFormToPage(
+  page: Page,
+  formAttr: string,
+  urlPath: string,
+  expectedUrl: RegExp,
+): Promise<number> {
+  const responsePromise = page.waitForResponse((r) => r.url().includes(urlPath))
+  await page.locator(formAttr).locator('button[type=submit]').click()
+  const response = await responsePromise
+  await page.waitForURL(expectedUrl, { timeout: 30000 })
+  await page.waitForLoadState()
+  return response.status()
+}
+
 export async function submitPreTest(page: Page): Promise<number> {
   const responsePromise = page.waitForResponse((r) => r.url().includes('/api/prettest/submit'))
   await page.locator('form[data-ppg-pretest-form="prettest"] button[type="submit"]').click()

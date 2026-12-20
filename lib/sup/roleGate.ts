@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 
 import { roleSatisfiesAdminRequirement, type AdminPathRequirement } from '../adminAccess'
 import { createSupaSessionClient } from './sessionClient'
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 /**
  * Phase 0 task 9 (ADMIN-01): the explicit server-side role gate every
@@ -23,7 +24,7 @@ export async function callerRoleGate(requirement: AdminPathRequirement): Promise
   if (!sup) return { kind: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  const uid = session.session?.user?.id
+  const uid = jwtSubjectFromAccessToken(session.session?.access_token)
   if (!uid) return { kind: 'unauthorized' }
 
   const { data, error } = await sup

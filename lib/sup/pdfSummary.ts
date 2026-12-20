@@ -37,6 +37,7 @@ async function createSupaSessionClient() {
   return createClient(url, anonKey, {
     auth: {
       storageKey: 'ppga_session',
+      autoRefreshToken: false,
       storage: {
         isServer: true as const,
         getItem: (key: string) => jar.get(key)?.value ?? null,

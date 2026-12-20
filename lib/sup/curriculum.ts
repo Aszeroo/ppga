@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import { z } from 'zod'
 
@@ -144,7 +145,7 @@ export async function readOwnCompletedModuleKeysViaTable(): Promise<CompletedMis
   if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  const uid = session?.session?.user.id
+  const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
   if (!session || !session.session || !uid)
     return { status: 'unauthorized', detail: 'unauthorized' }
 

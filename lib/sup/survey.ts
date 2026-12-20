@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import { z } from 'zod'
 
@@ -63,24 +64,25 @@ export interface SurveySubmitResult {
  */
 export async function readSurveyState(): Promise<SurveyState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
+  if (!session || !session.session || !uid) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data: unlockedData, error: unlockedError } = await sup.rpc(
     'ppg_survey_unlocked',
-    { p_learner: session.session.user.id } as never,
+    { p_learner: uid } as never,
   )
 
   const { data: resRows, error: resError } = await sup
     .from('ppg_survey_responses')
     .select('submitted_at, instrument_version, language')
-    .eq('learner_id', session.session.user.id)
+    .eq('learner_id', uid)
     .limit(1)
 
   if (unlockedError || resError)
-    return { status: 'error', detail: unlockedError?.message || resError?.message || 'state read failed' }
+    return { status: 'error', detail: 'error' }
 
   const resRow = resRows && resRows.length === 1 ? resRows[0] : null
   return {
@@ -193,10 +195,10 @@ export async function readSurveyItemsViaTable(): Promise<{
   items?: Array<{ id: string; th: { prompt: string; choices: Record<string, string> }; en: { prompt: string; choices: Record<string, string> } }>
 }> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   // The table holds the legacy 2-item survey and a future authored version;
   // `ppg_survey_start` records `order by version desc limit 1`, so the screen
@@ -210,11 +212,11 @@ export async function readSurveyItemsViaTable(): Promise<{
 
   if (error) {
     if (error.message.toLowerCase().includes('violates row-level security'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+      return { status: 'denied', detail: 'denied' }
+    return { status: 'error', detail: 'error' }
   }
   if (!data || data.length === 0)
-    return { status: 'empty', detail: 'no instrument (read granted, table empty)' }
+    return { status: 'empty', detail: 'empty' }
   return {
     status: 'ok',
     items: data[0].items as never,

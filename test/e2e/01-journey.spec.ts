@@ -20,6 +20,7 @@ import {
   signIn,
   submitChapterTest,
   submitForm,
+  submitFormToPage,
   submitPreTest,
   t,
   tFormat,
@@ -225,9 +226,15 @@ test.describe('PPGA #99 CAI critical journey', () => {
     await expect(page.locator('[data-ppg-mission-panel="challenge"]')).toBeVisible()
     for (let n = 1; n <= missionCount; n++)
       await page.locator(`#answer_${n}_${missionKey[String(n)]}`).check()
-    const mission = await submitForm(page, '[data-ppg-mission-form=mission]', '/api/mission/submit', true)
-    expect(mission.outcome).toBe('pass')
-    expect(mission.xpGranted).toBe(100)
+    expect(
+      await submitFormToPage(
+        page,
+        '[data-ppg-mission-form=mission]',
+        '/api/mission/submit',
+        /\/course\/chapter-01\/mission$/,
+      ),
+    ).toBe(303)
+    await expect(page.locator('[data-ppg-mission-panel="clear"]')).toBeVisible()
     await page.goto('/')
     await expectXpLine(page, 100, 100)
     // Mission complete → the post-test is the next action.
@@ -322,8 +329,15 @@ test.describe('PPGA #99 CAI critical journey', () => {
     const finalKey = posttestAnswerKey()
     expect(Object.keys(finalKey).length).toBe(50)
     await fillInstrument(page, 'posttest', 50, finalKey, 'instrument-radio')
-    const finalAttempt = await submitForm(page, '[data-ppg-posttest-form=posttest]', '/api/posttest/submit', true)
-    expect(finalAttempt.score).toBe(50)
+    expect(
+      await submitFormToPage(
+        page,
+        '[data-ppg-posttest-form=posttest]',
+        '/api/posttest/submit',
+        /\/post-test$/,
+      ),
+    ).toBe(303)
+    await expect(page.locator('.ppg-instr-receipt')).toContainText('50/50')
     await page.goto('/')
     await expectXpLine(page, 700, 100)
     await expectBadge(page, locale, 'final_test_complete')
@@ -333,9 +347,14 @@ test.describe('PPGA #99 CAI critical journey', () => {
     // not granted twice (XP stays 700, one badge row).
     await page.goto(`/post-test`)
     await fillInstrument(page, 'posttest', 50, wrongAnswersFromKey(finalKey), 'instrument-radio')
-    const retryAttempt = await submitForm(page, '[data-ppg-posttest-form=posttest]', '/api/posttest/submit', true)
-    expect(retryAttempt.score).toBe(0)
-    await page.goto(`/post-test`)
+    expect(
+      await submitFormToPage(
+        page,
+        '[data-ppg-posttest-form=posttest]',
+        '/api/posttest/submit',
+        /\/post-test$/,
+      ),
+    ).toBe(303)
     const finalReceipt = page.locator('.ppg-instr-receipt')
     await expect(finalReceipt).toContainText(`${t(['posttest', 'firstScoreLabel'], locale)}: 50`)
     await expect(finalReceipt).toContainText(`${t(['posttest', 'bestScoreLabel'], locale)}: 50`)
@@ -363,8 +382,14 @@ test.describe('PPGA #99 CAI critical journey', () => {
     // control system as the Pre-Test and Final Test); the seeded survey
     // version still has two items.
     await fillInstrument(page, 'survey', 2, { item_1: 'B', item_2: 'C' })
-    await submitForm(page, '[data-ppg-survey-form=survey]', '/api/survey/submit', true)
-    await page.goto(`/survey`)
+    expect(
+      await submitFormToPage(
+        page,
+        '[data-ppg-survey-form=survey]',
+        '/api/survey/submit',
+        /\/survey$/,
+      ),
+    ).toBe(303)
     await expect(page.locator('.ppg-instr-receipt')).toBeVisible()
     await page.goto('/')
     // The survey has landed, so no survey CTA remains. (The seeded chapters

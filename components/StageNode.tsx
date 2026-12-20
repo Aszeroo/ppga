@@ -225,7 +225,7 @@ export function StageNode({
         </div>
         {!locked && missionHref && missionLabel ? (
           <p className="ppg-stage-mission-link">
-            <Link href={missionHref} className="ppg-link">
+            <Link href={missionHref} className="ppg-link" aria-label={`${missionLabel}: ${title}`}>
               {missionLabel}
             </Link>
           </p>

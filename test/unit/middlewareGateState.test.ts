@@ -168,3 +168,59 @@ test('LEARN-01: transient RPC failure falls back to the cookie flags', async () 
   )
   expect(locationPath(gated)).toBe('/pre-test')
 })
+
+test('QA: stale must-change cookies and a missing cookie follow the fresh DB must-change state', async () => {
+  // Stale cookie says 1, DB says false: the consent gate still runs.
+  mockState(learnerState({ must_change_password: false, consent: false, submitted: false }))
+  const course = await middleware(
+    makeRequest('/course', {
+      ppga_session: sessionToken(),
+      ppga_must_change_password: '1',
+    }),
+  )
+  expect(locationPath(course)).toBe('/')
+
+  // DB says true (unconsented learner) with no must-change cookie:
+  // /course goes to /change-password, and /change-password itself renders
+  // (the consent gate must not redirect it to / in a loop).
+  mockState(learnerState({ must_change_password: true, consent: false, submitted: false }))
+  const forced = await middleware(
+    makeRequest('/change-password', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(forced)).toBeNull()
+  expect(rewrittenPath(forced)).toBe('/th/change-password')
+
+  mockState(learnerState({ must_change_password: true, consent: false, submitted: false }))
+  const redirected = await middleware(
+    makeRequest('/course', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(redirected)).toBe('/change-password')
+})
+
+test('QA: admin paths enforce the DB role before rendering (admin only users/audit/publication; staff export/provisioning)', async () => {
+  mockState(learnerState({ role: 'teacher', consent: true, submitted: true }))
+  const teacherUsers = await middleware(
+    makeRequest('/admin/users', { ppga_session: sessionToken('teacher') }),
+  )
+  expect(locationPath(teacherUsers)).toBe('/')
+
+  mockState(learnerState({ role: 'teacher', consent: true, submitted: true }))
+  const teacherExport = await middleware(
+    makeRequest('/admin/export', { ppga_session: sessionToken('teacher') }),
+  )
+  expect(locationPath(teacherExport)).toBeNull()
+  expect(rewrittenPath(teacherExport)).toBe('/th/admin/export')
+
+  mockState(learnerState({ role: 'learner', consent: true, submitted: true }))
+  const learnerExport = await middleware(
+    makeRequest('/admin/export', { ppga_session: sessionToken('learner') }),
+  )
+  expect(locationPath(learnerExport)).toBe('/')
+
+  mockState(learnerState({ role: 'admin', consent: false, submitted: false }))
+  const adminUsers = await middleware(
+    makeRequest('/admin/users', { ppga_session: sessionToken('admin') }),
+  )
+  expect(locationPath(adminUsers)).toBeNull()
+  expect(rewrittenPath(adminUsers)).toBe('/th/admin/users')
+})

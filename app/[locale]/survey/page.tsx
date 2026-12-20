@@ -55,22 +55,22 @@ async function UnlockStatus({ state }: { state: Awaited<ReturnType<typeof readSu
         </div>
       </div>
 
-      {state.status === 'ok' && !state.unlocked ? <p className="ppg-state-line">{t('states.locked')} {state.detail}</p> : null}
-      {state.status === 'ok' && state.unlocked && !state.submitted ? <p className="ppg-state-line">{t('states.unlocked')} {state.detail}</p> : null}
+      {state.status === 'ok' && !state.unlocked ? <p className="ppg-state-line">{t('states.locked')}</p> : null}
+      {state.status === 'ok' && state.unlocked && !state.submitted ? <p className="ppg-state-line">{t('states.unlocked')}</p> : null}
 
       {state.status === 'ok' && state.submitted ? (
         <div className="ppg-instr-receipt">
           <h2 className="ppg-sc-result-title"><Icon name="check" size={20} className="ppg-inline-icon" />{' '}<span>{t('receiptHeading')}</span></h2>
-          <p>{t('states.submittedOnce')} {state.detail} ({state.instrumentVersion} / {state.language})</p>
+          <p>{t('states.submittedOnce')} ({state.instrumentVersion} / {state.language})</p>
           <p>{t('immutableNote')}</p>
           <StatusPill tone="success" label={t('immutableTag')} />
         </div>
       ) : null}
 
-      {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')} {state.detail}</p> : null}
+      {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')}</p> : null}
+      {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')}</p> : null}
+      {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')}</p> : null}
+      {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')}</p> : null}
     </section>
   )
 }
@@ -111,10 +111,10 @@ async function SurveyForm({ locale, hideForm = false }: { locale: string; hideFo
             answerForQuestion={(n) => t('answerForQuestion', { n: String(n) })}
           />
           {state.status === 'empty' ? <p className="ppg-state-line">{t('states.itemsEmpty')} {state.detail}</p> : null}
-          {state.status === 'error' ? <p className="ppg-state-line">{t('states.itemsError')} {state.detail}</p> : null}
-          {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')} {state.detail}</p> : null}
-          {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')} {state.detail}</p> : null}
-          {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')} {state.detail}</p> : null}
+          {state.status === 'error' ? <p className="ppg-state-line">{t('states.itemsError')}</p> : null}
+          {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')}</p> : null}
+          {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')}</p> : null}
+          {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')}</p> : null}
           <input name="language" defaultValue="th" hidden={true} />
           <div className="ppg-sc-cta-row">
             <button className="ppg-button" type="submit">{t('submitLabel')}</button>
@@ -143,7 +143,10 @@ export default async function SurveyPage() {
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
       <div className="ppg-page-wrap">
         <UnlockStatus state={state} />
-        <SurveyForm locale={locale} hideForm={state.status === 'ok' && Boolean(state.submitted)} />
+        <SurveyForm
+          locale={locale}
+          hideForm={!(state.status === 'ok' && Boolean(state.unlocked) && !state.submitted)}
+        />
       </div>
     </Suspense>
   )

@@ -285,3 +285,17 @@ test('course page and dashboard carry stable links to the Final Test and Survey'
   expect(home).toContain('href="/survey"')
   expect(home.match(/data-ppg-cta="primary"/g)?.length).toBe(1)
 })
+
+test('Final Test/course close copy no longer references the retired Final Project', () => {
+  const th = JSON.parse(readFileSync(`${process.cwd()}/messages/th.json`, 'utf8')) as {
+    posttest: { states: Record<string, string> }
+    course: { finalTest: Record<string, string> }
+  }
+  for (const value of [
+    th.posttest.states.locked,
+    th.posttest.states.unlocked,
+    th.course.finalTest.linkLocked,
+  ]) {
+    expect(value).not.toMatch(/Final Project/i)
+  }
+})

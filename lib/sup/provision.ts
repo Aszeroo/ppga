@@ -4,6 +4,8 @@ import { createClient } from '@supabase/supabase-js'
 import { cookies } from 'next/headers'
 import { z } from 'zod'
 
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
+
 import {
   fullNameSchema,
   genTempPassword,
@@ -134,6 +136,7 @@ async function createSupaSessionClient() {
   return createClient(url, anonKey, {
     auth: {
       storageKey: 'ppga_session',
+      autoRefreshToken: false,
       storage: {
         isServer: true as const,
         getItem: (key: string) => jar.get(key)?.value ?? null,
@@ -191,7 +194,7 @@ export async function provisionGate(): Promise<{
   if (!sup) return { kind: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  const userId = session?.session?.user?.id
+  const userId = jwtSubjectFromAccessToken(session?.session?.access_token)
   if (!userId) return { kind: 'unauthorized' }
 
   const { data, error } = await sup

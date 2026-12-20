@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import { cache } from 'react'
 
@@ -260,7 +261,7 @@ export async function readOwnXpEventsViaTable(): Promise<XpLedgerRead> {
   if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
 
   const { data: session } = await sup.auth.getSession()
-  const uid = session?.session?.user.id
+  const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
   if (!session || !session.session || !uid)
     return { status: 'unauthorized', detail: 'no session' }
 

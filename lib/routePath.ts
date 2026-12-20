@@ -42,9 +42,13 @@ export function isProtectedPath(pathname: string, routes: readonly string[]): bo
   return routes.some((route) => path === route || path.startsWith(`${route}/`))
 }
 
-/** Whether the path is a real root asset (served without the locale rewrite). */
+/** Public asset folders (files under public/ shipped with the app). */
+const PUBLIC_ASSET_PREFIXES: readonly string[] = ['/assets/']
+
+/** Whether the path is a real public asset (served without the locale rewrite). */
 export function isPublicAssetPath(pathname: string): boolean {
-  return PUBLIC_ASSET_PATHS.has(pathname.toLowerCase())
+  const path = pathname.toLowerCase()
+  return PUBLIC_ASSET_PATHS.has(path) || PUBLIC_ASSET_PREFIXES.some((prefix) => path.startsWith(prefix))
 }
 
 /** Whether two pathnames are equivalent under canonicalization. */

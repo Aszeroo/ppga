@@ -44,9 +44,8 @@ export async function POST(req: NextRequest) {
   // The console's toggle form posts form-encoded (the native submit); a
   // later bulk UI may post JSON; both ride the same RPC gate.
   if (ct.includes('application/json')) {
-    body = await req
-      .json()
-      .catch(() => ({}) as never)
+    const raw = await req.json().catch(() => null)
+    body = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as typeof body) : {}
   } else {
     const form = await req
       .formData()

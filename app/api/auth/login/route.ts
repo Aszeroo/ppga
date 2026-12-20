@@ -234,16 +234,13 @@ export async function POST(req: NextRequest) {
   // landing; the DATABASE's RLS keeps denying their writes/reads at the
   // row level exactly as before.
   const gateRole = (() => {
-    // Phase 0 security: the profile row is the role authority (kept in sync
-    // with auth.users.role + metadata by ppg_change_role); metadata is only
-    // the fallback when the own-profile read returned nothing.
+    // Phase 0 security: the profile row is the only role authority for the
+    // UI gate; a missing profile read falls back to the learner gate (never
+    // user-writable metadata).
     const profileRole = gateRows?.[0]?.role
-    if (profileRole === 'learner' || profileRole === 'teacher' || profileRole === 'admin') {
-      return profileRole
-    }
-    const meta = data.user.user_metadata
-    const claim = meta?.role
-    return typeof claim === 'string' ? claim : 'learner'
+    return profileRole === 'learner' || profileRole === 'teacher' || profileRole === 'admin'
+      ? profileRole
+      : 'learner'
   })()
   if (flag) gateRedirect = '/change-password'
   else if (gateRole === 'learner' && !consent) gateRedirect = '/'

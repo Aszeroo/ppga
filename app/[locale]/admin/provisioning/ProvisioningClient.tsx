@@ -43,8 +43,8 @@ function Report({ lines }: { lines?: ProvisionLine[] }) {
     <section aria-label={t('provisioning.report')} className="ppg-work-card">
       <h2 className="ppg-list-title">{t('provisioning.report')}</h2>
       <div className="ppg-board-list">
-        {lines?.map((line: ProvisionLine) => (
-          <p className="ppg-board-item" key={`${line.student_id}-${line.result}`}>
+        {lines?.map((line: ProvisionLine, index: number) => (
+          <p className="ppg-board-item" key={`${line.student_id}-${line.result}-${index}`}>
             {line.student_id} — {line.full_name} ({t(`provisioning.line.${line.result}`)})
             {line.result === 'created' && line.temp_password ? `; ${t('provisioning.handout')} ${line.temp_password}` : ''}
           </p>
@@ -115,6 +115,7 @@ export function ProvisioningClient({ canViewUsers }: { canViewUsers: boolean }) 
           }
         })
         .catch(() => setMessage(t('errors.network')))
+        .finally(() => setBusy(false))
     },
     [t],
   )
@@ -144,8 +145,8 @@ export function ProvisioningClient({ canViewUsers }: { canViewUsers: boolean }) 
             <button className="ppg-btn-secondary" type="submit">{t('provisioning.submit')}</button>
           </form>
         </div>
-        {busy ? <p className="ppg-state-line">{t('provisioning.busy')}</p> : null}
-        {message ? <p className="ppg-state-line">{message}</p> : null}
+        {busy ? <p className="ppg-state-line" role="status">{t('provisioning.busy')}</p> : null}
+        {message ? <p className="ppg-state-line" role="alert">{message}</p> : null}
         {lines ? <Report lines={lines} /> : null}
         <p className="ppg-state-line">
           {t('provisioning.handout')}. {t('provisioning.handoutHint')}

@@ -6,6 +6,7 @@ import {
   type SessionState,
 } from './lib/sup/auth'
 import { canonicalPath, isPublicAssetPath, legacyLocaleRedirect } from './lib/routePath'
+import { canAccessAdminPath } from './lib/adminAccess'
 
 /**
  * Session/consent guard and Thai-only routing in one middleware.
@@ -87,6 +88,22 @@ export default async function middleware(req: NextRequest) {
   // reaching a route handler. The public auth/health routes stay reachable.
   if (pathname === '/api' || pathname.startsWith('/api/')) {
     if (hasSession && !publicApiPaths.has(pathname)) {
+      // Persist a stale-bundle rotation on API requests too, so the route's
+      // read-only session client never discards the rotated token.
+      const stale = await refreshStaleSession(req)
+      if (stale === 'invalidated') {
+        return clearAllCookies(
+          NextResponse.json({ ok: false, detail: 'session_revoked' }, { status: 401 }),
+        )
+      }
+      if (stale && stale !== 'transient') {
+        const headers = new Headers(req.headers)
+        headers.set('cookie', swapSessionCookies(headers.get('cookie'), stale.bundle, stale.refreshToken))
+        const res = NextResponse.next({ request: { headers } })
+        res.cookies.set('ppga_session', stale.bundle, sessionCookieAttrs)
+        res.cookies.set('ppga_refresh', stale.refreshToken, sessionCookieAttrs)
+        return res
+      }
       if (accessToken) {
         const state = await sessionStateViaHttp(accessToken)
         if (state && !state.active) {
@@ -125,6 +142,20 @@ export default async function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL('/change-password', req.url))
   }
 
+  // Admin surface role boundary (Phase 0 task 9 + QA hardening): when the
+  // fresh DB session state is available, enforce the admin/staff path rule
+  // before any admin page segment renders (layouts and pages render in
+  // parallel, so the layout gate alone cannot short-circuit a page read or a
+  // client-side transition into an admin-only path).
+  if (
+    hasSession &&
+    sessionState?.active &&
+    (pathname === '/admin' || pathname.startsWith('/admin/')) &&
+    !canAccessAdminPath(sessionState.role, pathname)
+  ) {
+    return NextResponse.redirect(new URL('/', req.url))
+  }
+
   // Consent and pre-test gates for learners. The DATABASE state is the
   // authority when the probe answered; cookies only cover a transient miss.
   const consent = sessionState ? sessionState.consent : Boolean(req.cookies.get(consentCookie)?.value)
@@ -132,7 +163,7 @@ export default async function middleware(req: NextRequest) {
   const submitted = sessionState ? sessionState.submitted : Boolean(req.cookies.get(submittedCookie)?.value)
   const unlockedGateOpen = unlocked || submitted
   const gateRole = sessionState ? sessionState.role : jwtRole(req.cookies.get(sessionCookie)?.value)
-  if (hasSession && !mustChange && (gateRole == null || gateRole === 'learner')) {
+  if (hasSession && !mustChangeEffective && (gateRole == null || gateRole === 'learner')) {
     if (!consent && !pathname.startsWith('/login') && !pathname.startsWith('/logout') && !pathname.startsWith('/content') && pathname !== '/') {
       return NextResponse.redirect(new URL('/', req.url))
     }

@@ -46,6 +46,8 @@ export interface MissionPanelProps {
   reward?: XpRewardChipProps | null
   /** The REAL unlock (null/omitted renders NO band). */
   unlocked?: MissionUnlockInfo | null
+  /** Heading level (default h2; the mission page passes h1 for the page title). */
+  headingLevel?: 'h1' | 'h2'
   children: ReactNode
 }
 
@@ -56,6 +58,7 @@ export function MissionPanel({
   panelLabel,
   reward,
   unlocked,
+  headingLevel = 'h2',
   children,
 }: MissionPanelProps) {
   // success + clear share the cleared-green chip face; the challenge keeps
@@ -72,7 +75,9 @@ export function MissionPanel({
         <span className="ppg-mission-tile" aria-hidden="true">
           <Icon name="target" size={28} />
         </span>
-        <h2 className="ppg-heading ppg-heading-text">{heading}</h2>
+        {headingLevel === 'h1'
+          ? <h1 className="ppg-heading ppg-heading-text">{heading}</h1>
+          : <h2 className="ppg-heading ppg-heading-text">{heading}</h2>}
         <span
           className="ppg-stage-state-chip"
           data-ppg-mission-state={state}

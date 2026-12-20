@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import { z } from 'zod'
 
@@ -80,10 +81,11 @@ export interface SubmitResult {
  */
 export async function readGateViaTable(): Promise<GateState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
+  if (!session || !session.session || !uid) return { status: 'unauthorized', detail: 'unauthorized' }
 
   // The caller's own row only: a teacher/admin sees EVERY profile row under
   // their SELECT policy (#3's admin/teacher read-all), so an unfiltered
@@ -94,7 +96,7 @@ export async function readGateViaTable(): Promise<GateState> {
   const { data: gateRows, error: gateError } = await sup
     .from('ppg_profiles')
     .select('consent, prettest_unlocked_override')
-    .eq('id', session.session.user.id)
+    .eq('id', uid)
     .limit(1)
 
   // The submission state rides the response's own row (the single-attempt
@@ -103,11 +105,11 @@ export async function readGateViaTable(): Promise<GateState> {
   const { data: resRows, error: resError } = await sup
     .from('ppg_pretest_responses')
     .select('submitted_at, instrument_version, language, score')
-    .eq('learner_id', session.session.user.id)
+    .eq('learner_id', uid)
     .limit(1)
 
   if (gateError || resError)
-    return { status: 'error', detail: gateError?.message || resError?.message || 'gate read failed' }
+    return { status: 'error', detail: 'error' }
 
   const gateRow = gateRows && gateRows.length === 1 ? gateRows[0] : null
   const resRow = resRows && resRows.length === 1 ? resRows[0] : null
@@ -117,10 +119,7 @@ export async function readGateViaTable(): Promise<GateState> {
     (typeof gateRow.consent !== 'boolean' ||
       typeof gateRow.prettest_unlocked_override !== 'boolean')
   )
-    return {
-      status: 'denied',
-      detail: 'gate read returned a non-boolean flag (the DATABASE is the authority)',
-    }
+    return { status: 'denied', detail: 'denied' }
 
   // A failed profiles read (RLS deny / not-configured / a PostgREST error) is
   // a `false` by default — the dashboard still stands (no blank screen), the
@@ -249,10 +248,11 @@ export async function readItemsViaTable(): Promise<{
   items?: Array<{ id: string; th: { prompt: string; choices: Record<string, string> }; en: { prompt: string; choices: Record<string, string> } }>
 }> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
+  if (!session || !session.session || !uid) return { status: 'unauthorized', detail: 'unauthorized' }
 
   // PPGA #83: the table now holds the legacy #61 sample and the authored
   // research instrument. `ppg_prettest_start` records the highest version, so
@@ -267,11 +267,11 @@ export async function readItemsViaTable(): Promise<{
 
   if (error) {
     if (error.message.toLowerCase().includes('violates row-level security'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+      return { status: 'denied', detail: 'denied' }
+    return { status: 'error', detail: 'error' }
   }
   if (!data || data.length === 0)
-    return { status: 'empty', detail: 'no instrument (read granted, table empty)' }
+    return { status: 'empty', detail: 'empty' }
   return {
     status: 'ok',
     items: data[0].items as never,

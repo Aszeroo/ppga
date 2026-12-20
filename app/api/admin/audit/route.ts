@@ -21,10 +21,12 @@ export async function GET(req: NextRequest) {
   const denied = gateStateResponse(gate)
   if (denied) return denied
 
-  const limit = Number(new URL(req.url).searchParams.get('limit') ?? 50)
+  const rawLimit = new URL(req.url).searchParams.get('limit')
+  const limit = rawLimit === null ? 50 : Number(rawLimit)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    return NextResponse.json({ status: 'error', detail: 'invalid_input' }, { status: 400 })
+  }
 
-  const state = await readAuditViaTable(
-    limit,
-  )
+  const state = await readAuditViaTable(limit)
   return NextResponse.json(state)
 }

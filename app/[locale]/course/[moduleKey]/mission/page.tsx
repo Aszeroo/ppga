@@ -1,7 +1,12 @@
 import { Suspense } from 'react'
 
+import { notFound } from 'next/navigation'
+
 import { getLocale, getTranslations } from 'next-intl/server'
 import { Link } from '../../../../../lib/i18n/routing'
+import { isModuleKey } from '../../../../../lib/contentKeys'
+import { isChapterKey } from '../../../../../lib/chapterTest'
+import { readChapterTestStateViaRpc } from '../../../../../lib/sup/chapterTest'
 
 import { readMissionViaRpc, readMissionHistoryViaRpc } from '../../../../../lib/sup/missions'
 import { readChallengeReads } from '../../../../../lib/sup/challenge'
@@ -66,6 +71,9 @@ async function MissionAttempt({ moduleKey }: { moduleKey: string }) {
   return (
     <section aria-label={t('section')} className="ppg-page-wrap">
       <ChallengeTrack label={tC('trackLabel')} steps={trackSteps} />
+      {!(view.panel && state.instructions)
+        ? <h1 className="ppg-heading ppg-heading-text">{t('section')}</h1>
+        : null}
 
       {view.panel && state.instructions
         ? (
@@ -77,11 +85,13 @@ async function MissionAttempt({ moduleKey }: { moduleKey: string }) {
             panelLabel={t('section')}
             reward={view.reward}
             unlocked={view.unlocked}
+            headingLevel="h1"
           >
             <Card
               heading={t('instructionsHeading')}
               body={pick(state.instructions.instructions_th, state.instructions.instructions_en)}
               status="available"
+              headingLevel="h2"
             />
             <MissionForm
               moduleKey={moduleKey}
@@ -172,6 +182,11 @@ async function MissionAttempt({ moduleKey }: { moduleKey: string }) {
 export default async function MissionPage({ params }: { params: Promise<{ moduleKey: string }> }) {
   const t = await getTranslations('mission')
   const { moduleKey } = await params
+  if (!isModuleKey(moduleKey)) notFound()
+  if (isChapterKey(moduleKey)) {
+    const chapterState = await readChapterTestStateViaRpc(moduleKey)
+    if (chapterState.status === 'not-found') notFound()
+  }
   return (
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
       <MissionAttempt moduleKey={moduleKey} />
