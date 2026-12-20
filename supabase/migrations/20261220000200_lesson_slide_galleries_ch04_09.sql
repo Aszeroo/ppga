@@ -1,0 +1,98 @@
+-- ============================================================================
+-- Lesson slide galleries for chapters 4-9.
+--
+-- The owner's unit slide decks are teaching material, not research answers.
+-- The WebP files live in the public `ppg-lesson-slides` Storage bucket;
+-- this table is the ordered catalog the chapter page reads. There is no
+-- client write policy: slides are seeded here and managed out-of-band.
+-- ============================================================================
+
+begin;
+
+insert into public.ppg_lesson_slides (module_key, order_index, storage_path, alt_th, alt_en)
+values
+  ('chapter-04', 1, 'chapter-04/01.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 1', 'Unit 4 slide 1'),
+  ('chapter-04', 2, 'chapter-04/02.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 2', 'Unit 4 slide 2'),
+  ('chapter-04', 3, 'chapter-04/03.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 3', 'Unit 4 slide 3'),
+  ('chapter-04', 4, 'chapter-04/04.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 4', 'Unit 4 slide 4'),
+  ('chapter-04', 5, 'chapter-04/05.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 5', 'Unit 4 slide 5'),
+  ('chapter-04', 6, 'chapter-04/06.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 6', 'Unit 4 slide 6'),
+  ('chapter-04', 7, 'chapter-04/07.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 7', 'Unit 4 slide 7'),
+  ('chapter-04', 8, 'chapter-04/08.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 8', 'Unit 4 slide 8'),
+  ('chapter-04', 9, 'chapter-04/09.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 9', 'Unit 4 slide 9'),
+  ('chapter-04', 10, 'chapter-04/10.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 10', 'Unit 4 slide 10'),
+  ('chapter-04', 11, 'chapter-04/11.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 11', 'Unit 4 slide 11'),
+  ('chapter-04', 12, 'chapter-04/12.webp', 'สไลด์ประกอบ หน่วยที่ 4 หน้า 12', 'Unit 4 slide 12'),
+  ('chapter-05', 1, 'chapter-05/01.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 1', 'Unit 5 slide 1'),
+  ('chapter-05', 2, 'chapter-05/02.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 2', 'Unit 5 slide 2'),
+  ('chapter-05', 3, 'chapter-05/03.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 3', 'Unit 5 slide 3'),
+  ('chapter-05', 4, 'chapter-05/04.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 4', 'Unit 5 slide 4'),
+  ('chapter-05', 5, 'chapter-05/05.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 5', 'Unit 5 slide 5'),
+  ('chapter-05', 6, 'chapter-05/06.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 6', 'Unit 5 slide 6'),
+  ('chapter-05', 7, 'chapter-05/07.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 7', 'Unit 5 slide 7'),
+  ('chapter-05', 8, 'chapter-05/08.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 8', 'Unit 5 slide 8'),
+  ('chapter-05', 9, 'chapter-05/09.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 9', 'Unit 5 slide 9'),
+  ('chapter-05', 10, 'chapter-05/10.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 10', 'Unit 5 slide 10'),
+  ('chapter-05', 11, 'chapter-05/11.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 11', 'Unit 5 slide 11'),
+  ('chapter-05', 12, 'chapter-05/12.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 12', 'Unit 5 slide 12'),
+  ('chapter-05', 13, 'chapter-05/13.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 13', 'Unit 5 slide 13'),
+  ('chapter-05', 14, 'chapter-05/14.webp', 'สไลด์ประกอบ หน่วยที่ 5 หน้า 14', 'Unit 5 slide 14'),
+  ('chapter-06', 1, 'chapter-06/01.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 1', 'Unit 6 slide 1'),
+  ('chapter-06', 2, 'chapter-06/02.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 2', 'Unit 6 slide 2'),
+  ('chapter-06', 3, 'chapter-06/03.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 3', 'Unit 6 slide 3'),
+  ('chapter-06', 4, 'chapter-06/04.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 4', 'Unit 6 slide 4'),
+  ('chapter-06', 5, 'chapter-06/05.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 5', 'Unit 6 slide 5'),
+  ('chapter-06', 6, 'chapter-06/06.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 6', 'Unit 6 slide 6'),
+  ('chapter-06', 7, 'chapter-06/07.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 7', 'Unit 6 slide 7'),
+  ('chapter-06', 8, 'chapter-06/08.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 8', 'Unit 6 slide 8'),
+  ('chapter-06', 9, 'chapter-06/09.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 9', 'Unit 6 slide 9'),
+  ('chapter-06', 10, 'chapter-06/10.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 10', 'Unit 6 slide 10'),
+  ('chapter-06', 11, 'chapter-06/11.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 11', 'Unit 6 slide 11'),
+  ('chapter-06', 12, 'chapter-06/12.webp', 'สไลด์ประกอบ หน่วยที่ 6 หน้า 12', 'Unit 6 slide 12'),
+  ('chapter-07', 1, 'chapter-07/01.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 1', 'Unit 7 slide 1'),
+  ('chapter-07', 2, 'chapter-07/02.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 2', 'Unit 7 slide 2'),
+  ('chapter-07', 3, 'chapter-07/03.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 3', 'Unit 7 slide 3'),
+  ('chapter-07', 4, 'chapter-07/04.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 4', 'Unit 7 slide 4'),
+  ('chapter-07', 5, 'chapter-07/05.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 5', 'Unit 7 slide 5'),
+  ('chapter-07', 6, 'chapter-07/06.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 6', 'Unit 7 slide 6'),
+  ('chapter-07', 7, 'chapter-07/07.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 7', 'Unit 7 slide 7'),
+  ('chapter-07', 8, 'chapter-07/08.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 8', 'Unit 7 slide 8'),
+  ('chapter-07', 9, 'chapter-07/09.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 9', 'Unit 7 slide 9'),
+  ('chapter-07', 10, 'chapter-07/10.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 10', 'Unit 7 slide 10'),
+  ('chapter-07', 11, 'chapter-07/11.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 11', 'Unit 7 slide 11'),
+  ('chapter-07', 12, 'chapter-07/12.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 12', 'Unit 7 slide 12'),
+  ('chapter-07', 13, 'chapter-07/13.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 13', 'Unit 7 slide 13'),
+  ('chapter-07', 14, 'chapter-07/14.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 14', 'Unit 7 slide 14'),
+  ('chapter-07', 15, 'chapter-07/15.webp', 'สไลด์ประกอบ หน่วยที่ 7 หน้า 15', 'Unit 7 slide 15'),
+  ('chapter-08', 1, 'chapter-08/01.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 1', 'Unit 8 slide 1'),
+  ('chapter-08', 2, 'chapter-08/02.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 2', 'Unit 8 slide 2'),
+  ('chapter-08', 3, 'chapter-08/03.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 3', 'Unit 8 slide 3'),
+  ('chapter-08', 4, 'chapter-08/04.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 4', 'Unit 8 slide 4'),
+  ('chapter-08', 5, 'chapter-08/05.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 5', 'Unit 8 slide 5'),
+  ('chapter-08', 6, 'chapter-08/06.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 6', 'Unit 8 slide 6'),
+  ('chapter-08', 7, 'chapter-08/07.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 7', 'Unit 8 slide 7'),
+  ('chapter-08', 8, 'chapter-08/08.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 8', 'Unit 8 slide 8'),
+  ('chapter-08', 9, 'chapter-08/09.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 9', 'Unit 8 slide 9'),
+  ('chapter-08', 10, 'chapter-08/10.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 10', 'Unit 8 slide 10'),
+  ('chapter-08', 11, 'chapter-08/11.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 11', 'Unit 8 slide 11'),
+  ('chapter-08', 12, 'chapter-08/12.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 12', 'Unit 8 slide 12'),
+  ('chapter-08', 13, 'chapter-08/13.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 13', 'Unit 8 slide 13'),
+  ('chapter-08', 14, 'chapter-08/14.webp', 'สไลด์ประกอบ หน่วยที่ 8 หน้า 14', 'Unit 8 slide 14'),
+  ('chapter-09', 1, 'chapter-09/01.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 1', 'Unit 9 slide 1'),
+  ('chapter-09', 2, 'chapter-09/02.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 2', 'Unit 9 slide 2'),
+  ('chapter-09', 3, 'chapter-09/03.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 3', 'Unit 9 slide 3'),
+  ('chapter-09', 4, 'chapter-09/04.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 4', 'Unit 9 slide 4'),
+  ('chapter-09', 5, 'chapter-09/05.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 5', 'Unit 9 slide 5'),
+  ('chapter-09', 6, 'chapter-09/06.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 6', 'Unit 9 slide 6'),
+  ('chapter-09', 7, 'chapter-09/07.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 7', 'Unit 9 slide 7'),
+  ('chapter-09', 8, 'chapter-09/08.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 8', 'Unit 9 slide 8'),
+  ('chapter-09', 9, 'chapter-09/09.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 9', 'Unit 9 slide 9'),
+  ('chapter-09', 10, 'chapter-09/10.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 10', 'Unit 9 slide 10'),
+  ('chapter-09', 11, 'chapter-09/11.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 11', 'Unit 9 slide 11'),
+  ('chapter-09', 12, 'chapter-09/12.webp', 'สไลด์ประกอบ หน่วยที่ 9 หน้า 12', 'Unit 9 slide 12')
+on conflict (module_key, order_index) do update
+  set storage_path = excluded.storage_path,
+      alt_th = excluded.alt_th,
+      alt_en = excluded.alt_en;
+
+commit;
