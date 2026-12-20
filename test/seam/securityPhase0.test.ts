@@ -308,3 +308,96 @@ test(
     expect(out).toContain('permission_denied')
   },
 )
+
+const stateLine = (label: string) =>
+  `SELECT '${label}=' ||
+          coalesce(s->>'active', 'null') || '|' ||
+          coalesce(s->>'role', 'null') || '|' ||
+          coalesce(s->>'must_change_password', 'null') || '|' ||
+          coalesce(s->>'consent', 'null') || '|' ||
+          coalesce(s->>'override', 'null') || '|' ||
+          coalesce(s->>'submitted', 'null')
+     FROM (SELECT ppg_session_state() s) q;`
+
+test(
+  'LEARN-01: ppg_session_state returns fresh consent/override/submitted state in one call',
+  { skip: !hasLocalStack },
+  () => {
+    const out = sql(
+      `BEGIN;
+        DELETE FROM ppg_pretest_responses WHERE learner_id = '${ids.learner1}';
+        UPDATE ppg_profiles
+           SET role = 'learner', must_change_password = true, consent = true,
+               prettest_unlocked_override = false, session_revoked_at = NULL
+         WHERE id = '${ids.learner1}';
+        ${openSession('learner', ids.learner1, FUTURE_IAT)}
+        ${stateLine('s1')}
+        RESET ROLE;
+        UPDATE ppg_profiles
+           SET must_change_password = false, consent = false,
+               prettest_unlocked_override = true
+         WHERE id = '${ids.learner1}';
+        INSERT INTO ppg_pretest_responses
+          (learner_id, instrument_version, language, submitted_at, score)
+        VALUES ('${ids.learner1}'::uuid, '2026.09.1', 'th', now(), 1);
+        ${openSession('learner', ids.learner1, FUTURE_IAT)}
+        ${stateLine('s2')}
+      ROLLBACK;`,
+    )
+    expect(out).toContain('s1=true|learner|true|true|false|false')
+    expect(out).toContain('s2=true|learner|false|false|true|true')
+  },
+)
+
+test(
+  'LEARN-01: ppg_session_state fails closed for a revoked session and leaks no gate flags',
+  { skip: !hasLocalStack },
+  () => {
+    const out = sql(
+      `BEGIN;
+        DELETE FROM ppg_pretest_responses WHERE learner_id = '${ids.learner1}';
+        INSERT INTO ppg_pretest_responses
+          (learner_id, instrument_version, language, submitted_at, score)
+        VALUES ('${ids.learner1}'::uuid, '2026.09.1', 'th', now(), 1);
+        UPDATE ppg_profiles
+           SET role = 'learner', must_change_password = true, consent = true,
+               prettest_unlocked_override = true, session_revoked_at = now()
+         WHERE id = '${ids.learner1}';
+        ${openSession('learner', ids.learner1, 1)}
+        ${stateLine('revoked')}
+      ROLLBACK;`,
+    )
+    expect(out).toContain('revoked=false|none|false|false|false|false')
+  },
+)
+
+test(
+  'LEARN-01: ppg_session_state is inert for service_role and denied for anon',
+  { skip: !hasLocalStack },
+  () => {
+    const service = sql(
+      `BEGIN;
+        DELETE FROM ppg_pretest_responses WHERE learner_id = '${ids.learner1}';
+        INSERT INTO ppg_pretest_responses
+          (learner_id, instrument_version, language, submitted_at, score)
+        VALUES ('${ids.learner1}'::uuid, '2026.09.1', 'th', now(), 1);
+        UPDATE ppg_profiles
+           SET must_change_password = true, consent = true, prettest_unlocked_override = true
+         WHERE id = '${ids.learner1}';
+        SET LOCAL role service_role;
+        SET LOCAL "request.jwt.claims" = '{"role":"service_role"}';
+        ${stateLine('svc')}
+      ROLLBACK;`,
+    )
+    expect(service).toContain('svc=false|service_role|false|false|false|false')
+
+    const anon = sql(
+      `BEGIN;
+        SET LOCAL role anon;
+        SET LOCAL "request.jwt.claims" = '{"role":"anon"}';
+        SELECT ppg_session_state();
+      ROLLBACK;`,
+    )
+    expect(anon).toContain('permission denied')
+  },
+)

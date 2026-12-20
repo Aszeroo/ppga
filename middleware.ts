@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-import { refreshStaleSession, sessionActiveViaHttp } from './lib/sup/auth'
+import {
+  refreshStaleSession,
+  sessionStateViaHttp,
+  type SessionState,
+} from './lib/sup/auth'
 import { canonicalPath, isPublicAssetPath, legacyLocaleRedirect } from './lib/routePath'
 
 /**
@@ -58,6 +62,7 @@ export default async function middleware(req: NextRequest) {
   const pathname = canonicalPath(rawPathname)
   const hasSession = Boolean(req.cookies.get(sessionCookie)?.value)
   const mustChange = Boolean(req.cookies.get(mustChangeCookie)?.value)
+  const accessToken = hasSession ? accessTokenFromCookie(req.cookies.get(sessionCookie)?.value) : null
 
   // Thai-only: legacy `/th/...` and `/en/...` links redirect to the same
   // pathname without a locale prefix.
@@ -82,11 +87,13 @@ export default async function middleware(req: NextRequest) {
   // reaching a route handler. The public auth/health routes stay reachable.
   if (pathname === '/api' || pathname.startsWith('/api/')) {
     if (hasSession && !publicApiPaths.has(pathname)) {
-      const accessToken = accessTokenFromCookie(req.cookies.get(sessionCookie)?.value)
-      if (accessToken && (await sessionActiveViaHttp(accessToken)) === false) {
-        return clearAllCookies(
-          NextResponse.json({ ok: false, detail: 'session_revoked' }, { status: 401 }),
-        )
+      if (accessToken) {
+        const state = await sessionStateViaHttp(accessToken)
+        if (state && !state.active) {
+          return clearAllCookies(
+            NextResponse.json({ ok: false, detail: 'session_revoked' }, { status: 401 }),
+          )
+        }
       }
     }
     return NextResponse.next()
@@ -96,31 +103,35 @@ export default async function middleware(req: NextRequest) {
   // session_revoked_at) is cleared and sent to login immediately, even though
   // its access JWT is not expired yet. A transient check failure keeps the
   // existing behavior; the RLS/RPC gates still deny at the database.
-  if (hasSession) {
-    const accessToken = accessTokenFromCookie(req.cookies.get(sessionCookie)?.value)
-    if (accessToken) {
-      const active = await sessionActiveViaHttp(accessToken)
-      if (active === false) {
-        if (pathname === '/login') {
-          const headers = new Headers(req.headers)
-          return clearAllCookies(rewriteToThai(req, pathname, headers))
-        }
-        return clearAllCookies(NextResponse.redirect(new URL('/login', req.url)))
+  // Phase 0 LEARN-01: the same one-call state read supplies the fresh role +
+  // gate flags from the DATABASE, so a cookie that expired or went stale
+  // (and an admin consent/override change) never decides the next request —
+  // cookies are only the transient-failure fallback.
+  let sessionState: SessionState | null = null
+  if (hasSession && accessToken) {
+    sessionState = await sessionStateViaHttp(accessToken)
+    if (sessionState && !sessionState.active) {
+      if (pathname === '/login') {
+        const headers = new Headers(req.headers)
+        return clearAllCookies(rewriteToThai(req, pathname, headers))
       }
+      return clearAllCookies(NextResponse.redirect(new URL('/login', req.url)))
     }
   }
 
   // First-login force-change gate.
-  if (hasSession && mustChange && !pathname.startsWith('/change-password') && !pathname.startsWith('/logout') && pathname !== '/') {
+  const mustChangeEffective = sessionState ? sessionState.must_change_password : mustChange
+  if (hasSession && mustChangeEffective && !pathname.startsWith('/change-password') && !pathname.startsWith('/logout') && pathname !== '/') {
     return NextResponse.redirect(new URL('/change-password', req.url))
   }
 
-  // Consent and pre-test gates for learners.
-  const consent = Boolean(req.cookies.get(consentCookie)?.value)
-  const unlocked = Boolean(req.cookies.get(unlockedCookie)?.value)
-  const submitted = Boolean(req.cookies.get(submittedCookie)?.value)
+  // Consent and pre-test gates for learners. The DATABASE state is the
+  // authority when the probe answered; cookies only cover a transient miss.
+  const consent = sessionState ? sessionState.consent : Boolean(req.cookies.get(consentCookie)?.value)
+  const unlocked = sessionState ? sessionState.override : Boolean(req.cookies.get(unlockedCookie)?.value)
+  const submitted = sessionState ? sessionState.submitted : Boolean(req.cookies.get(submittedCookie)?.value)
   const unlockedGateOpen = unlocked || submitted
-  const gateRole = jwtRole(req.cookies.get(sessionCookie)?.value)
+  const gateRole = sessionState ? sessionState.role : jwtRole(req.cookies.get(sessionCookie)?.value)
   if (hasSession && !mustChange && (gateRole == null || gateRole === 'learner')) {
     if (!consent && !pathname.startsWith('/login') && !pathname.startsWith('/logout') && !pathname.startsWith('/content') && pathname !== '/') {
       return NextResponse.redirect(new URL('/', req.url))

@@ -309,6 +309,67 @@ export async function sessionActiveViaHttp(accessToken: string): Promise<boolean
   }
 }
 
+/** Phase 0 LEARN-01: the one-call session/gate state `ppg_session_state()`
+ * returns (active via ppg_caller_role, profile role, must-change, consent,
+ * override, Pre-Test submitted). */
+export interface SessionState {
+  active: boolean
+  role: string
+  must_change_password: boolean
+  consent: boolean
+  override: boolean
+  submitted: boolean
+}
+
+/**
+ * Phase 0 LEARN-01: read the caller's fresh session + gate state from the
+ * DATABASE on every request, so middleware sees admin consent/override
+ * changes on the next request without a re-login and a stale/expired gate
+ * cookie can never re-gate a submitted learner. Returns `null` on a
+ * config/network/HTTP/malformed response (transient — the caller falls back
+ * to its cookies, and the database's RLS/RPC gates still enforce).
+ */
+export async function sessionStateViaHttp(accessToken: string): Promise<SessionState | null> {
+  const url = process.env.NEXT_PUBLIC_SUP_URL
+  const anonKey = process.env.NEXT_PUBLIC_SUP_ANON_KEY
+  if (!url || !anonKey) return null
+  try {
+    const resp = await fetch(`${url}/rest/v1/rpc/ppg_session_state`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: anonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: '{}',
+    })
+    if (!resp.ok) return null
+    const data = (await resp.json().catch(() => null)) as unknown
+    if (!data || typeof data !== 'object') return null
+    const row = data as Record<string, unknown>
+    if (
+      typeof row.active !== 'boolean' ||
+      typeof row.role !== 'string' ||
+      typeof row.must_change_password !== 'boolean' ||
+      typeof row.consent !== 'boolean' ||
+      typeof row.override !== 'boolean' ||
+      typeof row.submitted !== 'boolean'
+    ) {
+      return null
+    }
+    return {
+      active: row.active,
+      role: row.role,
+      must_change_password: row.must_change_password,
+      consent: row.consent,
+      override: row.override,
+      submitted: row.submitted,
+    }
+  } catch {
+    return null
+  }
+}
+
 /**
  * PPGA #49 (session persistence): the ONE freshness decision every read path
  * consults — the middleware (for the page/RSC renders it can persist onto
