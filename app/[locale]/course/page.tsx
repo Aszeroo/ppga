@@ -70,18 +70,26 @@ async function CourseStageMap() {
     title: pick(stage.title_th, stage.title_en),
     summary: pick(stage.summary_th, stage.summary_en),
     // The pre/post/mission status rides its OWN unclamped line so the card
-    // never ellipsises "Mission: …" off the end of a clamped description.
+    // never ellipsises the mission status off the end of a clamped
+    // description; StageNode's accessible name carries the same line.
     progressText: stage.progress ? statusCopy(stage.progress) : undefined,
     state: stage.state,
     stateCopy: stateCopy(stage.state),
     isNext: view.next?.module_key === stage.module_key,
     nextCopy: t('currentStage'),
     // A locked stage gets NO route: visibly and semantically locked, it is
-    // never a link that would fake-unlock it.
+    // never a link that would fake-unlock it. The open/cleared chapter also
+    // exposes its Knowledge Mission directly (the mission opens with the
+    // chapter's unlock rule, never on a locked one).
     href:
       stage.state === 'locked'
         ? undefined
         : { pathname: '/course/[moduleKey]' as const, params: { moduleKey: stage.module_key } },
+    missionHref:
+      stage.state === 'locked'
+        ? undefined
+        : { pathname: '/course/[moduleKey]/mission' as const, params: { moduleKey: stage.module_key } },
+    missionLabel: t('missionLink'),
   }))
 
   const viewStateCopy =

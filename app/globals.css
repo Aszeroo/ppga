@@ -1394,6 +1394,24 @@ a.ppg-cta {
   margin: 0;
 }
 
+/* The hero actions stack the ONE primary CTA with the optional secondary
+ * Knowledge Mission text link; on desktop the whole column sits beside the
+ * copy like the CTA row did before. */
+.ppg-hero-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+}
+
+@media (min-width: 700px) {
+  .ppg-hero-actions {
+    flex: 0 0 auto;
+    align-items: flex-end;
+  }
+}
+
 /* The XP panel — the gallery's cream + gold progress card under the
  * welcome row (the REAL `ppg_xp_summary` numbers ride it). */
 .ppg-xp-panel {
@@ -1716,6 +1734,19 @@ a.ppg-cta {
 
 .ppg-page-wrap > .ppg-stage-map:not(.ppg-challenge-track) .ppg-stage-next-chip {
   margin-inline-start: 0 !important;
+}
+
+/* The chapter's Knowledge Mission link sits on its own last row, above the
+ * stretched card-title link (z-index 2) so it stays its own keyboard/click
+ * target — never swallowed by the card's transparent hit area. */
+.ppg-page-wrap > .ppg-stage-map:not(.ppg-challenge-track) .ppg-stage-node .ppg-stage-mission-link {
+  grid-column: 1 / -1;
+  grid-row: 5;
+  position: relative;
+  z-index: 2;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 /* Stretched link: the title link keeps the accessible name, its ::after

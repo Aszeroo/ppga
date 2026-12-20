@@ -147,12 +147,30 @@ async function ChapterOverview({
 }) {
   const t = await getTranslations('chapterTest')
   const tL = await getTranslations('lesson')
+  const tM = await getTranslations('mission')
   const locale = await getLocale()
   // #75: the Chapter's CAI lessons are reachable from the overview. The same
   // server-side visibility rule decides the rows (a locked chapter returns
   // `[]`, never a hidden link).
   const lessons = await readLessonsViaRpc(chapterKey)
   const slides = await readLessonSlidesViaTable(chapterKey)
+  // The Knowledge Mission entry: the SAME challenge reads the module page
+  // uses decide availability (the server's own lock/gate read) and the
+  // learner's OWN `complete` Mission row decides the status label.
+  const challengeCtx = buildChallengeContext(chapterKey, await readChallengeReads(chapterKey))
+  const missionStep = challengeCtx.steps.find((step) => step.key === 'mission')
+  const missionState = challengeCtx.completed
+    ? 'done'
+    : missionStep?.state === 'open'
+      ? 'available'
+      : 'locked'
+  const missionStatusCopy =
+    missionState === 'done'
+      ? tM('overviewStatusDone')
+      : missionState === 'available'
+        ? tM('overviewStatusAvailable')
+        : tM('overviewStatusLocked')
+  const missionLinkOpen = missionStep?.state !== 'locked'
   const pickText = (th: string | undefined, en: string | undefined) =>
     locale === 'th' ? (th ?? en ?? '') : (en ?? th ?? '')
   const preAttempts = state.pre?.attempts ?? 0
@@ -216,6 +234,31 @@ async function ChapterOverview({
           </section>
         )
         : null}
+      <section className="ppg-chapter-tests" aria-labelledby="ppg-chapter-mission-title">
+        <article
+          className="ppg-chapter-test-card"
+          data-ppg-chapter-mission={chapterKey}
+          data-ppg-mission-status={missionState}
+        >
+          <div className="ppg-chapter-test-head">
+            <h2 id="ppg-chapter-mission-title" className="ppg-chapter-test-title">
+              {tM('overviewHeading')}
+            </h2>
+            <span className="ppg-chapter-test-status">{missionStatusCopy}</span>
+          </div>
+          <p className="ppg-card-text">{tM('overviewIntro')}</p>
+          {missionLinkOpen
+            ? (
+              <Link
+                className="ppg-chapter-test-action"
+                href={{ pathname: '/course/[moduleKey]/mission', params: { moduleKey: chapterKey } }}
+              >
+                {tM('overviewLink')}
+              </Link>
+            )
+            : null}
+        </article>
+      </section>
       {state.status === 'ok' ? (
         <section className="ppg-chapter-tests" aria-label={t('overviewTitle')}>
           <article className="ppg-chapter-test-card" data-ppg-chapter-test="pre">
