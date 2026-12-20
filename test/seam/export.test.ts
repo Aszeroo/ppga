@@ -184,11 +184,14 @@ test(
         -- learner insert/status seam still seeds the export fixture.
         UPDATE public.ppg_modules SET publication_state = 'published'
          WHERE module_key IN ('module-08', 'module-11');
-        ${impersonate('learner', seededIds.learnerA).replace('BEGIN;', '')}
+        -- The Pre-Test research row rides owner-side (Phase 0: the learner
+        -- INSERT policy is gone; a real learner row is created by
+        -- ppg_prettest_start and scored by ppg_prettest_submit).
         INSERT INTO public.ppg_pretest_responses
           (learner_id, instrument_version, language, answers, score, submitted_at)
         VALUES ('${seededIds.learnerA}', '2026.09.1', 'th', '{"item_1": "A"}', 1,
                 '2026-09-30T02:03:04Z');
+        ${impersonate('learner', seededIds.learnerA).replace('BEGIN;', '')}
         SELECT public.ppg_insert_submission('${seededIds.learnerA}', 'module-08', 911,
           'submissions/${seededIds.learnerA}/module-08/911', 'pptx', 1000, 'x');
         SELECT public.ppg_set_submission_status('${seededIds.learnerA}', 'module-08', 911, 'submitted');

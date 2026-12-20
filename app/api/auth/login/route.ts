@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
   // middleware (the deeper redirect on any other pathname).
   const { data: flagRows } = await sup
     .from('ppg_profiles')
-    .select('must_change_password, consent, prettest_unlocked_override')
+    .select('role, must_change_password, consent, prettest_unlocked_override')
     // The caller's own row only: a teacher/admin sees EVERY profile row under
     // their SELECT policy (#3's admin/teacher read-all), so an unfiltered
     // `limit(1)` here would pick some OTHER provisioned learner's `true` flag
@@ -182,6 +182,7 @@ export async function POST(req: NextRequest) {
   // never a hidden UI. A failed gate read is `false`/`false`/`un-submitted`
   // by default (no blank screen; the next read speaks again).
   const gateRows = flagRows && flagRows.length === 1 ? (flagRows as Array<{
+    role?: string
     must_change_password: boolean
     consent: boolean
     prettest_unlocked_override: boolean
@@ -233,6 +234,13 @@ export async function POST(req: NextRequest) {
   // landing; the DATABASE's RLS keeps denying their writes/reads at the
   // row level exactly as before.
   const gateRole = (() => {
+    // Phase 0 security: the profile row is the role authority (kept in sync
+    // with auth.users.role + metadata by ppg_change_role); metadata is only
+    // the fallback when the own-profile read returned nothing.
+    const profileRole = gateRows?.[0]?.role
+    if (profileRole === 'learner' || profileRole === 'teacher' || profileRole === 'admin') {
+      return profileRole
+    }
     const meta = data.user.user_metadata
     const claim = meta?.role
     return typeof claim === 'string' ? claim : 'learner'

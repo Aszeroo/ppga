@@ -63,8 +63,7 @@ const setupSubmitted = (learnerId: string) => `
   SET LOCAL "request.jwt.claims" = '{"role":"admin","sub":"${seededIds.admin}"}';
   SELECT ppg_set_consent('${learnerId}'::uuid, true);
   SET LOCAL "request.jwt.claims" = '{"role":"learner","sub":"${learnerId}"}';
-  INSERT INTO ppg_pretest_responses (learner_id, instrument_version, language, answers)
-    VALUES ('${learnerId}'::uuid, '2026.09.1', 'th', '{"item_1":"A"}'::jsonb);
+  SELECT ppg_prettest_start('th');
   SELECT ppg_prettest_submit('{"item_1":"A"}'::jsonb);`
 
 test(
@@ -109,33 +108,37 @@ test(
 )
 
 test(
-  'Submit-once: a consenting learner may INSERT their single response row (PK/unique learner_id)',
+  'Submit-once: direct INSERT is denied by RLS; the gated start RPC creates the single row idempotently',
   { skip: !hasLocalStack },
   () => {
-    const out = sql(
+    const started = sql(
+      `BEGIN;
+        ${ownerReset(seededIds.learner64110001)}
+        SET LOCAL role authenticated;
+        SET LOCAL "request.jwt.claims" = '{"role":"admin","sub":"${seededIds.admin}"}';
+        SELECT ppg_set_consent('${seededIds.learner64110001}'::uuid, true);
+        SET LOCAL "request.jwt.claims" = '{"role":"learner","sub":"${seededIds.learner64110001}"}';
+        SELECT ppg_prettest_start('th');
+        SELECT ppg_prettest_start('th');
+        RESET ROLE;
+        SELECT 'rows='||count(*) FROM ppg_pretest_responses
+         WHERE learner_id = '${seededIds.learner64110001}';
+      ROLLBACK;`,
+    )
+    expect(started.includes('rows=1')).toBe(true)
+
+    const denied = sql(
       `BEGIN;
         ${ownerReset(seededIds.learner64110001)}
         SET LOCAL role authenticated;
         SET LOCAL "request.jwt.claims" = '{"role":"learner","sub":"${seededIds.learner64110001}"}';
         INSERT INTO ppg_pretest_responses
-          (learner_id, instrument_version, language, answers)
+          (learner_id, instrument_version, language, answers, score, submitted_at)
           VALUES ('${seededIds.learner64110001}'::uuid,
-                 '2026.09.1', 'th',
-                 '{"item_1":"A"}'::jsonb);
-        -- the second INSERT of the SAME learner rides the PK (one response
-        -- per learner) — the smuggle NEVER yields a second row.
-        INSERT INTO ppg_pretest_responses
-          (learner_id, instrument_version, language, answers)
-          VALUES ('${seededIds.learner64110001}'::uuid,
-                 '2026.09.1', 'th',
-                 '{"item_1":"B"}'::jsonb);
-        RESET ROLE; -- the owner count proves ONE row landed, never two
-        SELECT count(*) FROM ppg_pretest_responses
-         WHERE learner_id = '${seededIds.learner64110001}';
+                 '2026.09.1', 'th', '{"item_1":"A"}'::jsonb, 50, now());
       ROLLBACK;`,
     )
-    expect(out.includes('duplicate key')).toBe(true)
-    expect(out.includes('1')).toBe(true)
+    expect(denied.includes('violates row-level security policy')).toBe(true)
   },
 )
 
@@ -253,6 +256,6 @@ test(
     )
     // the key says item_1 = "A", the submit was "A" — score 1 stored
     // server-side with the version + language recorded (ADR-0002).
-    expect(out.includes('2026.09.1|th|1')).toBe(true)
+    expect(out.includes('2026.11.1|th|1')).toBe(true)
   },
 )

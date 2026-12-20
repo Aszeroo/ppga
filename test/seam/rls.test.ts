@@ -44,25 +44,27 @@ const impersonate = (role: string, sub: string) =>
   `BEGIN; SET LOCAL role authenticated; SET LOCAL "request.jwt.claims" = '{"role":"${role}","sub":"${sub}"}';`
 
 test(
-  'RLS: a learner may NOT change their own role (escalation denied by CHECK)',
+  'RLS: a learner may NOT change their own role or any profile field (no direct profile UPDATE)',
   { skip: !hasLocalStack },
   () => {
     const out = sql(
       `${impersonate('learner', seededIds.learner64110001)}
         UPDATE ppg_profiles SET role = 'admin' WHERE student_id = '64110001';
+        UPDATE ppg_profiles SET consent = true, prettest_unlocked_override = true,
+          student_id = 'hacked', must_change_password = false, full_name = 'stolen'
+         WHERE student_id = '64110001';
       ROLLBACK;`,
     )
-    // the learner's own row PASSES the USING clause (id = auth.uid()); the
-    // smuggled `role = 'admin'` NEW row dies on the policy's WITH CHECK —
-    // the real error names the table (Postgres never names the policy here)
-    expect(out.includes('violates row-level security policy')).toBe(true)
-    expect(out.includes('for table "ppg_profiles"')).toBe(true)
-    // the raise ABORTS the tx (nothing can follow it) — a fresh owner read
-    // pins the role at the seeded `learner`: the escalation never landed.
-    const role = sql(
-      `SELECT 'role=' || role FROM ppg_profiles WHERE student_id = '64110001';`,
+    // Phase 0 security: the direct UPDATE policy is gone, so RLS filters every
+    // row away (UPDATE 0) - no error, and nothing moved.
+    expect(out.includes('UPDATE 0')).toBe(true)
+    expect(out.includes('violates row-level security policy')).toBe(false)
+    const state = sql(
+      `SELECT 'role=' || role || '|consent=' || consent || '|override=' ||
+         prettest_unlocked_override || '|student_id=' || student_id || '|name=' || full_name
+         FROM ppg_profiles WHERE id = '${seededIds.learner64110001}';`,
     )
-    expect(role.includes('role=learner')).toBe(true)
+    expect(state.includes('role=learner|consent=false|override=false|student_id=64110001|name=Learner One')).toBe(true)
   },
 )
 

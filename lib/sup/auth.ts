@@ -281,6 +281,35 @@ export type StaleSessionOutcome =
   | { bundle: string; refreshToken: string } // rotated: persist + serve this
 
 /**
+ * Phase 0 security: ask the database whether the access JWT's session is
+ * still active (`ppg_session_valid()` compares the JWT's `iat` with the
+ * profile's `session_revoked_at`). Returns `false` only on an explicit
+ * boolean false; a network/config/HTTP failure returns `null` (transient —
+ * the caller keeps existing behavior, and the RLS/RPC gates still enforce).
+ */
+export async function sessionActiveViaHttp(accessToken: string): Promise<boolean | null> {
+  const url = process.env.NEXT_PUBLIC_SUP_URL
+  const anonKey = process.env.NEXT_PUBLIC_SUP_ANON_KEY
+  if (!url || !anonKey) return null
+  try {
+    const resp = await fetch(`${url}/rest/v1/rpc/ppg_session_valid`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: anonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: '{}',
+    })
+    if (!resp.ok) return null
+    const data = (await resp.json().catch(() => null)) as unknown
+    return typeof data === 'boolean' ? data : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * PPGA #49 (session persistence): the ONE freshness decision every read path
  * consults — the middleware (for the page/RSC renders it can persist onto
  * its own response) and the route-handler guard below. A stale-but-tradable
