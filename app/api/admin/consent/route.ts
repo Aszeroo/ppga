@@ -5,6 +5,7 @@ import {
   uuidSchema,
   setConsentViaRpc,
 } from '../../../../lib/sup/admin'
+import { callerRoleGate, gateFailureResponse } from '../../../../lib/sup/roleGate'
 
 import { z } from 'zod'
 
@@ -32,6 +33,10 @@ export async function POST(req: NextRequest) {
   const crossOrigin = rejectCrossOrigin(req)
   if (crossOrigin) return crossOrigin
 
+  const gate = await callerRoleGate('admin')
+  const denied = gateFailureResponse(gate)
+  if (denied) return denied
+
   const ct = req.headers.get('content-type') ?? ''
   let body: { target_id?: string | null; consent?: string | null }
   // The console's consent form posts form-encoded (the native submit); the
@@ -56,10 +61,10 @@ export async function POST(req: NextRequest) {
   })
 
   if (!parsed.success) {
-    return NextResponse.json({
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    })
+    return NextResponse.json(
+      { ok: false, detail: 'invalid_input' },
+      { status: 400 },
+    )
   }
 
   const result = await setConsentViaRpc(

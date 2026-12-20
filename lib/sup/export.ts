@@ -92,10 +92,10 @@ async function createSupaSessionClient() {
  */
 export async function runExportViaRpc(format: ExportFormat): Promise<ExportFileState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup.rpc(
     'ppg_research_export',
@@ -103,10 +103,9 @@ export async function runExportViaRpc(format: ExportFormat): Promise<ExportFileS
   )
 
   if (error) {
-    const message = error.message
-    if (message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: message }
-    return { status: 'error', detail: message }
+    if (error.message.toLowerCase().includes('permission_denied'))
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   const payload = data as {
@@ -134,23 +133,22 @@ export async function runExportViaRpc(format: ExportFormat): Promise<ExportFileS
  */
 export async function previewExportViaRpc(): Promise<ExportPreviewState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup.rpc('ppg_research_export_preview')
 
   if (error) {
-    const message = error.message
-    if (message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: message }
-    return { status: 'error', detail: message }
+    if (error.message.toLowerCase().includes('permission_denied'))
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   const counts = data as ExportPreviewState['counts']
   if (!counts || counts.participant_count === 0)
-    return { status: 'empty', detail: 'no learner rows yet', counts }
+    return { status: 'empty', detail: 'empty', counts }
 
   return { status: 'ok', counts }
 }

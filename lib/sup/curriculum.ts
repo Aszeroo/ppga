@@ -96,23 +96,22 @@ export interface ToggleResult {
  */
 export async function readCourseMapViaRpc(): Promise<CourseMapState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup.rpc('ppg_course_map', {} as never)
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    if (error.message.toLowerCase().includes('violates row-level security'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    const m = error.message.toLowerCase()
+    if (m.includes('permission_denied') || m.includes('violates row-level security'))
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   if (!data || !Array.isArray(data) || data.length === 0)
-    return { status: 'empty', detail: 'no see-able modules (the gate/lock rule denies this caller)' }
+    return { status: 'empty', detail: 'empty' }
   return { status: 'ok', modules: data as CourseMapState['modules'] }
 }
 
@@ -140,19 +139,19 @@ export interface CompletedMissionRead {
 
 export async function readOwnCompletedModuleKeysViaTable(): Promise<CompletedMissionRead> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
   const uid = session?.session?.user.id
   if (!session || !session.session || !uid)
-    return { status: 'unauthorized', detail: 'no session' }
+    return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup
     .from('ppg_module_missions')
     .select('module_key, learner_id')
     .eq('status', 'complete')
 
-  if (error) return { status: 'error', detail: error.message }
+  if (error) return { status: 'error', detail: 'error' }
   return { status: 'ok', uid, rows: (data ?? []) as CompletedMissionRead['rows'] }
 }
 
@@ -164,13 +163,13 @@ export async function readOwnCompletedModuleKeysViaTable(): Promise<CompletedMis
  */
 export async function readLessonsViaRpc(moduleKey: string): Promise<LessonsState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!contentKeySchema.safeParse(moduleKey).success)
-    return { status: 'denied', detail: 'module key not in the seeded shape (module-NN | chapter-NN)' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc(
     'ppg_module_lessons',
@@ -179,12 +178,12 @@ export async function readLessonsViaRpc(moduleKey: string): Promise<LessonsState
 
   if (error) {
     if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   if (!data || !Array.isArray(data) || data.length === 0)
-    return { status: 'empty', detail: 'no lesson rows (the module is locked or unseen server-side)' }
+    return { status: 'empty', detail: 'empty' }
   return { status: 'ok', lessons: data as LessonsState['lessons'] }
 }
 
@@ -205,10 +204,10 @@ export async function togglePublicationViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   if (!contentKeySchema.safeParse(targetKey).success)
-    return { ok: false, detail: 'target key not in the seeded shape (module-NN | chapter-NN | module/chapter-NN-lesson-NN)' }
+    return { ok: false, detail: 'invalid_target' }
 
   const { error } = await sup.rpc(
     'ppg_set_publication',
@@ -221,12 +220,12 @@ export async function togglePublicationViaRpc(
   if (error) {
     const m = error.message.toLowerCase()
     if (m.includes('permission_denied'))
-      return { ok: false, detail: `permission_denied: ${error.message}` }
+      return { ok: false, detail: 'forbidden' }
     if (m.includes('invalid_publication_state'))
-      return { ok: false, detail: `invalid_publication_state: ${error.message}` }
+      return { ok: false, detail: 'invalid_state' }
     if (m.includes('target_missing'))
-      return { ok: false, detail: `target_missing: ${error.message}` }
-    return { ok: false, detail: error.message }
+      return { ok: false, detail: 'not_found' }
+    return { ok: false, detail: 'error' }
   }
-  return { ok: true, detail: 'publication state stored; one audit event written' }
+  return { ok: true, detail: 'ok' }
 }

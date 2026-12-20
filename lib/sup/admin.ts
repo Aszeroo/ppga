@@ -110,10 +110,10 @@ async function createSupaSessionClient() {
 // fallow-ignore-next-line complexity
 export async function listUsersViaRpc(page: number): Promise<UsersState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   // The function's gate + profiles' RLS speak; a teacher/learner caller
   // reaches PostgREST as `permission_denied` (SQLSTATE family).
@@ -124,11 +124,11 @@ export async function listUsersViaRpc(page: number): Promise<UsersState> {
 
   if (error) {
     if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
-  if (!data || data.length === 0) return { status: 'empty', detail: 'no profiles on this page' }
+  if (!data || data.length === 0) return { status: 'empty', detail: 'empty' }
   return { status: 'ok', rows: data as UsersState['rows'] }
 }
 
@@ -142,7 +142,7 @@ export async function changeRoleViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   const { error } = await sup.rpc(
     'ppg_change_role',
@@ -154,10 +154,10 @@ export async function changeRoleViaRpc(
 
   if (error) {
     if (error.message.toLowerCase().includes('permission_denied'))
-      return { ok: false, detail: `permission_denied: ${error.message}` }
-    return { ok: false, detail: error.message }
+      return { ok: false, detail: 'forbidden' }
+    return { ok: false, detail: 'error' }
   }
-  return { ok: true, detail: 'role stored; one audit event written' }
+  return { ok: true, detail: 'ok' }
 }
 
 /** The admin-only audit read — latest first; the table's own no UPDATE/DELETE
@@ -167,10 +167,10 @@ export async function readAuditViaTable(
   limit: number = 50,
 ): Promise<AuditState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   // The function's gate + the table's own policies speak; a teacher/learner
   // caller reaches PostgREST as `permission_denied` (SQLSTATE family).
@@ -181,12 +181,12 @@ export async function readAuditViaTable(
 
   if (error) {
     if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   if (!data || data.length === 0)
-    return { status: 'empty', detail: 'no audit events (read granted, table empty)' }
+    return { status: 'empty', detail: 'empty' }
 
   return { status: 'ok', events: data as AuditState['events'] }
 }
@@ -205,7 +205,7 @@ export async function setConsentViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   const { error } = await sup.rpc(
     'ppg_set_consent',
@@ -217,10 +217,10 @@ export async function setConsentViaRpc(
 
   if (error) {
     if (error.message.toLowerCase().includes('permission_denied'))
-      return { ok: false, detail: `permission_denied: ${error.message}` }
-    return { ok: false, detail: error.message }
+      return { ok: false, detail: 'forbidden' }
+    return { ok: false, detail: 'error' }
   }
-  return { ok: true, detail: 'consent stored; one audit event written' }
+  return { ok: true, detail: 'ok' }
 }
 
 /** The admin-only unlock-override RPC — one call, one UPDATE + exactly one
@@ -236,7 +236,7 @@ export async function unlockOverrideViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   const { error } = await sup.rpc(
     'ppg_prettest_unlock_override',
@@ -245,8 +245,8 @@ export async function unlockOverrideViaRpc(
 
   if (error) {
     if (error.message.toLowerCase().includes('permission_denied'))
-      return { ok: false, detail: `permission_denied: ${error.message}` }
-    return { ok: false, detail: error.message }
+      return { ok: false, detail: 'forbidden' }
+    return { ok: false, detail: 'error' }
   }
-  return { ok: true, detail: 'override stored; one audit event written' }
+  return { ok: true, detail: 'ok' }
 }

@@ -5,6 +5,7 @@ import {
   runExportViaRpc,
   type ExportFormat,
 } from '../../../../lib/sup/export'
+import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
 import {
   buildCsv,
   buildXlsx,
@@ -39,18 +40,17 @@ const MEDIA_TYPES: Record<ExportFormat, string> = {
 }
 
 export async function GET(req: NextRequest) {
+  const gate = await callerRoleGate('staff')
+  const denied = gateStateResponse(gate)
+  if (denied) return denied
+
   const parsed = exportQuerySchema.safeParse({
     format: new URL(req.url).searchParams.get('format'),
   })
 
   if (!parsed.success) {
     return NextResponse.json(
-      {
-        status: 'error',
-        detail: parsed.error.issues
-          .map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`)
-          .join('; '),
-      },
+      { status: 'error', detail: 'invalid_input' },
       { status: 400 },
     )
   }

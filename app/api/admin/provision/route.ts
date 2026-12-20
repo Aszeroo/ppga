@@ -60,10 +60,10 @@ export async function POST(req: NextRequest) {
   const singleName = body.full_name
 
   if (!rosterText && (!singleId || !singleName)) {
-    return NextResponse.json({
-      status: 'error',
-      detail: 'a roster paste or a single-add (student_id + full_name) is required',
-    })
+    return NextResponse.json(
+      { status: 'error', detail: 'invalid_input' },
+      { status: 400 },
+    )
   }
 
   const gate = await provisionGate()
@@ -72,10 +72,13 @@ export async function POST(req: NextRequest) {
     // screen — and NO create, NO audit write ever happen for a denied/unauth
     // caller (the gate speaks BEFORE any account is half-made by a learner's
     // smuggle).
-    return NextResponse.json({
-      status: gate.kind,
-      detail: gate.kind === 'denied' ? 'provisioning is admin/teacher-only (the JWT role claim decides)' : gate.kind === 'unauthorized' ? 'no session' : 'NEXT_PUBLIC_SUP_* / SUP_SERVICE_ROLE_KEY missing',
-    } as ProvisionState)
+    return NextResponse.json(
+      {
+        status: gate.kind,
+        detail: gate.kind === 'denied' ? 'forbidden' : gate.kind,
+      },
+      { status: gate.kind === 'unauthorized' ? 401 : gate.kind === 'not-configured' ? 503 : 403 },
+    )
   }
   // The gate above speaks admin OR teacher only (`ok`) — the provision path
   // runs on the same authority as the finalize RPC's own gate.
@@ -144,7 +147,7 @@ export async function POST(req: NextRequest) {
   const hasAny = results.length > 0
   return NextResponse.json({
     status: hasAny ? 'ok' : 'empty',
-    detail: hasAny ? `${results.length} lines processed` : 'no lines on the paste',
+    detail: hasAny ? 'ok' : 'empty',
     lines: results,
   } as ProvisionState)
 }

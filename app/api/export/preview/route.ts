@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { previewExportViaRpc } from '../../../../lib/sup/export'
+import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
 
 /**
  * Ticket #16 export preview: the Export page's state read (participants +
@@ -14,6 +15,10 @@ import { previewExportViaRpc } from '../../../../lib/sup/export'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  const gate = await callerRoleGate('staff')
+  const denied = gateStateResponse(gate)
+  if (denied) return denied
+
   const state = await previewExportViaRpc()
   const status =
     state.status === 'denied'

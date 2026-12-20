@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server'
 import { Link } from '../../../../lib/i18n/routing'
 
 import { previewExportViaRpc } from '../../../../lib/sup/export'
+import { readOwnProfile } from '../../../../lib/sup/profile'
 
 /**
  * Ticket #16 research export, #55 V3 utilitarian dressing (presentation only
@@ -28,6 +29,8 @@ export const dynamic = 'force-dynamic'
 async function ExportControls() {
   const t = await getTranslations('admin')
   const preview = await previewExportViaRpc()
+  const profile = await readOwnProfile()
+  const isAdmin = profile.status === 'ok' && profile.row?.role === 'admin'
   const counts = preview.counts
   return (
     <div className="ppg-page-wrap">
@@ -57,16 +60,16 @@ async function ExportControls() {
         <p data-ppg-admin-state="export-preview" className="ppg-state-line">{t('export.emptyCohort')}</p>
       ) : null}
       {preview.status === 'error' ? (
-        <p className="ppg-state-line">{t('states.error')} {preview.detail}</p>
+        <p className="ppg-state-line" role="alert">{t('errors.error')}</p>
       ) : null}
       {preview.status === 'denied' ? (
-        <p className="ppg-state-line">{t('states.denied')} {preview.detail}</p>
+        <p className="ppg-state-line" role="alert">{t('errors.denied')}</p>
       ) : null}
       {preview.status === 'unauthorized' ? (
-        <p className="ppg-state-line">{t('states.unauthorized')} {preview.detail}</p>
+        <p className="ppg-state-line" role="alert">{t('errors.unauthorized')}</p>
       ) : null}
       {preview.status === 'not-configured' ? (
-        <p className="ppg-state-line">{t('states.notConfigured')} {preview.detail}</p>
+        <p className="ppg-state-line" role="alert">{t('errors.notConfigured')}</p>
       ) : null}
 
       <div className="ppg-work-card">
@@ -90,9 +93,11 @@ async function ExportControls() {
           <a className="ppg-btn-secondary" href="/api/export/pdf">{t('export.downloadPdf')}</a>
         </div>
         <p className="ppg-state-line">{t('export.auditNote')}</p>
-        <p>
-          <Link className="ppg-link" href="/admin/users">{t('export.linkUsers')}</Link>
-        </p>
+        {isAdmin ? (
+          <p>
+            <Link className="ppg-link" href="/admin/users">{t('export.linkUsers')}</Link>
+          </p>
+        ) : null}
       </div>
     </div>
   )

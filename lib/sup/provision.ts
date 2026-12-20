@@ -116,9 +116,9 @@ export async function createUserViaAdminApi(
     },
   })
 
-  if (error) return { ok: false, detail: error.message }
-  if (!data || !data.user?.id) return { ok: false, detail: 'empty created user' }
-  return { ok: true, detail: 'account created', id: data.user.id }
+  if (error) return { ok: false, detail: 'error' }
+  if (!data || !data.user?.id) return { ok: false, detail: 'error' }
+  return { ok: true, detail: 'ok', id: data.user.id }
 }
 
 /** The session client factory for the finalize's DB path: the user's JWT
@@ -158,7 +158,7 @@ export async function provisionFinalizeViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   const { error } = await sup.rpc(
     'ppg_provision_finalize',
@@ -172,10 +172,10 @@ export async function provisionFinalizeViaRpc(
 
   if (error) {
     if (error.message.toLowerCase().includes('permission_denied'))
-      return { ok: false, detail: `permission_denied: ${error.message}` }
-    return { ok: false, detail: error.message }
+      return { ok: false, detail: 'forbidden' }
+    return { ok: false, detail: 'error' }
   }
-  return { ok: true, detail: 'role claim stored; one audit event written' }
+  return { ok: true, detail: 'ok' }
 }
 
 /** The caller's role from the request's profile (the single source of truth;
