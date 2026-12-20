@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-import { refreshStaleSession } from './lib/sup/auth'
+import {
+  refreshStaleSession,
+  sessionStateViaHttp,
+  type SessionState,
+} from './lib/sup/auth'
+import { canonicalPath, isPublicAssetPath, legacyLocaleRedirect } from './lib/routePath'
+import { canAccessAdminPath } from './lib/adminAccess'
 
 /**
  * Session/consent guard and Thai-only routing in one middleware.
@@ -17,26 +23,54 @@ const mustChangeCookie = 'ppga_must_change_password'
 const consentCookie = 'ppga_consent'
 const unlockedCookie = 'ppga_pretest_unlocked'
 const submittedCookie = 'ppga_pretest_submitted'
+const publicApiPaths = new Set(['/api/auth/login', '/api/auth/logout', '/api/health'])
 
 /** Rewrite a public prefixless pathname to its internal `/th` route. */
 function rewriteToThai(req: NextRequest, pathname: string, requestHeaders: Headers) {
+  requestHeaders.set('x-ppga-path', pathname)
   const url = req.nextUrl.clone()
   url.pathname = pathname === '/' ? '/th' : `/th${pathname}`
   return NextResponse.rewrite(url, { request: { headers: requestHeaders } })
 }
 
+/** Clear every session/gate cookie on a response (a revoked session must not
+ * keep riding the browser). */
+function clearAllCookies(res: NextResponse) {
+  for (const name of [
+    sessionCookie,
+    'ppga_refresh',
+    mustChangeCookie,
+    consentCookie,
+    unlockedCookie,
+    submittedCookie,
+  ]) {
+    res.cookies.set(name, '', { path: '/', maxAge: 0 })
+  }
+  return res
+}
+
 // fallow-ignore-next-line complexity
 export default async function middleware(req: NextRequest) {
-  const pathname = new URL(req.url).pathname
+  const rawPathname = new URL(req.url).pathname
+
+  // Real root assets (favicon/robots/sitemap/...) pass through untouched.
+  if (isPublicAssetPath(rawPathname)) return NextResponse.next()
+
+  // Every guard check speaks the canonical path: lowercase, collapsed
+  // slashes, no trailing slash. So `/Admin/users` gets the same redirect as
+  // `/admin/users`, and dotted/unknown paths are rewritten to the `/th`
+  // route and reach the normal 404 instead of rendering the app shell.
+  const pathname = canonicalPath(rawPathname)
   const hasSession = Boolean(req.cookies.get(sessionCookie)?.value)
   const mustChange = Boolean(req.cookies.get(mustChangeCookie)?.value)
+  const accessToken = hasSession ? accessTokenFromCookie(req.cookies.get(sessionCookie)?.value) : null
 
   // Thai-only: legacy `/th/...` and `/en/...` links redirect to the same
   // pathname without a locale prefix.
-  if (pathname === '/th' || pathname.startsWith('/th/') || pathname === '/en' || pathname.startsWith('/en/')) {
-    const rest = pathname.slice(3).replace(/\/+$/, '')
+  const legacyTarget = legacyLocaleRedirect(pathname)
+  if (legacyTarget) {
     const url = req.nextUrl.clone()
-    url.pathname = rest || '/'
+    url.pathname = legacyTarget
     return NextResponse.redirect(url)
   }
 
@@ -49,18 +83,87 @@ export default async function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL('/login', req.url))
   }
 
+  // API routes pass through after the same revoked-session check: a dead
+  // session gets a JSON 401 (and cleared cookies) immediately instead of
+  // reaching a route handler. The public auth/health routes stay reachable.
+  if (pathname === '/api' || pathname.startsWith('/api/')) {
+    if (hasSession && !publicApiPaths.has(pathname)) {
+      // Persist a stale-bundle rotation on API requests too, so the route's
+      // read-only session client never discards the rotated token.
+      const stale = await refreshStaleSession(req)
+      if (stale === 'invalidated') {
+        return clearAllCookies(
+          NextResponse.json({ ok: false, detail: 'session_revoked' }, { status: 401 }),
+        )
+      }
+      if (stale && stale !== 'transient') {
+        const headers = new Headers(req.headers)
+        headers.set('cookie', swapSessionCookies(headers.get('cookie'), stale.bundle, stale.refreshToken))
+        const res = NextResponse.next({ request: { headers } })
+        res.cookies.set('ppga_session', stale.bundle, sessionCookieAttrs)
+        res.cookies.set('ppga_refresh', stale.refreshToken, sessionCookieAttrs)
+        return res
+      }
+      if (accessToken) {
+        const state = await sessionStateViaHttp(accessToken)
+        if (state && !state.active) {
+          return clearAllCookies(
+            NextResponse.json({ ok: false, detail: 'session_revoked' }, { status: 401 }),
+          )
+        }
+      }
+    }
+    return NextResponse.next()
+  }
+
+  // Phase 0 security: a revoked session (role change / password reset bumps
+  // session_revoked_at) is cleared and sent to login immediately, even though
+  // its access JWT is not expired yet. A transient check failure keeps the
+  // existing behavior; the RLS/RPC gates still deny at the database.
+  // Phase 0 LEARN-01: the same one-call state read supplies the fresh role +
+  // gate flags from the DATABASE, so a cookie that expired or went stale
+  // (and an admin consent/override change) never decides the next request —
+  // cookies are only the transient-failure fallback.
+  let sessionState: SessionState | null = null
+  if (hasSession && accessToken) {
+    sessionState = await sessionStateViaHttp(accessToken)
+    if (sessionState && !sessionState.active) {
+      if (pathname === '/login') {
+        const headers = new Headers(req.headers)
+        return clearAllCookies(rewriteToThai(req, pathname, headers))
+      }
+      return clearAllCookies(NextResponse.redirect(new URL('/login', req.url)))
+    }
+  }
+
   // First-login force-change gate.
-  if (hasSession && mustChange && !pathname.startsWith('/change-password') && !pathname.startsWith('/logout') && pathname !== '/') {
+  const mustChangeEffective = sessionState ? sessionState.must_change_password : mustChange
+  if (hasSession && mustChangeEffective && !pathname.startsWith('/change-password') && !pathname.startsWith('/logout') && pathname !== '/') {
     return NextResponse.redirect(new URL('/change-password', req.url))
   }
 
-  // Consent and pre-test gates for learners.
-  const consent = Boolean(req.cookies.get(consentCookie)?.value)
-  const unlocked = Boolean(req.cookies.get(unlockedCookie)?.value)
-  const submitted = Boolean(req.cookies.get(submittedCookie)?.value)
+  // Admin surface role boundary (Phase 0 task 9 + QA hardening): when the
+  // fresh DB session state is available, enforce the admin/staff path rule
+  // before any admin page segment renders (layouts and pages render in
+  // parallel, so the layout gate alone cannot short-circuit a page read or a
+  // client-side transition into an admin-only path).
+  if (
+    hasSession &&
+    sessionState?.active &&
+    (pathname === '/admin' || pathname.startsWith('/admin/')) &&
+    !canAccessAdminPath(sessionState.role, pathname)
+  ) {
+    return NextResponse.redirect(new URL('/', req.url))
+  }
+
+  // Consent and pre-test gates for learners. The DATABASE state is the
+  // authority when the probe answered; cookies only cover a transient miss.
+  const consent = sessionState ? sessionState.consent : Boolean(req.cookies.get(consentCookie)?.value)
+  const unlocked = sessionState ? sessionState.override : Boolean(req.cookies.get(unlockedCookie)?.value)
+  const submitted = sessionState ? sessionState.submitted : Boolean(req.cookies.get(submittedCookie)?.value)
   const unlockedGateOpen = unlocked || submitted
-  const gateRole = jwtRole(req.cookies.get(sessionCookie)?.value)
-  if (hasSession && !mustChange && (gateRole == null || gateRole === 'learner')) {
+  const gateRole = sessionState ? sessionState.role : jwtRole(req.cookies.get(sessionCookie)?.value)
+  if (hasSession && !mustChangeEffective && (gateRole == null || gateRole === 'learner')) {
     if (!consent && !pathname.startsWith('/login') && !pathname.startsWith('/logout') && !pathname.startsWith('/content') && pathname !== '/') {
       return NextResponse.redirect(new URL('/', req.url))
     }
@@ -81,7 +184,6 @@ export default async function middleware(req: NextRequest) {
     if (stale && stale !== 'transient') {
       const headers = new Headers(req.headers)
       headers.set('cookie', swapSessionCookies(headers.get('cookie'), stale.bundle, stale.refreshToken))
-      headers.set('x-ppga-path', pathname)
       const response = rewriteToThai(req, pathname, headers)
       response.cookies.set('ppga_session', stale.bundle, sessionCookieAttrs)
       response.cookies.set('ppga_refresh', stale.refreshToken, sessionCookieAttrs)
@@ -89,8 +191,15 @@ export default async function middleware(req: NextRequest) {
     }
   }
 
+  // A non-canonical path (uppercase / trailing slash / duplicate slash) is
+  // redirected once to its canonical form after the gates above.
+  if (rawPathname !== pathname) {
+    const url = req.nextUrl.clone()
+    url.pathname = pathname
+    return NextResponse.redirect(url, 308)
+  }
+
   const requestHeaders = new Headers(req.headers)
-  requestHeaders.set('x-ppga-path', pathname)
   return rewriteToThai(req, pathname, requestHeaders)
 }
 
@@ -180,7 +289,10 @@ function swapSessionCookies(incoming: string | null, bundle: string, refresh: st
 }
 
 export const config = {
-  // Every pathname except the API routes (they carry JSON, not copy) and the
-  // Next's internal build assets.
-  matcher: '/((?!api|_next|trfc|.*\\..*).*)',
+  // Every pathname except Next's internal build assets. API routes are
+  // matched too (they pass through after the revoked-session check), dotted
+  // paths are INCLUDED so unknown `/*.txt|/*.ico|/x.y/...` requests are
+  // rewritten to `/th/...` and reach the 404 instead of matching the
+  // `[locale]` segment and rendering the app shell with 200.
+  matcher: '/((?!_next(?:/|$)|trfc(?:/|$)).*)',
 }

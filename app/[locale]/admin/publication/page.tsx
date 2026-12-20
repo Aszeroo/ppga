@@ -63,11 +63,11 @@ async function PublicationList() {
             })}
         </div>
       ) : null}
-      {state.status === 'empty' ? <p className="ppg-state-line">{t('states.empty')} {state.detail}</p> : null}
-      {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')} {state.detail}</p> : null}
+      {state.status === 'empty' ? <p className="ppg-state-line" role="status">{t('errors.empty')}</p> : null}
+      {state.status === 'error' ? <p className="ppg-state-line" role="alert">{t('errors.error')}</p> : null}
+      {state.status === 'denied' ? <p className="ppg-state-line" role="alert">{t('errors.denied')}</p> : null}
+      {state.status === 'unauthorized' ? <p className="ppg-state-line" role="alert">{t('errors.unauthorized')}</p> : null}
+      {state.status === 'not-configured' ? <p className="ppg-state-line" role="alert">{t('errors.notConfigured')}</p> : null}
     </section>
   )
 }
@@ -97,7 +97,7 @@ async function PublicationToggleControl() {
           id="admin_publication_key"
           name="target_key"
           required
-          pattern="^(module-\d{2})|(module-\d{2}-lesson-\d{2})$"
+          pattern="^(?:module|chapter)-\d{2}(?:-lesson-\d{2})?$"
         />
         <label className="ppg-field-label" htmlFor="admin_publication_state">{t('publication.newState')}</label>
         <select className="ppg-input" id="admin_publication_state" name="new_state" required>

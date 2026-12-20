@@ -15,6 +15,8 @@ import {
   createSupaSessionClientForRoute,
   newSessionCookieJar,
 } from '../../../../lib/sup/auth'
+import { createSupabaseServerClient } from '../../../../lib/sup/server'
+import { jwtSubjectFromAccessToken } from '../../../../lib/sessionIdentity'
 
 /**
  * Ticket #3 change-password: a signed-in user swaps their password at the
@@ -74,12 +76,36 @@ export async function POST(req: NextRequest) {
 
   const { data: session } = await sup.auth.getSession()
   if (!session || !session.session) {
-    const res = NextResponse.json({ ok: false, detail: 'no session' })
+    const res = NextResponse.json({ ok: false, detail: 'no session' }, { status: 401 })
     cookieJar.mergeInto(res)
     return res
   }
 
-  const userKey = `user:${session.session.user.id}`
+  // Phase 0 security: a session revoked by a role change / staff password
+  // reset must not change the password even while its access JWT is still
+  // unexpired. `ppg_session_valid()` checks the profile epoch.
+  const { data: sessionValid, error: sessionCheckError } = await sup.rpc('ppg_session_valid')
+  if (sessionCheckError || sessionValid !== true) {
+    const revoked = !sessionCheckError && sessionValid === false
+    const res = NextResponse.json(
+      { ok: false, detail: revoked ? 'session_revoked' : 'session_check_failed' },
+      { status: revoked ? 401 : 503 },
+    )
+    cookieJar.mergeInto(res)
+    if (revoked) {
+      res.cookies.set('ppga_session', '', { path: '/', maxAge: 0 })
+      res.cookies.set('ppga_refresh', '', { path: '/', maxAge: 0 })
+    }
+    return res
+  }
+
+  const verifiedUserId = jwtSubjectFromAccessToken(session.session.access_token)
+  if (!verifiedUserId) {
+    const res = NextResponse.json({ ok: false, detail: 'no session' }, { status: 401 })
+    cookieJar.mergeInto(res)
+    return res
+  }
+  const userKey = `user:${verifiedUserId}`
   const blockedUser = limits.handle.check(userKey)
   if (blockedUser.limited) {
     const auditKey = `change-password:account:${userKey}`
@@ -139,15 +165,17 @@ export async function POST(req: NextRequest) {
   const res = NextResponse.json(viaHttp)
   cookieJar.mergeInto(res)
   if (viaHttp.ok) {
-    const { error: clearError } = await sup
-      .from('ppg_profiles')
-      .update({ must_change_password: false })
-      // The caller's own row only: an admin/teacher may UPDATE EVERY profile
-      // row under their SELECT/UPDATE policy (#3's admin-write-all + the
-      // teacher's own-row), so an unfiltered UPDATE here would clear the
-      // one-time-flag on every provisioned learner still awaiting their
-      // first-login change. The filter narrows to `id = auth.uid()`.
-      .eq('id', session.session.user.id)
+    // Phase 0 security: direct profile UPDATE is denied by RLS now; the
+    // service-role-only RPC clears the flag only after this server route has
+    // verified the current password and changed it through Auth.
+    const serviceSup = createSupabaseServerClient()
+    const clearError = serviceSup
+      ? (
+          await serviceSup.rpc('ppg_clear_must_change_password', {
+            p_user: verifiedUserId,
+          } as never)
+        ).error
+      : { message: 'service role not configured' }
     // A clear-read failure (RLS deny / a PostgREST error) never reverses the
     // PUT's success (the password IS the new one now) — the flag waits for the
     // next attempt; the next login's flag read below re-sends the redirect.
@@ -155,11 +183,10 @@ export async function POST(req: NextRequest) {
     // regardless; the middleware re-reads the DATABASE on the next login).
     res.cookies.set('ppga_must_change_password', '', { path: '/', maxAge: 0 })
     if (clearError) {
-      // The observable note only lands in `detail`'s body (the DATABASE read
-      // failed — the next login's flag read below speaks the redirect again),
-      // never a blank screen. PPGA #49: this replaces `res`, so the guard's
-      // session rotation has to ride the new response too.
-      const flagRes = NextResponse.json({ ...viaHttp, detail: `${viaHttp.detail}; flag read: ${clearError.message}` })
+      // Keep server-side details in the log only; the client receives a
+      // stable token (the next login's flag read speaks the redirect again).
+      console.error('[change-password] must-change flag clear failed:', clearError.message)
+      const flagRes = NextResponse.json({ ...viaHttp, detail: `${viaHttp.detail}; flag_clear_failed` })
       cookieJar.mergeInto(flagRes)
       return flagRes
     }

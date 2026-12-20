@@ -18,9 +18,10 @@ import {
   RAW_KEY_LEAK,
   seedChapterUnlocksFixture,
   signIn,
-  signOut,
   submitChapterTest,
   submitForm,
+  submitFormToPage,
+  submitPreTest,
   t,
   tFormat,
   wrongAnswersFromKey,
@@ -104,10 +105,10 @@ test.describe('PPGA #99 CAI critical journey', () => {
     await submitForm(admin, '[data-ppg-admin-form=consent]', '/api/admin/consent', true)
     await adminCtx.close()
 
-    // 3. Re-login re-reads the DATABASE's flags: consenting, un-submitted →
-    // the login lands ONLY on the 50-item research Pre-Test.
-    await signOut(page, locale)
-    await signIn(page, locale, learner, '/pre-test')
+    // 3. The admin consent change takes effect on the learner's NEXT request:
+    // no re-login. The learner's cookie jar still carries the pre-consent
+    // flags from sign-in; middleware reads the DATABASE's fresh state.
+    await page.goto(`/pre-test`)
     // The 50-item instrument's controls (the shared `itemsLabel` collides
     // with the gate section's name in `th`, so the control count is the
     // unambiguous observable).
@@ -116,17 +117,24 @@ test.describe('PPGA #99 CAI critical journey', () => {
     await expect(page.locator('[role="radiogroup"]')).toHaveCount(50)
 
     // 4. The global research pre-test: all 50 controls, scored SERVER-side
-    // from the key the browser never sees. It grants no XP (ADR-0001).
+    // from the key the browser never sees. It grants no XP (ADR-0001). The
+    // browser form POST answers with a 303 to `/course`; the course opens on
+    // the next request WITHOUT signOut/signIn.
     const pretestKey = pretestAnswerKey()
     expect(Object.keys(pretestKey).length).toBe(50)
     await fillInstrument(page, 'prettest', 50, pretestKey, 'instrument-radio')
-    const pretest = await submitForm(page, '[data-ppg-pretest-form=prettest]', '/api/prettest/submit', true)
-    expect(pretest.score).toBe(50)
-
-    // The gate OPEN is a new login read (the cookies ride the login, not the
-    // submit response — the shipped wire the production learner walks).
-    await signOut(page, locale)
-    await signIn(page, locale, learner, '')
+    expect(await submitPreTest(page)).toBe(303)
+    await expect(page).toHaveURL(/\/course$/)
+    await expect(page.locator('[data-ppg-stage-module]')).toHaveCount(9)
+    // A receipt re-read still reports the server-side 50/50 score.
+    await page.goto(`/pre-test`)
+    const pretestReceipt = page.locator('.ppg-instr-receipt')
+    await expect(pretestReceipt).toBeVisible()
+    await expect(pretestReceipt).toContainText(t(['pretest', 'receiptHeading'], locale))
+    await expect(pretestReceipt).toContainText(/\/ 50\)/)
+    // Gate-open links are real destinations (no /pre-test loop).
+    await expect(page.locator('.ppg-page-wrap a[href="/course"]')).toBeVisible()
+    await expect(page.locator('.ppg-page-wrap a[href="/content"]')).toBeVisible()
 
     // 5. The dashboard's ONE next action is the chapter-01 pre-test: the CAI
     // loop's entry point, linked from the server's own reads.
@@ -218,9 +226,15 @@ test.describe('PPGA #99 CAI critical journey', () => {
     await expect(page.locator('[data-ppg-mission-panel="challenge"]')).toBeVisible()
     for (let n = 1; n <= missionCount; n++)
       await page.locator(`#answer_${n}_${missionKey[String(n)]}`).check()
-    const mission = await submitForm(page, '[data-ppg-mission-form=mission]', '/api/mission/submit', true)
-    expect(mission.outcome).toBe('pass')
-    expect(mission.xpGranted).toBe(100)
+    expect(
+      await submitFormToPage(
+        page,
+        '[data-ppg-mission-form=mission]',
+        '/api/mission/submit',
+        /\/course\/chapter-01\/mission$/,
+      ),
+    ).toBe(303)
+    await expect(page.locator('[data-ppg-mission-panel="clear"]')).toBeVisible()
     await page.goto('/')
     await expectXpLine(page, 100, 100)
     // Mission complete → the post-test is the next action.
@@ -315,8 +329,15 @@ test.describe('PPGA #99 CAI critical journey', () => {
     const finalKey = posttestAnswerKey()
     expect(Object.keys(finalKey).length).toBe(50)
     await fillInstrument(page, 'posttest', 50, finalKey, 'instrument-radio')
-    const finalAttempt = await submitForm(page, '[data-ppg-posttest-form=posttest]', '/api/posttest/submit', true)
-    expect(finalAttempt.score).toBe(50)
+    expect(
+      await submitFormToPage(
+        page,
+        '[data-ppg-posttest-form=posttest]',
+        '/api/posttest/submit',
+        /\/post-test$/,
+      ),
+    ).toBe(303)
+    await expect(page.locator('.ppg-instr-receipt')).toContainText('50/50')
     await page.goto('/')
     await expectXpLine(page, 700, 100)
     await expectBadge(page, locale, 'final_test_complete')
@@ -326,9 +347,14 @@ test.describe('PPGA #99 CAI critical journey', () => {
     // not granted twice (XP stays 700, one badge row).
     await page.goto(`/post-test`)
     await fillInstrument(page, 'posttest', 50, wrongAnswersFromKey(finalKey), 'instrument-radio')
-    const retryAttempt = await submitForm(page, '[data-ppg-posttest-form=posttest]', '/api/posttest/submit', true)
-    expect(retryAttempt.score).toBe(0)
-    await page.goto(`/post-test`)
+    expect(
+      await submitFormToPage(
+        page,
+        '[data-ppg-posttest-form=posttest]',
+        '/api/posttest/submit',
+        /\/post-test$/,
+      ),
+    ).toBe(303)
     const finalReceipt = page.locator('.ppg-instr-receipt')
     await expect(finalReceipt).toContainText(`${t(['posttest', 'firstScoreLabel'], locale)}: 50`)
     await expect(finalReceipt).toContainText(`${t(['posttest', 'bestScoreLabel'], locale)}: 50`)
@@ -356,8 +382,14 @@ test.describe('PPGA #99 CAI critical journey', () => {
     // control system as the Pre-Test and Final Test); the seeded survey
     // version still has two items.
     await fillInstrument(page, 'survey', 2, { item_1: 'B', item_2: 'C' })
-    await submitForm(page, '[data-ppg-survey-form=survey]', '/api/survey/submit', true)
-    await page.goto(`/survey`)
+    expect(
+      await submitFormToPage(
+        page,
+        '[data-ppg-survey-form=survey]',
+        '/api/survey/submit',
+        /\/survey$/,
+      ),
+    ).toBe(303)
     await expect(page.locator('.ppg-instr-receipt')).toBeVisible()
     await page.goto('/')
     // The survey has landed, so no survey CTA remains. (The seeded chapters

@@ -4,6 +4,8 @@ import { createClient } from '@supabase/supabase-js'
 import { cookies } from 'next/headers'
 import { z } from 'zod'
 
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
+
 import {
   fullNameSchema,
   genTempPassword,
@@ -116,9 +118,9 @@ export async function createUserViaAdminApi(
     },
   })
 
-  if (error) return { ok: false, detail: error.message }
-  if (!data || !data.user?.id) return { ok: false, detail: 'empty created user' }
-  return { ok: true, detail: 'account created', id: data.user.id }
+  if (error) return { ok: false, detail: 'error' }
+  if (!data || !data.user?.id) return { ok: false, detail: 'error' }
+  return { ok: true, detail: 'ok', id: data.user.id }
 }
 
 /** The session client factory for the finalize's DB path: the user's JWT
@@ -134,6 +136,7 @@ async function createSupaSessionClient() {
   return createClient(url, anonKey, {
     auth: {
       storageKey: 'ppga_session',
+      autoRefreshToken: false,
       storage: {
         isServer: true as const,
         getItem: (key: string) => jar.get(key)?.value ?? null,
@@ -158,7 +161,7 @@ export async function provisionFinalizeViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   const { error } = await sup.rpc(
     'ppg_provision_finalize',
@@ -172,19 +175,17 @@ export async function provisionFinalizeViaRpc(
 
   if (error) {
     if (error.message.toLowerCase().includes('permission_denied'))
-      return { ok: false, detail: `permission_denied: ${error.message}` }
-    return { ok: false, detail: error.message }
+      return { ok: false, detail: 'forbidden' }
+    return { ok: false, detail: 'error' }
   }
-  return { ok: true, detail: 'role claim stored; one audit event written' }
+  return { ok: true, detail: 'ok' }
 }
 
-/** The caller's role from the request's JWT — the provision gate's own
- * authority (the access token came from the Supa Auth service, so its role
- * claim is the RLS' same claim; never a client-provided value). We parse the
- * payload base64 — not verify the signature (the Auth service already did
- * that when it issued the token to the sign-in flow). Learner/other role:
- * `denied` before ANY create; admin/teacher: `ok` — may provision; no
- * session: `unauthorized`; no env: `not-configured`. */
+/** The caller's role from the request's profile (the single source of truth;
+ * the JWT role claim is only a token-level mirror and can be stale after a
+ * role change). A revoked session reads no own row under RLS and is denied
+ * before ANY create; learner: `denied`; admin/teacher: `ok`; no session:
+ * `unauthorized`; no env: `not-configured`. */
 export async function provisionGate(): Promise<{
   kind: 'ok' | 'denied' | 'unauthorized' | 'not-configured'
   role?: 'admin' | 'teacher'
@@ -193,24 +194,19 @@ export async function provisionGate(): Promise<{
   if (!sup) return { kind: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { kind: 'unauthorized' }
+  const userId = jwtSubjectFromAccessToken(session?.session?.access_token)
+  if (!userId) return { kind: 'unauthorized' }
 
-  const jwt = session.session.access_token
-  const payload = jwt.split('.').at(1)
-  if (!payload) return { kind: 'unauthorized' }
-  try {
-    // The JWT payload segment is base64 (possibly unpadded); we normalize the
-    // URL-safe alphabet (`_` -> `.`, `%20` -> ' ') + pad to a %4 boundary so
-    // `Buffer.from(...,'base64')` can decode it.
-    const b = payload.replace(/_/g, '').replace(/%20/g, ' ')
-    const pad = 4 - (b.length % 4)
-    const padded = b.padEnd(b.length + pad, '=')
-    const claims = JSON.parse(Buffer.from(padded, 'base64').toString('utf8')) as { role?: string; sub?: string }
-    const role = claims?.role
-    return role === 'admin' || role === 'teacher' ? { kind: 'ok', role } : { kind: 'denied' }
-  } catch {
-    return { kind: 'unauthorized' }
-  }
+  const { data, error } = await sup
+    .from('ppg_profiles')
+    .select('role')
+    .eq('id', userId)
+    .limit(1)
+
+  if (error || !data || data.length === 0) return { kind: 'denied' }
+  const role = data[0].role as string | undefined
+  if (role === 'admin' || role === 'teacher') return { kind: 'ok', role }
+  return { kind: 'denied' }
 }
 
 /** The caller's roster check against the existing accounts: the profiles

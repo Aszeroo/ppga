@@ -2,7 +2,7 @@ import { getLocale, getTranslations } from 'next-intl/server'
 
 import { readOwnProfile } from '../lib/sup/profile'
 import { readChapterProgressData } from '../lib/sup/chapterProgress'
-import { buildRosterProgress, chapterStatusText } from '../lib/chapterProgress'
+import { buildRosterProgress, chapterCleared, chapterStatusText } from '../lib/chapterProgress'
 import { StatusPill } from './StatusPill'
 import { LearnerCardDialog } from './LearnerCardDialog'
 
@@ -74,7 +74,7 @@ export async function TeacherChapterProgress() {
     notPassed: t('chapterStatus.notPassed'),
   }
   const tileState = (chapter: (typeof roster)[number]['chapters'][number]) =>
-    chapter.post.passed ? 'passed' : chapter.pre.submitted ? 'in-progress' : 'not-started'
+    chapterCleared(chapter) ? 'passed' : chapter.pre.submitted ? 'in-progress' : 'not-started'
 
   return (
     <>
@@ -153,9 +153,9 @@ export async function TeacherChapterProgress() {
                                 </td>
                                 <td>
                                   <StatusPill
-                                    tone={chapter.post.passed ? 'success' : chapter.open ? 'warning' : 'locked'}
+                                    tone={chapterCleared(chapter) ? 'success' : chapter.open ? 'warning' : 'locked'}
                                     label={
-                                      chapter.post.passed
+                                      chapterCleared(chapter)
                                         ? t('chapterStatus.passed')
                                         : chapter.pre.submitted
                                           ? t('chapterStatus.inProgress')

@@ -10,7 +10,7 @@
  * unit-testable like `lib/shellFrame.ts` / `lib/dashboardHub.ts`.
  */
 
-import type { ChapterProgress } from './chapterProgress'
+import { chapterCleared, type ChapterProgress } from './chapterProgress'
 
 /** One stage state the map speaks: cleared (own Mission complete), open
  * (the linear rule unlocked it), locked (the rule keeps it shut). */
@@ -98,11 +98,12 @@ export function deriveStages(
     .sort((a, b) => a.order_index - b.order_index)
     .map((r) => {
       const chapterProgress = byKey.get(r.module_key)
-      // On the CAI spine the post-test is the chapter gate: a passed chapter
-      // is cleared even before its optional Mission is recorded. Legacy
-      // module rows (no progress) still ride their own completion row.
+      // On the CAI spine a chapter clears only when its post-test passed AND
+      // its Knowledge Mission `complete` row exists (`chapterCleared`): the
+      // chip and the mission-status line must agree. Legacy module rows (no
+      // progress) still ride their own completion row.
       const cleared = chapterProgress
-        ? chapterProgress.post.passed
+        ? chapterCleared(chapterProgress)
         : done.has(r.module_key)
       return {
         module_key: r.module_key,

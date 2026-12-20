@@ -29,11 +29,12 @@ export async function POST(req: NextRequest) {
   if (crossOrigin) return crossOrigin
 
   const ct = req.headers.get('content-type') ?? ''
+  const isJson = ct.includes('application/json')
   let body: { module_key?: string | null; answers?: Record<string, string> | null }
   // The console's retry form posts form-encoded (the native submit; the
   // `answer_<order_index>` radios + the `module_key` hidden field); the
   // export UIs may post JSON; both ride the same RPC gate.
-  if (ct.includes('application/json')) {
+  if (isJson) {
     body = await req
       .json()
       .catch(() => ({}) as never)
@@ -58,13 +59,22 @@ export async function POST(req: NextRequest) {
     )
     : null
 
-  if (!body.module_key || !answers) {
-    return NextResponse.json({
-      ok: false,
-      detail: `module_key/answer keys missing (the form's module_key + answer_<order_index> fields: ${JSON.stringify({ module_key: body.module_key, answers })})`,
-    })
+  const safeModuleKey =
+    typeof body.module_key === 'string' && /^(?:module|chapter)-\d{2}$/i.test(body.module_key)
+      ? body.module_key.toLowerCase()
+      : null
+  const formTarget = safeModuleKey ? `/course/${safeModuleKey}/mission` : '/course'
+
+  if (!safeModuleKey || !answers || Object.keys(answers).length === 0) {
+    if (!isJson) {
+      return new NextResponse(null, { status: 303, headers: { Location: formTarget } })
+    }
+    return NextResponse.json({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
-  const result = await submitMissionViaRpc(String(body.module_key), answers as Record<string, string>)
+  const result = await submitMissionViaRpc(safeModuleKey, answers as Record<string, string>)
+  if (!isJson) {
+    return new NextResponse(null, { status: 303, headers: { Location: formTarget } })
+  }
   return NextResponse.json(result)
 }

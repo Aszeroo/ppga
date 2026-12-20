@@ -1,7 +1,7 @@
 import { Suspense } from 'react'
 
 import { getLocale, getTranslations } from 'next-intl/server'
-import { Link } from '../../lib/i18n/routing'
+import { Link, type AppHref } from '../../lib/i18n/routing'
 
 import { readGateViaTable } from '../../lib/sup/prettest'
 import { readPosttestState, readFinalTestState } from '../../lib/sup/posttest'
@@ -18,7 +18,7 @@ import {
   type HubStateLine,
   type HubViewModel,
 } from '../../lib/dashboardHub'
-import { buildRosterProgress, type LoopAction } from '../../lib/chapterProgress'
+import { buildRosterProgress, chapterCleared, type ChapterProgress, type LoopAction } from '../../lib/chapterProgress'
 import { XPBar } from '../../components/XPBar'
 import { ProgressBar } from '../../components/ProgressBar'
 import { Badge } from '../../components/Badge'
@@ -28,18 +28,18 @@ import { StatusPill } from '../../components/StatusPill'
 
 /**
  * Ticket #8 dashboard (the home): the next action per state, always shown
- * (#13 story) — a Learner without consent sees the respectful explanation
+ * (#13 story) - a Learner without consent sees the respectful explanation
  * and no access to the Pre-Test; a consenting un-submitted Learner sees
  * the Pre-Test screen only; a submitted (or audited-override) Learner sees
  * the Course. The gate status rides the DATABASE's own flags + the
- * response's own `submitted_at` under the CALLER's JWT + RLS — the UI's
+ * response's own `submitted_at` under the CALLER's JWT + RLS - the UI's
  * state machine speaks the same authority the content gate reads at the row
  * level, never a hidden UI. `force-dynamic` because the page reads the gate
- * through the session JWT — `next build` must never pre-render someone
+ * through the session JWT - `next build` must never pre-render someone
  * else's gate state.
  *
  * Ticket #43 (#41 stage 2): inside the Shell, the LEARNER's dashboard is the
- * game-hub next-action screen — ONE primary CTA (the `.ppg-cta` face as of
+ * game-hub next-action screen - ONE primary CTA (the `.ppg-cta` face as of
  * #52, carrying the `data-ppg-cta` primary marker) chosen by `pickPrimaryCta` off
  * the SAME server reads the old screen spoke (gate → Pre-Test → Course;
  * Post-Test → Survey), and a compact player-status summary: Level, XP,
@@ -47,7 +47,7 @@ import { StatusPill } from '../../components/StatusPill'
  * `complete` Mission rows over the modules the map showed), earned badges
  * (the awards), and the current Mission (the highest-OPEN module's, linked).
  * PPGA #85 removed the retired submission-status, review CTA and feedback
- * cards from this screen. ZERO fabricated data — every value is a row/RPC the
+ * cards from this screen. ZERO fabricated data - every value is a row/RPC the
  * server already owns; a missing datum renders NO row. Rank never renders
  * here (the Leaderboard destination owns it). Teacher/Admin keep the
  * utilitarian legacy screen (the issue: full 8-bit framing is LEARNER
@@ -56,21 +56,23 @@ import { StatusPill } from '../../components/StatusPill'
 export const dynamic = 'force-dynamic'
 
 /** The learner's next-action card: the state lines the old screen spoke
- * (`deriveNextActionLines` — same statuses, same details) + the ONE primary
+ * (`deriveNextActionLines` - same statuses, same details) + the ONE primary
  * CTA. PPGA #52: the V3 next-mission hero (the gallery's `#s-dash` mission
- * hero — the 6px-pink gradient card), the ONE primary action riding the
+ * hero - the 6px-pink gradient card), the ONE primary action riding the
  * `.ppg-cta` face with the `data-ppg-cta` primary marker (exactly one per
- * context — the AC's binding rule). The CTA's text is EXACTLY the label (the
- * journey's `toHaveText` reads it verbatim — decoration never rides the CTA). */
+ * context - the AC's binding rule). The CTA's text is EXACTLY the label (the
+ * journey's `toHaveText` reads it verbatim - decoration never rides the CTA). */
 interface NextActionViewProps {
   tCopy: (key: string) => string
   lines: HubStateLine[]
   action: LoopAction | null
   actionLabel: string | null
   explanation: string | null
+  /** The chapter Knowledge Mission quick link while the mission is pending. */
+  missionLink: { href: AppHref; label: string } | null
 }
 
-function HubNextActionView({ tCopy, lines, action, actionLabel, explanation }: NextActionViewProps) {
+function HubNextActionView({ tCopy, lines, action, actionLabel, explanation, missionLink }: NextActionViewProps) {
   return (
     <section aria-label={tCopy('nextAction')} data-ppg-hub="next-action" className="ppg-hub-hero">
       <div className="ppg-hero-main">
@@ -82,16 +84,25 @@ function HubNextActionView({ tCopy, lines, action, actionLabel, explanation }: N
         ))}
         {explanation ? <p className="ppg-card-text ppg-state-line">{explanation}</p> : null}
       </div>
-      {action && action.href && actionLabel ? (
-        <p className="ppg-hero-cta-row">
-          {/** The ONE primary CTA of the CAI loop — the login submit's
-           * `.ppg-cta` face as a link (the class carries the focus ring +
-           * reduced-motion rules). */}
-          <Link className="ppg-cta" data-ppg-cta="primary" href={action.href as never}>
-            {actionLabel}
-          </Link>
-        </p>
-      ) : null}
+      <div className="ppg-hero-actions">
+        {action && action.href && actionLabel ? (
+          <p className="ppg-hero-cta-row">
+            {/** The ONE primary CTA of the CAI loop — the login submit's
+             * `.ppg-cta` face as a link (the class carries the focus ring +
+             * reduced-motion rules). */}
+            <Link className="ppg-cta" data-ppg-cta="primary" href={action.href as never}>
+              {actionLabel}
+            </Link>
+          </p>
+        ) : null}
+        {missionLink ? (
+          <p className="ppg-hero-cta-row">
+            <Link className="ppg-link" data-ppg-mission-link="true" href={missionLink.href}>
+              {missionLink.label}
+            </Link>
+          </p>
+        ) : null}
+      </div>
     </section>
   )}
 
@@ -103,7 +114,7 @@ interface HubCopy {
 }
 
 /**
- * The compact player-status summary — PPGA #52: the gallery's `#s-dash`
+ * The compact player-status summary - PPGA #52: the gallery's `#s-dash`
  * status row (the gold XP panel + the white `card strip lift` cards: course
  * progress, achievements, the current Mission). PPGA #85 removed the
  * submission-status and feedback cards: the worksheet journey is retired, so
@@ -170,7 +181,7 @@ function BadgesRow({ copy, badges }: { copy: HubCopy; badges: StatusViewProps['b
       <p className="ppg-status-card-value">
         {badges.map((b) => (
           // PPGA #51: the V3 HUD is chip-only (XP + LV), so the earned badge's
-          // observable moved here — the award row's own `badge_key` rides the
+          // observable moved here - the award row's own `badge_key` rides the
           // chip as a marker (the `data-ppg-xp-event` PK-marker idiom: server-
           // authored data rendered as a stable test seam, never a fake).
           <span key={b.badge_key} data-ppg-badge={b.badge_key}>
@@ -185,8 +196,10 @@ function BadgesRow({ copy, badges }: { copy: HubCopy; badges: StatusViewProps['b
 /** The nine-node course path: the game map in one row on desktop and a
  * swipeable track on phones. Every module is a real course-map row; a locked
  * node is a plain block, never a dead link. */
-function QuestPath({ modules, currentOrder, allDone, copy, pick }: {
+function QuestPath({ modules, chapters, chapterReadOk, currentOrder, allDone, copy, pick }: {
   modules: NonNullable<Awaited<ReturnType<typeof readCourseMapViaRpc>>['modules']>
+  chapters: readonly ChapterProgress[]
+  chapterReadOk: boolean
   currentOrder: number
   allDone: boolean
   copy: HubCopy
@@ -206,16 +219,15 @@ function QuestPath({ modules, currentOrder, allDone, copy, pick }: {
       </div>
       <ol className="ppg-quest-path">
         {modules.map((module) => {
-          const state =
-            allDone
+          const chapter = chapters.find((c) => c.chapter_key === module.module_key)
+          const cleared = chapter ? chapterCleared(chapter) : false
+          const state = !chapterReadOk
+            ? (allDone ? 'done' : module.lock_state === 'open' ? 'current' : 'locked')
+            : cleared
               ? 'done'
-              : currentOrder === 0
-                ? module.lock_state === 'open' ? 'current' : 'locked'
-                : module.order_index < currentOrder
-                  ? 'done'
-                  : module.order_index === currentOrder
-                    ? 'current'
-                    : 'locked'
+              : module.lock_state === 'open'
+                ? 'current'
+                : 'locked'
           const stateLabel =
             state === 'done' ? tCopy('chapterStatus.passed') : state === 'current' ? tCopy('questCurrent') : tCopy('questLocked')
           const title = pick(module.title_th, module.title_en)
@@ -261,11 +273,12 @@ function HubStatusView({ copy, xp, badges, progress }: StatusViewProps) {
 
 /** The learner hub: the ONE place the dashboard reads (the gate, the close
  * reads, the Course map, the hub rows, XP, the chapter attempt stream and the
- * Final Test aggregate — the caller's JWT + RLS throughout). Every decision
+ * Final Test aggregate - the caller's JWT + RLS throughout). Every decision
  * lives in the pure `buildHubView` / `chapterProgress` functions, the
  * components only render. */
 async function LearnerHub() {
   const t = await getTranslations('home')
+  const tM = await getTranslations('mission')
   const ht = await getTranslations('header')
   const tR = await getTranslations('reward')
   const locale = await getLocale()
@@ -294,6 +307,19 @@ async function LearnerHub() {
   const action = view.nextAction
   const chapterTitle = pick(action?.chapterTitleTh ?? '', action?.chapterTitleEn ?? '')
   const actionValues = { chapter: chapterTitle, n: String(action?.chapterOrder ?? '') }
+  // The primary CTA keeps its semantics (the chapter overview while the
+  // Mission is pending); this secondary link goes straight to the chapter's
+  // Knowledge Mission on the same state the loop reads.
+  const missionLink =
+    action?.kind === 'chapter-lessons' && action.chapterKey
+      ? {
+          href: {
+            pathname: '/course/[moduleKey]/mission' as const,
+            params: { moduleKey: action.chapterKey },
+          },
+          label: tM('overviewLink'),
+        }
+      : null
   const modules = map.status === 'ok' ? map.modules ?? [] : []
   return (
     <div className="ppg-page-wrap">
@@ -305,12 +331,30 @@ async function LearnerHub() {
         action={action}
         actionLabel={action ? tRaw(action.labelKey, actionValues) : null}
         explanation={action?.explanationKey ? tRaw(action.explanationKey, actionValues) : null}
+        missionLink={missionLink}
       />
+      {/** LEARN-03: stable secondary access to the close objectives for a
+       * learner past the gate. The primary CTA stays the single `.ppg-cta`
+       * action; these links never replace it and never fake an unlock (the
+       * target routes enforce their own gates). */}
+      {gate.status === 'ok' && (gate.submitted || gate.override) ? (
+        <nav aria-label={t('loop.finalLinksLabel')} className="ppg-state-line" data-ppg-hub="final-links">
+          <Link className="ppg-link" href="/post-test" data-ppg-final-test-link="true">
+            {t('loop.finalTestLink')}
+          </Link>
+          {' · '}
+          <Link className="ppg-link" href="/survey" data-ppg-survey-link="true">
+            {t('loop.surveyLink')}
+          </Link>
+        </nav>
+      ) : null}
       {modules.length > 0 ? (
         <QuestPath
           modules={modules}
+          chapters={view.chapters}
+          chapterReadOk={view.chapters.length > 0}
           currentOrder={view.currentChapter?.order_index ?? 0}
-          allDone={view.currentChapter === null}
+          allDone={view.currentChapter === null && view.chapters.length > 0}
           copy={{ tCopy: (key) => t(key as never), htCopy: (key) => ht(key as never), pick }}
           pick={pick}
         />
@@ -321,7 +365,7 @@ async function LearnerHub() {
         badges={view.badges}
         progress={view.chapterProgress}
       />
-      {/* #53: the level-up celebration — the hub is the ONLY page that reads
+      {/* #53: the level-up celebration - the hub is the ONLY page that reads
           the derived level, so it owns the LEVEL section. The first observed
           level is recorded as a baseline and never celebrated; the popup
           speaks a witnessed INCREASE only, with the server's own number.

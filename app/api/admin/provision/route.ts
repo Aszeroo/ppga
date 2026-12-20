@@ -38,47 +38,54 @@ export async function POST(req: NextRequest) {
   const crossOrigin = rejectCrossOrigin(req)
   if (crossOrigin) return crossOrigin
 
+  const gate = await provisionGate()
+  if (gate.kind === 'not-configured' || gate.kind === 'unauthorized' || gate.kind === 'denied') {
+    // Gate before body parsing/validation: a denied/unauth caller cannot probe
+    // the endpoint shape, and NO create/audit write ever happens.
+    return NextResponse.json(
+      {
+        status: gate.kind,
+        detail: gate.kind === 'denied' ? 'forbidden' : gate.kind,
+      },
+      { status: gate.kind === 'unauthorized' ? 401 : gate.kind === 'not-configured' ? 503 : 403 },
+    )
+  }
+
   const ct = req.headers.get('content-type') ?? ''
-  let body: { roster?: string; student_id?: string; full_name?: string }
+  let body: { roster?: unknown; student_id?: unknown; full_name?: unknown }
   if (ct.includes('application/json')) {
-    body = await req.json().catch(() => ({}) as never)
+    const raw = await req.json().catch(() => null)
+    body = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as typeof body) : {}
   } else {
     const form = await req.formData().catch(() => new FormData() as never)
     body = {
-      roster: (form.get('roster') as string | null) ?? undefined,
-      student_id: (form.get('student_id') as string | null) ?? undefined,
-      full_name: (form.get('full_name') as string | null) ?? undefined,
+      roster: form.get('roster') ?? undefined,
+      student_id: form.get('student_id') ?? undefined,
+      full_name: form.get('full_name') ?? undefined,
     }
   }
 
+  const rosterText = typeof body.roster === 'string' ? body.roster : undefined
+  const singleId = typeof body.student_id === 'string' ? body.student_id : undefined
+  const singleName = typeof body.full_name === 'string' ? body.full_name : undefined
+
   // The two entry points ride one route: a roster paste (`{ roster: "..." }`)
-  // and a single-add form (`{ student_id, full_name }` — the native submit's
-  // form-encoded). An empty paste is an `empty` observable state, never a
-  // crash.
-  const rosterText = body.roster
-  const singleId = body.student_id
-  const singleName = body.full_name
-
-  if (!rosterText && (!singleId || !singleName)) {
-    return NextResponse.json({
-      status: 'error',
-      detail: 'a roster paste or a single-add (student_id + full_name) is required',
-    })
+  // and a single-add form (`{ student_id, full_name }`). Type/shape guards
+  // prevent a non-string body from crashing the route; the client maxLength is
+  // mirrored server-side.
+  if (
+    (rosterText !== undefined && rosterText.length > 8192) ||
+    (singleId !== undefined && (singleId.length > 50 || singleName === undefined || singleName.length > 80)) ||
+    (!rosterText && (!singleId || !singleName))
+  ) {
+    return NextResponse.json(
+      { status: 'error', detail: 'invalid_input' },
+      { status: 400 },
+    )
   }
-
-  const gate = await provisionGate()
-  if (gate.kind === 'not-configured' || gate.kind === 'unauthorized' || gate.kind === 'denied') {
-    // The denial outcomes are observable states the page renders — not a blank
-    // screen — and NO create, NO audit write ever happen for a denied/unauth
-    // caller (the gate speaks BEFORE any account is half-made by a learner's
-    // smuggle).
-    return NextResponse.json({
-      status: gate.kind,
-      detail: gate.kind === 'denied' ? 'provisioning is admin/teacher-only (the JWT role claim decides)' : gate.kind === 'unauthorized' ? 'no session' : 'NEXT_PUBLIC_SUP_* / SUP_SERVICE_ROLE_KEY missing',
-    } as ProvisionState)
+  if (rosterText !== undefined && rosterText.trim() === '' && !singleId) {
+    return NextResponse.json({ status: 'empty', detail: 'empty', lines: [] } as ProvisionState)
   }
-  // The gate above speaks admin OR teacher only (`ok`) — the provision path
-  // runs on the same authority as the finalize RPC's own gate.
 
   const existing = new Set(await existingHandles())
   const lines = rosterText
@@ -144,7 +151,7 @@ export async function POST(req: NextRequest) {
   const hasAny = results.length > 0
   return NextResponse.json({
     status: hasAny ? 'ok' : 'empty',
-    detail: hasAny ? `${results.length} lines processed` : 'no lines on the paste',
+    detail: hasAny ? 'ok' : 'empty',
     lines: results,
   } as ProvisionState)
 }

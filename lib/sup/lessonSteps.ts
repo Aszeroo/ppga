@@ -2,7 +2,7 @@ import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
 
-import { contentKeySchema } from './curriculum'
+import { isLessonKey } from '../contentKeys'
 import type { LessonStepRow } from '../lessonSteps'
 
 /**
@@ -53,7 +53,7 @@ export async function readLessonStepsViaRpc(lessonKey: string): Promise<LessonSt
   const { data: session } = await sup.auth.getSession()
   if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
 
-  if (!contentKeySchema.safeParse(lessonKey).success)
+  if (!isLessonKey(lessonKey))
     return { status: 'denied', detail: 'lesson key not in the seeded shape' }
 
   const { data, error } = await sup.rpc('ppg_lesson_steps', {
@@ -88,7 +88,7 @@ export async function gradeMiniCheckViaRpc(
   const { data: session } = await sup.auth.getSession()
   if (!session || !session.session) return { ok: false, detail: 'no session' }
 
-  if (!contentKeySchema.safeParse(lessonKey).success)
+  if (!isLessonKey(lessonKey))
     return { ok: false, detail: 'lesson key not in the seeded shape' }
   if (!Number.isInteger(orderIndex) || orderIndex < 1 || orderIndex > 20)
     return { ok: false, detail: 'order index out of range' }

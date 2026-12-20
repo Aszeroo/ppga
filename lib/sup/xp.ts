@@ -1,10 +1,13 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import { cache } from 'react'
 
 import { z } from 'zod'
+
+import { isLessonKey } from '../contentKeys'
 
 /**
  * Ticket #10 XP/self-check server module: the Self-Check questions a SEE-ABLE
@@ -21,8 +24,6 @@ import { z } from 'zod'
  * never carries `is_correct`). Missing environment yields `not-configured`
  * so the app shows the state, never crashes.
  */
-const contentKeySchema = z.string().regex(/^(module-\d{2})|(module-\d{2}-lesson-\d{2})$/i)
-
 // PPGA #18 (the live-browser finding): `ppg_check_self_check(p_answers
 // jsonb)` reads `p_answers ->> q.order_index` — the payload must stay a JSON
 // OBJECT end to end. A `JSON.stringify` transform made supabase-js serialize
@@ -105,8 +106,8 @@ export async function readSelfCheckQuestionsViaRpc(lessonKey: string): Promise<S
   const { data: session } = await sup.auth.getSession()
   if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
 
-  if (!contentKeySchema.safeParse(lessonKey).success)
-    return { status: 'denied', detail: 'lesson key not in the seeded shape (module-NN-lesson-NN)' }
+  if (!isLessonKey(lessonKey))
+    return { status: 'denied', detail: 'lesson key not in the seeded shape (module/chapter-NN-lesson-NN)' }
 
   const { data, error } = await sup.rpc(
     'ppg_self_check_questions',
@@ -145,8 +146,8 @@ export async function checkSelfCheckViaRpc(lessonKey: string, answers: Record<st
   const { data: session } = await sup.auth.getSession()
   if (!session || !session.session) return { ok: false, detail: 'no session' }
 
-  if (!contentKeySchema.safeParse(lessonKey).success)
-    return { ok: false, detail: 'target lesson key not in the seeded shape (module-NN-lesson-NN)' }
+  if (!isLessonKey(lessonKey))
+    return { ok: false, detail: 'target lesson key not in the seeded shape (module/chapter-NN-lesson-NN)' }
 
   const parsed = answersSchema.safeParse({ answers })
   if (!parsed.success)
@@ -260,7 +261,7 @@ export async function readOwnXpEventsViaTable(): Promise<XpLedgerRead> {
   if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
 
   const { data: session } = await sup.auth.getSession()
-  const uid = session?.session?.user.id
+  const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
   if (!session || !session.session || !uid)
     return { status: 'unauthorized', detail: 'no session' }
 

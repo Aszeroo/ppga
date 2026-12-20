@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import { z } from 'zod'
 
@@ -84,24 +85,25 @@ export interface PosttestSubmitResult {
  */
 export async function readPosttestState(): Promise<PosttestState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
+  if (!session || !session.session || !uid) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data: unlockedData, error: unlockedError } = await sup.rpc(
     'ppg_posttest_unlocked',
-    { p_learner: session.session.user.id } as never,
+    { p_learner: uid } as never,
   )
 
   const { data: resRows, error: resError } = await sup
     .from('ppg_posttest_responses')
     .select('submitted_at, instrument_version, language, score')
-    .eq('learner_id', session.session.user.id)
+    .eq('learner_id', uid)
     .limit(1)
 
   if (unlockedError || resError)
-    return { status: 'error', detail: unlockedError?.message || resError?.message || 'state read failed' }
+    return { status: 'error', detail: 'error' }
 
   const resRow = resRows && resRows.length === 1 ? resRows[0] : null
   return {
@@ -126,11 +128,12 @@ export async function readFinalTestState(): Promise<FinalTestState | null> {
   if (!sup) return null
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return null
+  const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
+  if (!session || !session.session || !uid) return null
 
   const { data, error } = await sup.rpc(
     'ppg_final_test_state',
-    { p_learner: session.session.user.id } as never,
+    { p_learner: uid } as never,
   )
   if (error || !data) return null
   return data as unknown as FinalTestState
@@ -245,10 +248,10 @@ export async function readPosttestItemsViaTable(): Promise<{
   items?: Array<{ id: string; th: { prompt: string; choices: Record<string, string> }; en: { prompt: string; choices: Record<string, string> } }>
 }> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup
     .from('ppg_posttest_instruments')
@@ -258,11 +261,11 @@ export async function readPosttestItemsViaTable(): Promise<{
 
   if (error) {
     if (error.message.toLowerCase().includes('violates row-level security'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+      return { status: 'denied', detail: 'denied' }
+    return { status: 'error', detail: 'error' }
   }
   if (!data || data.length === 0)
-    return { status: 'empty', detail: 'no instrument (read granted, table empty)' }
+    return { status: 'empty', detail: 'empty' }
   return {
     status: 'ok',
     items: data[0].items as never,

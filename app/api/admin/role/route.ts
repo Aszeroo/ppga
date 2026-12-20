@@ -5,6 +5,7 @@ import {
   changeRoleViaRpc,
   roleChangeFormSchema,
 } from '../../../../lib/sup/admin'
+import { callerRoleGate, gateFailureResponse } from '../../../../lib/sup/roleGate'
 
 /**
  * Ticket #6 role-change: the admin console writes someone else's profile role
@@ -22,14 +23,17 @@ export async function POST(req: NextRequest) {
   const crossOrigin = rejectCrossOrigin(req)
   if (crossOrigin) return crossOrigin
 
+  const gate = await callerRoleGate('admin')
+  const denied = gateFailureResponse(gate)
+  if (denied) return denied
+
   const ct = req.headers.get('content-type') ?? ''
   let body: { target_id?: string | null; new_role?: string | null }
   // The console's role-change form posts form-encoded (the native submit); the
   // later export UIs may post JSON; both ride the same RPC gate.
   if (ct.includes('application/json')) {
-    body = await req
-      .json()
-      .catch(() => ({}) as never)
+    const raw = await req.json().catch(() => null)
+    body = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as typeof body) : {}
   } else {
     const form = await req
       .formData()
@@ -46,10 +50,10 @@ export async function POST(req: NextRequest) {
   })
 
   if (!parsed.success) {
-    return NextResponse.json({
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    })
+    return NextResponse.json(
+      { ok: false, detail: 'invalid_input' },
+      { status: 400 },
+    )
   }
 
   const result = await changeRoleViaRpc(

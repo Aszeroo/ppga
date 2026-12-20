@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { exportStamp } from '../../../../lib/sup/exportFormat'
 import { runPdfSummaryViaRpc } from '../../../../lib/sup/pdfSummary'
+import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
 import { renderSummaryPdf } from '../../../../lib/pdf/summaryReport'
 
 /**
@@ -22,6 +23,10 @@ import { renderSummaryPdf } from '../../../../lib/pdf/summaryReport'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  const gate = await callerRoleGate('staff')
+  const denied = gateStateResponse(gate)
+  if (denied) return denied
+
   const state = await runPdfSummaryViaRpc()
 
   if (state.status !== 'ok' || !state.stats) {

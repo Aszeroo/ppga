@@ -4,6 +4,7 @@ import {
   listUsersViaRpc,
   usersPageSchema,
 } from '../../../../lib/sup/admin'
+import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
 
 /**
  * Ticket #6 user list: the admin console's roster, paginated (page-20, ordered
@@ -15,15 +16,19 @@ import {
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
+  const gate = await callerRoleGate('admin')
+  const denied = gateStateResponse(gate)
+  if (denied) return denied
+
   const parsed = usersPageSchema.safeParse({
     page: Number(new URL(req.url).searchParams.get('page') ?? 0),
   })
 
   if (!parsed.success) {
-    return NextResponse.json({
-      status: 'error',
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    })
+    return NextResponse.json(
+      { status: 'error', detail: 'invalid_input' },
+      { status: 400 },
+    )
   }
 
   const state = await listUsersViaRpc(parsed.data.page)

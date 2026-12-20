@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 
 import { LOGIN_HANDLE_PATTERN, LOGIN_HANDLE_SUFFIX } from '../loginHandle'
+import { looksLikeJwt } from '../sessionIdentity'
 
 /**
  * Ticket #3 server-side Auth module: login, logout and change-password all run
@@ -279,6 +280,98 @@ export type StaleSessionOutcome =
   | 'transient' // the trade could not be REACHED — leave it alone too
   | 'invalidated' // GoTrue refused the token — the session is DEAD
   | { bundle: string; refreshToken: string } // rotated: persist + serve this
+
+/**
+ * Phase 0 security: ask the database whether the access JWT's session is
+ * still active (`ppg_session_valid()` compares the JWT's `iat` with the
+ * profile's `session_revoked_at`). Returns `false` only on an explicit
+ * boolean false; a network/config/HTTP failure returns `null` (transient —
+ * the caller keeps existing behavior, and the RLS/RPC gates still enforce).
+ */
+export async function sessionActiveViaHttp(accessToken: string): Promise<boolean | null> {
+  const url = process.env.NEXT_PUBLIC_SUP_URL
+  const anonKey = process.env.NEXT_PUBLIC_SUP_ANON_KEY
+  if (!url || !anonKey || !looksLikeJwt(accessToken)) return null
+  try {
+    const resp = await fetch(`${url}/rest/v1/rpc/ppg_session_valid`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: anonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: '{}',
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!resp.ok) return null
+    const data = (await resp.json().catch(() => null)) as unknown
+    return typeof data === 'boolean' ? data : null
+  } catch {
+    return null
+  }
+}
+
+/** Phase 0 LEARN-01: the one-call session/gate state `ppg_session_state()`
+ * returns (active via ppg_caller_role, profile role, must-change, consent,
+ * override, Pre-Test submitted). */
+export interface SessionState {
+  active: boolean
+  role: string
+  must_change_password: boolean
+  consent: boolean
+  override: boolean
+  submitted: boolean
+}
+
+/**
+ * Phase 0 LEARN-01: read the caller's fresh session + gate state from the
+ * DATABASE on every request, so middleware sees admin consent/override
+ * changes on the next request without a re-login and a stale/expired gate
+ * cookie can never re-gate a submitted learner. Returns `null` on a
+ * config/network/HTTP/malformed response (transient — the caller falls back
+ * to its cookies, and the database's RLS/RPC gates still enforce).
+ */
+export async function sessionStateViaHttp(accessToken: string): Promise<SessionState | null> {
+  const url = process.env.NEXT_PUBLIC_SUP_URL
+  const anonKey = process.env.NEXT_PUBLIC_SUP_ANON_KEY
+  if (!url || !anonKey || !looksLikeJwt(accessToken)) return null
+  try {
+    const resp = await fetch(`${url}/rest/v1/rpc/ppg_session_state`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: anonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: '{}',
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!resp.ok) return null
+    const data = (await resp.json().catch(() => null)) as unknown
+    if (!data || typeof data !== 'object') return null
+    const row = data as Record<string, unknown>
+    if (
+      typeof row.active !== 'boolean' ||
+      typeof row.role !== 'string' ||
+      typeof row.must_change_password !== 'boolean' ||
+      typeof row.consent !== 'boolean' ||
+      typeof row.override !== 'boolean' ||
+      typeof row.submitted !== 'boolean'
+    ) {
+      return null
+    }
+    return {
+      active: row.active,
+      role: row.role,
+      must_change_password: row.must_change_password,
+      consent: row.consent,
+      override: row.override,
+      submitted: row.submitted,
+    }
+  } catch {
+    return null
+  }
+}
 
 /**
  * PPGA #49 (session persistence): the ONE freshness decision every read path

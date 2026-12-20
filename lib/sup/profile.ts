@@ -4,6 +4,7 @@ import { cache } from 'react'
 
 
 import { createSupaSessionClient } from './sessionClient'
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 /**
  * Ticket #3 profile read: the learner's own profile (or a teacher/admin's view
@@ -41,7 +42,7 @@ async function readOwnProfileUncached(): Promise<ProfileState> {
     return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
 
   const { data: session } = await sup.auth.getSession()
-  const uid = session.session?.user.id
+  const uid = jwtSubjectFromAccessToken(session.session?.access_token)
   if (!uid) return { status: 'unauthorized', detail: 'no session' }
 
   // OWN row, by the session's own user id: the `ppg_profiles_select` policy

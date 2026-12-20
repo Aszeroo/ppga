@@ -45,6 +45,10 @@ export interface StageNodeProps {
   nextCopy?: string
   /** The module route — set for cleared/open; a locked node has none. */
   href?: AppHref
+  /** The chapter Knowledge Mission route — set for cleared/open nodes only. */
+  missionHref?: AppHref
+  /** The localized mission link copy (`course.missionLink`). */
+  missionLabel?: string
   /** The first node skips the connector (nothing precedes it). */
   isFirst?: boolean
 }
@@ -140,12 +144,20 @@ export function StageNode({
   isNext = false,
   nextCopy,
   href,
+  missionHref,
+  missionLabel,
   isFirst = false,
 }: StageNodeProps) {
   const locked = state === 'locked'
 
   const nodeStyle = stageNodeStyle(state)
   const chipStyle = stageChipStyle(state)
+  // The accessible name carries the same state + progress copy a sighted
+  // reader sees (chip + pre/post/Mission line), so the name can never say
+  // "passed" while the visible mission status says pending.
+  const accessibleName = progressText
+    ? `${stateCopy} — ${title} — ${progressText}`
+    : `${stateCopy} — ${title}`
 
   return (
     <li className="ppg-stage-item">
@@ -159,7 +171,7 @@ export function StageNode({
         data-ppg-stage-state={state}
         data-ppg-stage-current={isNext ? 'true' : undefined}
         aria-disabled={locked ? 'true' : undefined}
-        aria-label={`${stateCopy} — ${title}`}
+        aria-label={accessibleName}
         style={nodeStyle}
       >
         <span className="ppg-xp-numeral ppg-stage-numeral">
@@ -211,6 +223,13 @@ export function StageNode({
             </span>
           ) : null}
         </div>
+        {!locked && missionHref && missionLabel ? (
+          <p className="ppg-stage-mission-link">
+            <Link href={missionHref} className="ppg-link" aria-label={`${missionLabel}: ${title}`}>
+              {missionLabel}
+            </Link>
+          </p>
+        ) : null}
       </section>
     </li>
   )

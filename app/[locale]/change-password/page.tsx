@@ -33,6 +33,7 @@ const formSchema = z
 
 export default function ChangePasswordPage() {
   const t = useTranslations('changePassword')
+  const tNav = useTranslations('nav')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -92,7 +93,7 @@ export default function ChangePasswordPage() {
          * `nav.changePassword` label (no new string, no new Thai). */}
         <div className="ppg-work-head">
           <h1 className="ppg-heading ppg-heading-text ppg-work-head-title">
-            {t('nav:changePassword')}
+            {tNav('changePassword')}
           </h1>
           <p className="ppg-work-head-sub">{t('intro')}</p>
         </div>

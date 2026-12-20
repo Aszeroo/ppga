@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import {
   readAuditViaTable,
 } from '../../../../lib/sup/admin'
+import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
 
 /**
  * Ticket #6 audit read: the console's audit stream, latest first, admin-only
@@ -16,10 +17,16 @@ import {
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
-  const limit = Number(new URL(req.url).searchParams.get('limit') ?? 50)
+  const gate = await callerRoleGate('admin')
+  const denied = gateStateResponse(gate)
+  if (denied) return denied
 
-  const state = await readAuditViaTable(
-    limit,
-  )
+  const rawLimit = new URL(req.url).searchParams.get('limit')
+  const limit = rawLimit === null ? 50 : Number(rawLimit)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    return NextResponse.json({ status: 'error', detail: 'invalid_input' }, { status: 400 })
+  }
+
+  const state = await readAuditViaTable(limit)
   return NextResponse.json(state)
 }

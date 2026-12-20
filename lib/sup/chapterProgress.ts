@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import type {
   ChapterAttemptRow,
@@ -61,11 +62,11 @@ export async function readChapterProgressData(
   opts: ChapterProgressReadOptions = {},
 ): Promise<ChapterProgressData> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  const uid = session?.session?.user.id
-  if (!session || !session.session || !uid) return { status: 'unauthorized', detail: 'no session' }
+  const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
+  if (!session || !session.session || !uid) return { status: 'unauthorized', detail: 'unauthorized' }
 
   let attemptsQuery = sup
     .from('ppg_chapter_test_attempts')
@@ -112,7 +113,7 @@ export async function readChapterProgressData(
   ])
 
   for (const q of [attempts, missions, modules, learners, responses, retries]) {
-    if (q && q.error) return { status: 'error', detail: q.error.message }
+    if (q && q.error) return { status: 'error', detail: 'error' }
   }
 
   const result: ChapterProgressData = {

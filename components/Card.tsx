@@ -20,9 +20,13 @@ export interface CardProps {
   heading: string
   body: string
   status?: 'available' | 'locked' | 'warning' | 'error'
+  /** Heading element level (default h1 keeps existing consumers unchanged;
+   * pages with their own h1 pass h2). */
+  headingLevel?: 'h1' | 'h2' | 'h3'
 }
 
-export function Card({ heading, body, status = 'available' }: CardProps) {
+export function Card({ heading, body, status = 'available', headingLevel = 'h1' }: CardProps) {
+  const Heading = headingLevel
   const t = useTranslations('gallery')
 
   const locked = status === 'locked'
@@ -47,11 +51,11 @@ export function Card({ heading, body, status = 'available' }: CardProps) {
       tabIndex={0}
       style={style}
     >
-      <h1
+      <Heading
         className="ppg-heading ppg-heading-text"
       >
         {heading}
-      </h1>
+      </Heading>
       <p className="ppg-card-text">{body}</p>
     </section>
   )

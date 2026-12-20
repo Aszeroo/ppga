@@ -63,29 +63,29 @@ async function GateStatus({ state }: { state: Awaited<ReturnType<typeof readGate
         </div>
       </div>
 
-      {state.status === 'ok' && !state.consent && !state.override ? <p className="ppg-state-line">{t('states.noConsent')} {state.detail}</p> : null}
-      {state.status === 'ok' && state.consent && !state.submitted ? <p className="ppg-state-line">{t('states.consentNoSubmit')} {state.detail}</p> : null}
-      {state.status === 'ok' && (state.submitted || state.override) ? <p className="ppg-state-line">{t('states.gateOpen')} {state.detail}</p> : null}
+      {state.status === 'ok' && !state.consent && !state.override ? <p className="ppg-state-line">{t('states.noConsent')}</p> : null}
+      {state.status === 'ok' && state.consent && !state.submitted ? <p className="ppg-state-line">{t('states.consentNoSubmit')}</p> : null}
+      {state.status === 'ok' && (state.submitted || state.override) ? <p className="ppg-state-line">{t('states.gateOpen')}</p> : null}
 
       {state.status === 'ok' && state.submitted ? (
         <div className="ppg-instr-receipt">
           <h2 className="ppg-sc-result-title"><Icon name="check" size={20} className="ppg-inline-icon" />{' '}<span>{t('receiptHeading')}</span></h2>
-          <p>{t('states.score')} {state.detail} ({state.instrumentVersion} / {state.language} / {state.score})</p>
+          <p>{t('states.score')} ({state.instrumentVersion} / {state.language} / {state.score})</p>
           <p>{t('immutableNote')}</p>
           <StatusPill tone="success" label={t('immutableTag')} />
         </div>
       ) : null}
 
-      {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')} {state.detail}</p> : null}
+      {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')}</p> : null}
+      {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')}</p> : null}
+      {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')}</p> : null}
+      {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')}</p> : null}
     </section>
   )
 }
 
 // fallow-ignore-next-line complexity
-async function PreTestForm({ locale, state, hideForm = false }: { locale: string; state: Awaited<ReturnType<typeof readItemsViaTable>>; hideForm?: boolean }) {
+async function PreTestForm({ locale, state, hideForm = false, gateOpen = false }: { locale: string; state: Awaited<ReturnType<typeof readItemsViaTable>>; hideForm?: boolean; gateOpen?: boolean }) {
   const t = await getTranslations('pretest')
   const items = state.status === 'ok' ? state.items ?? [] : []
   return (
@@ -121,10 +121,10 @@ async function PreTestForm({ locale, state, hideForm = false }: { locale: string
             answerForQuestion={(n) => t('answerForQuestion', { n: String(n) })}
           />
           {state.status === 'empty' ? <p className="ppg-state-line">{t('states.itemsEmpty')} {state.detail}</p> : null}
-          {state.status === 'error' ? <p className="ppg-state-line">{t('states.itemsError')} {state.detail}</p> : null}
-          {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')} {state.detail}</p> : null}
-          {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')} {state.detail}</p> : null}
-          {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')} {state.detail}</p> : null}
+          {state.status === 'error' ? <p className="ppg-state-line">{t('states.itemsError')}</p> : null}
+          {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')}</p> : null}
+          {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')}</p> : null}
+          {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')}</p> : null}
           <input name="language" defaultValue="th" hidden={true} />
           <div className="ppg-sc-cta-row">
             <button className="ppg-button" type="submit">{t('submitLabel')}</button>
@@ -132,9 +132,19 @@ async function PreTestForm({ locale, state, hideForm = false }: { locale: string
         </form>
       </div>
       )}
-      <p>
-        <Link className="ppg-link" href="/content">{t('linkContent')}</Link>
-      </p>
+      {gateOpen ? (
+        <>
+          {/* Phase 0 LEARN-01: these destinations redirect back to /pre-test
+            while the gate is closed, so they only render once the gate is
+            actually open (submitted or admin override). */}
+          <p>
+            <Link className="ppg-link" href="/course">{t('linkCourse')}</Link>
+          </p>
+          <p>
+            <Link className="ppg-link" href="/content">{t('linkContent')}</Link>
+          </p>
+        </>
+      ) : null}
       <p>
         <Link className="ppg-link" href="/">{t('linkDashboard')}</Link>
       </p>
@@ -151,7 +161,12 @@ export default async function PreTestPage() {
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
       <div className="ppg-page-wrap">
         <GateStatus state={gate} />
-        <PreTestForm locale={locale} state={items} hideForm={gate.status === 'ok' && Boolean(gate.submitted)} />
+        <PreTestForm
+          locale={locale}
+          state={items}
+          hideForm={gate.status === 'ok' && Boolean(gate.submitted)}
+          gateOpen={gate.status === 'ok' && Boolean(gate.submitted || gate.override)}
+        />
       </div>
     </Suspense>
   )

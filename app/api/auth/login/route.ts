@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
   // middleware (the deeper redirect on any other pathname).
   const { data: flagRows } = await sup
     .from('ppg_profiles')
-    .select('must_change_password, consent, prettest_unlocked_override')
+    .select('role, must_change_password, consent, prettest_unlocked_override')
     // The caller's own row only: a teacher/admin sees EVERY profile row under
     // their SELECT policy (#3's admin/teacher read-all), so an unfiltered
     // `limit(1)` here would pick some OTHER provisioned learner's `true` flag
@@ -182,6 +182,7 @@ export async function POST(req: NextRequest) {
   // never a hidden UI. A failed gate read is `false`/`false`/`un-submitted`
   // by default (no blank screen; the next read speaks again).
   const gateRows = flagRows && flagRows.length === 1 ? (flagRows as Array<{
+    role?: string
     must_change_password: boolean
     consent: boolean
     prettest_unlocked_override: boolean
@@ -233,9 +234,13 @@ export async function POST(req: NextRequest) {
   // landing; the DATABASE's RLS keeps denying their writes/reads at the
   // row level exactly as before.
   const gateRole = (() => {
-    const meta = data.user.user_metadata
-    const claim = meta?.role
-    return typeof claim === 'string' ? claim : 'learner'
+    // Phase 0 security: the profile row is the only role authority for the
+    // UI gate; a missing profile read falls back to the learner gate (never
+    // user-writable metadata).
+    const profileRole = gateRows?.[0]?.role
+    return profileRole === 'learner' || profileRole === 'teacher' || profileRole === 'admin'
+      ? profileRole
+      : 'learner'
   })()
   if (flag) gateRedirect = '/change-password'
   else if (gateRole === 'learner' && !consent) gateRedirect = '/'
@@ -303,6 +308,9 @@ export async function POST(req: NextRequest) {
       sameSite: 'lax',
       maxAge: 60 * 60 * 24 * 7,
     })
+  } else {
+    // A stale flag cookie must never outlive the DATABASE's cleared flag.
+    res.cookies.set('ppga_must_change_password', '', { path: '/', maxAge: 0 })
   }
   // Ticket #8 gate flags ride httpOnly cookies so the middleware (the #3
   // guard's pathname allowlist already carries the login/change-password
@@ -321,6 +329,8 @@ export async function POST(req: NextRequest) {
       sameSite: 'lax',
       maxAge: 60 * 60 * 24 * 7,
     })
+  } else {
+    res.cookies.set('ppga_consent', '', { path: '/', maxAge: 0 })
   }
   if (override) {
     res.cookies.set('ppga_pretest_unlocked', '1', {
@@ -330,15 +340,21 @@ export async function POST(req: NextRequest) {
       sameSite: 'lax',
       maxAge: 60 * 60 * 24 * 7,
     })
+  } else {
+    res.cookies.set('ppga_pretest_unlocked', '', { path: '/', maxAge: 0 })
   }
+  // Phase 0 LEARN-01: gate cookies share the 7-day session lifetime (the
+  // submitted cookie used to expire after 24h and re-gate a live session).
   if (submitted) {
     res.cookies.set('ppga_pretest_submitted', '1', {
       path: '/',
       httpOnly: true,
       secure: true,
       sameSite: 'lax',
-      maxAge: 60 * 60 * 24,
+      maxAge: 60 * 60 * 24 * 7,
     })
+  } else {
+    res.cookies.set('ppga_pretest_submitted', '', { path: '/', maxAge: 0 })
   }
   return res
 }

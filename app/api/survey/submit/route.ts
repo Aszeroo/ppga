@@ -26,8 +26,9 @@ export async function POST(req: NextRequest) {
   if (crossOrigin) return crossOrigin
 
   const ct = req.headers.get('content-type') ?? ''
+  const isJson = ct.includes('application/json')
   let body: { answers?: Record<string, string> | null; language?: string | null }
-  if (ct.includes('application/json')) {
+  if (isJson) {
     body = await req
       .json()
       .catch(() => ({}) as never)
@@ -50,12 +51,15 @@ export async function POST(req: NextRequest) {
   })
 
   if (!parsed.success) {
-    return NextResponse.json({
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    })
+    if (!isJson) {
+      return new NextResponse(null, { status: 303, headers: { Location: '/survey' } })
+    }
+    return NextResponse.json({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const result = await submitSurveyViaRpc(parsed.data.answers, parsed.data.language)
+  if (!isJson) {
+    return new NextResponse(null, { status: 303, headers: { Location: '/survey' } })
+  }
   return NextResponse.json(result)
 }

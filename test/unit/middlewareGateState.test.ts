@@ -1,0 +1,226 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+vi.mock('server-only', () => ({}))
+
+import { NextRequest } from 'next/server'
+
+import middleware from '../../middleware'
+import type { SessionState } from '../../lib/sup/auth'
+
+const realFetch = globalThis.fetch
+
+beforeEach(() => {
+  process.env.NEXT_PUBLIC_SUP_URL = 'https://example.supabase.co'
+  process.env.NEXT_PUBLIC_SUP_ANON_KEY = 'anon-key'
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  globalThis.fetch = realFetch
+})
+
+/** A raw JWT-shaped session cookie with a far-future exp (so the refresh guard
+ * never trades it); carries only the UI-only role claim, like a real login. */
+function sessionToken(role = 'learner'): string {
+  const payload = Buffer.from(
+    JSON.stringify({ role, exp: 4102444800, iat: 4102444700 }),
+  ).toString('base64url')
+  return `eyJhbGciOiJIUzI1NiJ9.${payload}.sig`
+}
+
+function makeRequest(pathname: string, cookies: Record<string, string> = {}): NextRequest {
+  const cookie = Object.entries(cookies)
+    .map(([name, value]) => `${name}=${value}`)
+    .join('; ')
+  return new NextRequest(`http://127.0.0.1:3000${pathname}`, {
+    headers: cookie ? { cookie } : {},
+  })
+}
+
+const learnerState = (overrides: Partial<SessionState> = {}): SessionState => ({
+  active: true,
+  role: 'learner',
+  must_change_password: false,
+  consent: true,
+  override: false,
+  submitted: false,
+  ...overrides,
+})
+
+function mockState(state: SessionState | null) {
+  const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+    if (String(input).includes('/rest/v1/rpc/ppg_session_state')) {
+      if (state === null) return new Response('down', { status: 500 })
+      return new Response(JSON.stringify(state), { status: 200 })
+    }
+    return new Response('unexpected', { status: 500 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+const locationPath = (res: Response) => {
+  const location = res.headers.get('location')
+  return location ? new URL(location).pathname : null
+}
+
+const rewrittenPath = (res: Response) => {
+  const rewrite = res.headers.get('x-middleware-rewrite')
+  return rewrite ? new URL(rewrite).pathname : null
+}
+
+test('LEARN-01: DB submitted state opens /course with no gate cookies (expired cookie cannot re-gate)', async () => {
+  const fetchMock = mockState(learnerState({ submitted: true }))
+  const res = await middleware(
+    makeRequest('/course', { ppga_session: sessionToken() }),
+  )
+  expect(res.status).toBe(200)
+  expect(locationPath(res)).toBeNull()
+  expect(rewrittenPath(res)).toBe('/th/course')
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(String(fetchMock.mock.calls[0][0])).toContain('/rest/v1/rpc/ppg_session_state')
+})
+
+test('LEARN-01: a stale submitted cookie cannot override the DB (unsubmitted redirects to /pre-test)', async () => {
+  mockState(learnerState({ submitted: false }))
+  const res = await middleware(
+    makeRequest('/course', {
+      ppga_session: sessionToken(),
+      ppga_consent: '1',
+      ppga_pretest_submitted: '1',
+    }),
+  )
+  expect(locationPath(res)).toBe('/pre-test')
+})
+
+test('LEARN-01: DB admin override opens /course on the next request without cookie flags', async () => {
+  mockState(learnerState({ override: true, submitted: false }))
+  const res = await middleware(
+    makeRequest('/course', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(res)).toBeNull()
+  expect(rewrittenPath(res)).toBe('/th/course')
+})
+
+test('LEARN-01: DB consent revocation wins over a stale consent cookie on /pre-test', async () => {
+  mockState(learnerState({ consent: false }))
+  const res = await middleware(
+    makeRequest('/pre-test', {
+      ppga_session: sessionToken(),
+      ppga_consent: '1',
+    }),
+  )
+  expect(locationPath(res)).toBe('/')
+})
+
+test('LEARN-01: DB must-change flag wins over a stale cookie in both directions', async () => {
+  mockState(learnerState({ must_change_password: true, submitted: true }))
+  const forced = await middleware(
+    makeRequest('/course', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(forced)).toBe('/change-password')
+
+  mockState(learnerState({ must_change_password: false, submitted: true }))
+  const cleared = await middleware(
+    makeRequest('/course', {
+      ppga_session: sessionToken(),
+      ppga_must_change_password: '1',
+    }),
+  )
+  expect(locationPath(cleared)).toBeNull()
+  expect(rewrittenPath(cleared)).toBe('/th/course')
+})
+
+test('LEARN-01: revoked session (active=false) redirects pages and 401s APIs', async () => {
+  mockState({ ...learnerState({ submitted: true }), active: false, role: 'none' })
+  const pageRes = await middleware(
+    makeRequest('/course', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(pageRes)).toBe('/login')
+  expect(pageRes.headers.get('set-cookie') ?? '').toContain('ppga_session=;')
+
+  mockState({ ...learnerState({ submitted: true }), active: false, role: 'none' })
+  const apiRes = await middleware(
+    makeRequest('/api/submissions', { ppga_session: sessionToken() }),
+  )
+  expect(apiRes.status).toBe(401)
+  await expect(apiRes.json()).resolves.toMatchObject({ ok: false, detail: 'session_revoked' })
+})
+
+test('LEARN-01: transient RPC failure falls back to the cookie flags', async () => {
+  mockState(null)
+  const open = await middleware(
+    makeRequest('/course', {
+      ppga_session: sessionToken(),
+      ppga_consent: '1',
+      ppga_pretest_submitted: '1',
+    }),
+  )
+  expect(locationPath(open)).toBeNull()
+  expect(rewrittenPath(open)).toBe('/th/course')
+
+  mockState(null)
+  const gated = await middleware(
+    makeRequest('/course', {
+      ppga_session: sessionToken(),
+      ppga_consent: '1',
+    }),
+  )
+  expect(locationPath(gated)).toBe('/pre-test')
+})
+
+test('QA: stale must-change cookies and a missing cookie follow the fresh DB must-change state', async () => {
+  // Stale cookie says 1, DB says false: the consent gate still runs.
+  mockState(learnerState({ must_change_password: false, consent: false, submitted: false }))
+  const course = await middleware(
+    makeRequest('/course', {
+      ppga_session: sessionToken(),
+      ppga_must_change_password: '1',
+    }),
+  )
+  expect(locationPath(course)).toBe('/')
+
+  // DB says true (unconsented learner) with no must-change cookie:
+  // /course goes to /change-password, and /change-password itself renders
+  // (the consent gate must not redirect it to / in a loop).
+  mockState(learnerState({ must_change_password: true, consent: false, submitted: false }))
+  const forced = await middleware(
+    makeRequest('/change-password', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(forced)).toBeNull()
+  expect(rewrittenPath(forced)).toBe('/th/change-password')
+
+  mockState(learnerState({ must_change_password: true, consent: false, submitted: false }))
+  const redirected = await middleware(
+    makeRequest('/course', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(redirected)).toBe('/change-password')
+})
+
+test('QA: admin paths enforce the DB role before rendering (admin only users/audit/publication; staff export/provisioning)', async () => {
+  mockState(learnerState({ role: 'teacher', consent: true, submitted: true }))
+  const teacherUsers = await middleware(
+    makeRequest('/admin/users', { ppga_session: sessionToken('teacher') }),
+  )
+  expect(locationPath(teacherUsers)).toBe('/')
+
+  mockState(learnerState({ role: 'teacher', consent: true, submitted: true }))
+  const teacherExport = await middleware(
+    makeRequest('/admin/export', { ppga_session: sessionToken('teacher') }),
+  )
+  expect(locationPath(teacherExport)).toBeNull()
+  expect(rewrittenPath(teacherExport)).toBe('/th/admin/export')
+
+  mockState(learnerState({ role: 'learner', consent: true, submitted: true }))
+  const learnerExport = await middleware(
+    makeRequest('/admin/export', { ppga_session: sessionToken('learner') }),
+  )
+  expect(locationPath(learnerExport)).toBe('/')
+
+  mockState(learnerState({ role: 'admin', consent: false, submitted: false }))
+  const adminUsers = await middleware(
+    makeRequest('/admin/users', { ppga_session: sessionToken('admin') }),
+  )
+  expect(locationPath(adminUsers)).toBeNull()
+  expect(rewrittenPath(adminUsers)).toBe('/th/admin/users')
+})

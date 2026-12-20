@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 import { createSupaServiceClient } from './provision'
 import { genTempPassword, syntheticEmail } from '../provision/roster'
 import {
@@ -45,7 +46,7 @@ export async function staffGate(): Promise<StaffGate> {
   if (!sup) return { kind: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  const userId = session.session?.user?.id
+  const userId = jwtSubjectFromAccessToken(session.session?.access_token)
   if (!userId) return { kind: 'unauthorized' }
 
   const { data, error } = await sup

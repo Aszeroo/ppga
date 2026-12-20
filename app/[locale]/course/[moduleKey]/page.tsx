@@ -1,11 +1,13 @@
 import { Suspense } from 'react'
 
+import { notFound } from 'next/navigation'
 import { getLocale, getTranslations } from 'next-intl/server'
 import { Link } from '../../../../lib/i18n/routing'
 
-import { readLessonsViaRpc } from '../../../../lib/sup/curriculum'
-import { readChapterTestStateViaRpc } from '../../../../lib/sup/chapterTest'
+import { readCourseMapViaRpc, readLessonsViaRpc } from '../../../../lib/sup/curriculum'
+import { readChapterTestStateViaRpc, type ChapterTestState } from '../../../../lib/sup/chapterTest'
 import { isChapterKey } from '../../../../lib/chapterTest'
+import { isModuleKey } from '../../../../lib/contentKeys'
 import { readChallengeReads } from '../../../../lib/sup/challenge'
 import { readLessonSlidesViaTable } from '../../../../lib/sup/slides'
 import { buildChallengeContext, buildUnlockBand, challengeCopyFrom, challengeTrackSteps, rewardChipProps } from '../../../../lib/challengeStages'
@@ -16,12 +18,12 @@ import { XpRewardChip } from '../../../../components/XpRewardChip'
 
 /**
  * Ticket #9 module detail (#45 stage-4 framing on top): the Lessons an OPEN
- * module shows (the `ppg_module_lessons` RPC — published + the gate + the
+ * module shows (the `ppg_module_lessons` RPC, published + the gate + the
  * module OPEN for a learner; a locked module returns `[]` server-side so the
  * page shows the locked state text, the lesson rows are INACCESSIBLE
  * server-side, never a hidden UI). The #45 framing adds ONLY presentation on
  * the stage-map vocabulary: the module's Lesson → Self-Check → Mission →
- * Result CHALLENGE TRACK (states from the real reads — checks cleared by the
+ * Result CHALLENGE TRACK (states from the real reads, checks cleared by the
  * learner's OWN ledger events, the Mission locked/open per the SERVER's own
  * availability read, cleared by the OWN `complete` row), the unlock band
  * ONLY when the learner's own completion actually opened the next module,
@@ -35,15 +37,23 @@ import { XpRewardChip } from '../../../../components/XpRewardChip'
  * The #52 V3 dressing (presentation only): the page wraps in the gallery's
  * `.ppg-page-wrap` column, the challenge road (the module's at-a-glance
  * progress) rides the CSS-driven `.ppg-stage-map` + the V3 node surfaces the
- * shared `stageNodeStyle` already carries (no second gradient authored —
+ * shared `stageNodeStyle` already carries (no second gradient authored,
  * the locked step KEEPS its stripes), the lesson rows sit in the hub's
  * auto-fit grid under a visible section title, the unlock band rides the
- * strip card, and the in-content links wear the `.ppg-link` text face — the
+ * strip card, and the in-content links wear the `.ppg-link` text face, the
  * page carries no CTA face at all, so nothing competes for primary.
  */
 export const dynamic = 'force-dynamic'
 
-async function LessonsList({ moduleKey }: { moduleKey: string }) {
+async function LessonsList({
+  moduleKey,
+  heading,
+  locked,
+}: {
+  moduleKey: string
+  heading: string | null
+  locked: boolean
+}) {
   const t = await getTranslations('lesson')
   const tC = await getTranslations('challenge')
   const locale = await getLocale()
@@ -54,11 +64,22 @@ async function LessonsList({ moduleKey }: { moduleKey: string }) {
   const trackSteps = challengeTrackSteps(ctx, moduleKey, copy)
   const unlocked = buildUnlockBand(ctx, tC('unlockNext'), locale)
   const reward = rewardChipProps(ctx, tC('rewardNote'))
+  const stateCopy =
+    state.status === 'empty'
+      ? (locked ? t('states.locked') : t('states.empty'))
+      : state.status === 'error' ? t('states.error')
+        : state.status === 'denied' ? t('states.denied')
+          : state.status === 'unauthorized' ? t('states.unauthorized')
+            : state.status === 'not-configured' ? t('states.notConfigured')
+              : null
   return (
     <section aria-label={t('list')} className="ppg-page-wrap">
+      <header className="ppg-chapter-head">
+        <h1 className="ppg-heading ppg-heading-text">{heading ?? t('viewTitle')}</h1>
+      </header>
       {/* The challenge road IS the module's at-a-glance progress: the stage
           vocabulary (#44, V3-dressed by #52) reads cleared / current / locked
-          from the learner's own reads, copy + icon + stripes — never hue. */}
+          from the learner's own reads, copy + icon + stripes, never hue. */}
       <ChallengeTrack label={tC('trackLabel')} steps={trackSteps} />
       {reward
         ? (
@@ -70,7 +91,7 @@ async function LessonsList({ moduleKey }: { moduleKey: string }) {
       {unlocked
         ? (
           // The unlock band rides the hub's strip card (the gallery's
-          // celebration card) with the text link face — the page keeps NO
+          // celebration card) with the text link face, the page keeps NO
           // second CTA face to compete with it.
           <p className="ppg-status-card ppg-strip-top" data-ppg-unlock="next-module">
             {unlocked.copy}{' '}
@@ -80,7 +101,7 @@ async function LessonsList({ moduleKey }: { moduleKey: string }) {
           </p>
         )
         : null}
-      <h2 className="ppg-list-title">{t('list')}</h2>
+      {heading ? <h2 className="ppg-list-title">{t('list')}</h2> : null}
       {state.status === 'ok' && state.lessons && state.lessons.length > 0
         ? (
           <div className="ppg-hub-grid">
@@ -92,16 +113,13 @@ async function LessonsList({ moduleKey }: { moduleKey: string }) {
                   heading={`${row.order_index}. ${pick(row.title_th, row.title_en)}`}
                   body={pick(row.what_learn_th, row.what_learn_en)}
                   status="available"
+                  headingLevel="h2"
                 />
               ))}
           </div>
         )
         : null}
-      {state.status === 'empty' ? <p>{t('states.empty')} {state.detail}</p> : null}
-      {state.status === 'error' ? <p>{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'denied' ? <p>{t('states.denied')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p>{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p>{t('states.notConfigured')} {state.detail}</p> : null}
+      {stateCopy ? <p className="ppg-state-line">{stateCopy}</p> : null}
       {ctx.steps.find((s) => s.key === 'mission')?.state !== 'locked'
         ? (
           <p>
@@ -121,28 +139,64 @@ async function LessonsList({ moduleKey }: { moduleKey: string }) {
   )
 }
 
-async function ChapterOverview({ chapterKey }: { chapterKey: string }) {
+async function ChapterOverview({
+  chapterKey,
+  state,
+}: {
+  chapterKey: string
+  state: ChapterTestState
+}) {
   const t = await getTranslations('chapterTest')
   const tL = await getTranslations('lesson')
+  const tM = await getTranslations('mission')
   const locale = await getLocale()
-  const state = await readChapterTestStateViaRpc(chapterKey)
   // #75: the Chapter's CAI lessons are reachable from the overview. The same
   // server-side visibility rule decides the rows (a locked chapter returns
   // `[]`, never a hidden link).
   const lessons = await readLessonsViaRpc(chapterKey)
   const slides = await readLessonSlidesViaTable(chapterKey)
+  // The Knowledge Mission entry: the SAME challenge reads the module page
+  // uses decide availability (the server's own lock/gate read) and the
+  // learner's OWN `complete` Mission row decides the status label.
+  const challengeCtx = buildChallengeContext(chapterKey, await readChallengeReads(chapterKey))
+  const missionStep = challengeCtx.steps.find((step) => step.key === 'mission')
+  const missionState = challengeCtx.completed
+    ? 'done'
+    : missionStep?.state === 'open'
+      ? 'available'
+      : 'locked'
+  const missionStatusCopy =
+    missionState === 'done'
+      ? tM('overviewStatusDone')
+      : missionState === 'available'
+        ? tM('overviewStatusAvailable')
+        : tM('overviewStatusLocked')
+  const missionLinkOpen = missionStep?.state !== 'locked'
   const pickText = (th: string | undefined, en: string | undefined) =>
     locale === 'th' ? (th ?? en ?? '') : (en ?? th ?? '')
   const preAttempts = state.pre?.attempts ?? 0
   const postAttempts = state.post?.attempts ?? 0
+  const stateCopy =
+    state.status === 'ok' ? null
+      : state.status === 'locked' ? t('states.locked')
+        : state.status === 'denied' ? t('states.denied')
+          : state.status === 'empty' ? t('states.empty')
+            : state.status === 'unauthorized' ? t('states.unauthorized')
+              : state.status === 'not-configured' ? t('states.notConfigured')
+                : t('states.error')
   return (
     <section aria-label={t('label')} className="ppg-page-wrap">
       <header className="ppg-chapter-head">
         <h1 className="ppg-heading ppg-heading-text">
-          {state.status === 'ok' ? pickText(state.title_th, state.title_en) : t('overviewTitle')}
+          {state.status === 'ok'
+            ? (pickText(state.title_th, state.title_en) || t('overviewTitle'))
+            : t('overviewTitle')}
         </h1>
-        <p className="ppg-card-text ppg-chapter-intro">{t('overviewIntro')}</p>
+        {state.status === 'ok'
+          ? <p className="ppg-card-text ppg-chapter-intro">{t('overviewIntro')}</p>
+          : null}
       </header>
+      {stateCopy ? <p className="ppg-state-line">{stateCopy}</p> : null}
       {lessons.status === 'ok' && lessons.lessons && lessons.lessons.length > 0
         ? (
           <section className="ppg-chapter-lessons" aria-labelledby="ppg-chapter-lessons-title">
@@ -181,6 +235,31 @@ async function ChapterOverview({ chapterKey }: { chapterKey: string }) {
           </section>
         )
         : null}
+      <section className="ppg-chapter-tests" aria-labelledby="ppg-chapter-mission-title">
+        <article
+          className="ppg-chapter-test-card"
+          data-ppg-chapter-mission={chapterKey}
+          data-ppg-mission-status={missionState}
+        >
+          <div className="ppg-chapter-test-head">
+            <h2 id="ppg-chapter-mission-title" className="ppg-chapter-test-title">
+              {tM('overviewHeading')}
+            </h2>
+            <span className="ppg-chapter-test-status">{missionStatusCopy}</span>
+          </div>
+          <p className="ppg-card-text">{tM('overviewIntro')}</p>
+          {missionLinkOpen
+            ? (
+              <Link
+                className="ppg-chapter-test-action"
+                href={{ pathname: '/course/[moduleKey]/mission', params: { moduleKey: chapterKey } }}
+              >
+                {tM('overviewLink')}
+              </Link>
+            )
+            : null}
+        </article>
+      </section>
       {state.status === 'ok' ? (
         <section className="ppg-chapter-tests" aria-label={t('overviewTitle')}>
           <article className="ppg-chapter-test-card" data-ppg-chapter-test="pre">
@@ -254,18 +333,30 @@ async function ChapterOverview({ chapterKey }: { chapterKey: string }) {
 }
 
 export default async function ModulePage({ params }: { params: Promise<{ moduleKey: string }> }) {
-  const t = await getTranslations('lesson')
   const { moduleKey } = await params
+  if (!isModuleKey(moduleKey)) notFound()
   if (isChapterKey(moduleKey)) {
+    const state = await readChapterTestStateViaRpc(moduleKey)
+    if (state.status === 'not-found') notFound()
+    const t = await getTranslations('lesson')
     return (
-      <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
-        <ChapterOverview chapterKey={moduleKey} />
+      <Suspense fallback={<p>{t('fallbackSuspense')}</p>}>
+        <ChapterOverview chapterKey={moduleKey} state={state} />
       </Suspense>
     )
   }
+  const map = await readCourseMapViaRpc()
+  const mapRow = map.status === 'ok'
+    ? (map.modules ?? []).find((module) => module.module_key === moduleKey)
+    : undefined
+  const locale = await getLocale()
+  const heading = mapRow
+    ? (locale === 'th' ? mapRow.title_th : mapRow.title_en)
+    : null
+  const t = await getTranslations('lesson')
   return (
-    <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
-      <LessonsList moduleKey={moduleKey} />
+    <Suspense fallback={<p>{t('fallbackSuspense')}</p>}>
+      <LessonsList moduleKey={moduleKey} heading={heading} locked={mapRow?.lock_state === 'locked'} />
     </Suspense>
   )
 }
