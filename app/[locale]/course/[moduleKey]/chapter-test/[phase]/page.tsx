@@ -1,16 +1,17 @@
 import { Suspense } from 'react'
 
+import { notFound } from 'next/navigation'
 import { getLocale, getTranslations } from 'next-intl/server'
 import { Link } from '../../../../../../lib/i18n/routing'
 
-import { readChapterTestStateViaRpc } from '../../../../../../lib/sup/chapterTest'
+import { readChapterTestStateViaRpc, type ChapterTestState } from '../../../../../../lib/sup/chapterTest'
 import { isChapterKey, isChapterTestPhase, type ChapterTestPhase } from '../../../../../../lib/chapterTest'
 import { Badge } from '../../../../../../components/Badge'
 import { StatusPill } from '../../../../../../components/StatusPill'
 
 /**
  * Ticket #74: the Chapter pre-test and post-test screens. The page reads the
- * state through the session JWT — both banks (prompts + options, never the
+ * state through the session JWT, both banks (prompts + options, never the
  * answer key), the caller's own attempt scores (first = research measure,
  * best = gate) and the latest per-question feedback. A form posts to
  * `/api/chapter-test/submit`, which scores server-side and redirects back
@@ -25,35 +26,52 @@ function pick(locale: string, th: string | undefined, en: string | undefined) {
   return locale === 'th' ? (th ?? en ?? '') : (en ?? th ?? '')
 }
 
-async function TestScreen({ chapterKey, phase }: { chapterKey: string; phase: ChapterTestPhase }) {
+async function TestScreen({
+  chapterKey,
+  phase,
+  state,
+}: {
+  chapterKey: string
+  phase: ChapterTestPhase
+  state: ChapterTestState
+}) {
   const t = await getTranslations('chapterTest')
   const locale = await getLocale()
 
-  if (!isChapterKey(chapterKey) || !isChapterTestPhase(phase)) {
-    return (
-      <section className="ppg-page-wrap">
-        <p className="ppg-state-line">{t('states.invalidPhase')}</p>
-        <Link className="ppg-link" href="/course">{t('linkMap')}</Link>
-      </section>
-    )
-  }
-
-  const state = await readChapterTestStateViaRpc(chapterKey)
   if (state.status !== 'ok') {
     const copy =
-      state.status === 'denied'
-        ? t('states.denied')
-        : state.status === 'unauthorized'
-          ? t('states.unauthorized')
-          : state.status === 'not-configured'
-            ? t('states.notConfigured')
-            : state.status === 'empty'
-              ? t('states.empty')
-              : t('states.error')
+      state.status === 'locked'
+        ? t('states.locked')
+        : state.status === 'denied'
+          ? t('states.denied')
+          : state.status === 'unauthorized'
+            ? t('states.unauthorized')
+            : state.status === 'not-configured'
+              ? t('states.notConfigured')
+              : state.status === 'empty'
+                ? t('states.empty')
+                : t('states.error')
     return (
-      <section className="ppg-page-wrap">
-        <p className="ppg-state-line">{copy} {state.detail}</p>
-        <Link className="ppg-link" href="/course">{t('linkMap')}</Link>
+      <section className="ppg-page-wrap" aria-label={t('label')}>
+        <div className="ppg-gallery-head">
+          <div>
+            <h1 className="ppg-heading ppg-heading-text ppg-gallery-title">
+              {phase === 'pre' ? t('preTitle') : t('postTitle')}
+            </h1>
+          </div>
+        </div>
+        <p className="ppg-state-line">{copy}</p>
+        <p>
+          <Link
+            className="ppg-link"
+            href={{ pathname: '/course/[moduleKey]' as const, params: { moduleKey: chapterKey } }}
+          >
+            {t('backToChapter')}
+          </Link>
+        </p>
+        <p>
+          <Link className="ppg-link" href="/course">{t('linkMap')}</Link>
+        </p>
       </section>
     )
   }
@@ -207,11 +225,14 @@ export default async function ChapterTestPage({
 }: {
   params: Promise<{ moduleKey: string; phase: string }>
 }) {
-  const t = await getTranslations('chapterTest')
   const { moduleKey, phase } = await params
+  if (!isChapterKey(moduleKey) || !isChapterTestPhase(phase)) notFound()
+  const state = await readChapterTestStateViaRpc(moduleKey)
+  if (state.status === 'not-found') notFound()
+  const t = await getTranslations('chapterTest')
   return (
-    <Suspense fallback={<div>{t('states.error')}</div>}>
-      <TestScreen chapterKey={moduleKey} phase={phase as ChapterTestPhase} />
+    <Suspense fallback={<p>{t('label')}</p>}>
+      <TestScreen chapterKey={moduleKey} phase={phase} state={state} />
     </Suspense>
   )
 }

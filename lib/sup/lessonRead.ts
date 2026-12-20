@@ -2,6 +2,8 @@ import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
 
+import { isLessonKey } from '../contentKeys'
+
 /**
  * PPGA #141 lesson read claim server read/write.
  *
@@ -21,6 +23,8 @@ export interface LessonReadClaimResult {
 }
 
 export async function readOwnLessonReadAward(lessonKey: string): Promise<boolean> {
+  if (!isLessonKey(lessonKey)) return false
+
   const sup = await createSupaSessionClient()
   if (!sup) return false
 
@@ -41,6 +45,9 @@ export async function readOwnLessonReadAward(lessonKey: string): Promise<boolean
 }
 
 export async function claimLessonReadViaRpc(lessonKey: string): Promise<LessonReadClaimResult> {
+  if (!isLessonKey(lessonKey))
+    return { status: 'denied', detail: 'lesson key not in the seeded shape' }
+
   const sup = await createSupaSessionClient()
   if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
 

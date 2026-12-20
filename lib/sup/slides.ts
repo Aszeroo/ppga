@@ -2,6 +2,8 @@ import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
 
+import { isModuleKey } from '../contentKeys'
+
 /**
  * Lesson slide gallery read: the ordered slide catalog for one chapter.
  *
@@ -40,6 +42,9 @@ export async function readLessonSlidesViaTable(moduleKey: string): Promise<Slide
 
   const { data: session } = await sup.auth.getSession()
   if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+
+  if (!isModuleKey(moduleKey))
+    return { status: 'denied', detail: 'module key not in the seeded shape' }
 
   const { data, error } = await sup
     .from('ppg_lesson_slides')

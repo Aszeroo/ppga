@@ -1,9 +1,10 @@
 import { Suspense } from 'react'
 
+import { notFound } from 'next/navigation'
 import { getLocale, getTranslations } from 'next-intl/server'
 import { Link } from '../../../../../lib/i18n/routing'
 
-import { readLessonsViaRpc } from '../../../../../lib/sup/curriculum'
+import { readCourseMapViaRpc, readLessonsViaRpc, type LessonsState } from '../../../../../lib/sup/curriculum'
 import { readLessonStepsViaRpc } from '../../../../../lib/sup/lessonSteps'
 import { readSelfCheckQuestionsViaRpc } from '../../../../../lib/sup/xp'
 import { readOwnProfile } from '../../../../../lib/sup/profile'
@@ -12,6 +13,7 @@ import { readChallengeReads } from '../../../../../lib/sup/challenge'
 import { readChapterTestStateViaRpc } from '../../../../../lib/sup/chapterTest'
 import { readLessonSlidesViaTable } from '../../../../../lib/sup/slides'
 import { resolveLessonSteps } from '../../../../../lib/lessonSteps'
+import { findLessonInModule, isLessonKey, isModuleKey, lessonBelongsToModule } from '../../../../../lib/contentKeys'
 import { buildChallengeContext, ledgerEvent, ledgerEventAttr } from '../../../../../lib/challengeStages'
 import { LessonPlayer } from '../../../../../components/LessonPlayer'
 import { SelfCheckPanel } from '../../../../../components/SelfCheckPanel'
@@ -27,7 +29,7 @@ import { SelfCheckPanel } from '../../../../../components/SelfCheckPanel'
  *
  * #75 adds the ordered step model. The page reads `ppg_lesson_steps`
  * (objective -> explanation -> example -> check -> summary; the RPC projects
- * prompts + options only — the answer key and the pre-answer explanation
+ * prompts + options only, the answer key and the pre-answer explanation
  * stay server-side) and renders the `LessonPlayer` with the localized,
  * client-safe steps. The player is a Client Component but its first step and
  * its "read all steps" fallback are server-rendered, so a no-JavaScript
@@ -51,38 +53,49 @@ import { SelfCheckPanel } from '../../../../../components/SelfCheckPanel'
 export const dynamic = 'force-dynamic'
 
 // fallow-ignore-next-line complexity
-async function LessonView({ moduleKey, lessonKey }: { moduleKey: string; lessonKey: string }) {
+async function LessonView({
+  moduleKey,
+  lessonKey,
+  state,
+  moduleLocked,
+}: {
+  moduleKey: string
+  lessonKey: string
+  state: LessonsState
+  moduleLocked: boolean
+}) {
   const t = await getTranslations('lesson')
   const tNav = await getTranslations('nav')
   const tS = await getTranslations('selfcheck')
   const tC = await getTranslations('challenge')
   const tSlides = await getTranslations('slides')
   const locale: 'th' | 'en' = (await getLocale()) === 'th' ? 'th' : 'en'
+  const row = state.status === 'ok'
+    ? findLessonInModule(state.lessons ?? [], moduleKey, lessonKey)
+    : null
   // One parallel wave for the independent reads; only the fallback Self-Check
   // bank depends on whether the lesson has step rows.
-  const [state, chapter, slides, stepState, challengeReads, profile] = await Promise.all([
-    readLessonsViaRpc(moduleKey),
+  const [chapter, slides, stepState, challengeReads, profile] = await Promise.all([
     readChapterTestStateViaRpc(moduleKey),
     readLessonSlidesViaTable(moduleKey),
-    readLessonStepsViaRpc(lessonKey),
+    row ? readLessonStepsViaRpc(lessonKey) : Promise.resolve(null),
     readChallengeReads(moduleKey),
     readOwnProfile(),
   ])
-  const row = state.lessons?.find((l) => l.lesson_key === lessonKey)
   const pick = (th: string, en: string) => (locale === 'th' ? th : en)
   const chapterTitle = chapter.status === 'ok'
-    ? pick(chapter.title_th ?? moduleKey, chapter.title_en ?? moduleKey)
-    : moduleKey
-  const lessonCount = state.lessons?.length ?? 0
+    ? (pick(chapter.title_th ?? '', chapter.title_en ?? '') || null)
+    : null
+  const lessonCount = state.status === 'ok' ? state.lessons?.length ?? 0 : 0
 
-  const steps = resolveLessonSteps(row, stepState.status === 'ok' ? stepState.steps ?? [] : [], locale)
-  const hasStepRows = stepState.status === 'ok' && (stepState.steps?.length ?? 0) > 0
+  const steps = resolveLessonSteps(row, stepState?.status === 'ok' ? stepState.steps ?? [] : [], locale)
+  const hasStepRows = Boolean(row) && stepState?.status === 'ok' && (stepState.steps?.length ?? 0) > 0
 
   // CAI lessons never read the Self-Check bank: mini-checks are formative and
   // the Self-Check path gates progression and awards XP.
   const [questions, readAwardedRow] = await Promise.all([
-    hasStepRows ? Promise.resolve(null) : readSelfCheckQuestionsViaRpc(lessonKey),
-    profile.status === 'ok' && profile.row?.role === 'learner'
+    hasStepRows || !row ? Promise.resolve(null) : readSelfCheckQuestionsViaRpc(lessonKey),
+    profile.status === 'ok' && profile.row?.role === 'learner' && row
       ? readOwnLessonReadAward(lessonKey)
       : Promise.resolve(false),
   ])
@@ -95,42 +108,67 @@ async function LessonView({ moduleKey, lessonKey }: { moduleKey: string; lessonK
   // without a click; nothing is awarded on render.
   const claimable = profile.status === 'ok' && profile.row?.role === 'learner'
   const readAwarded = claimable ? readAwardedRow : false
+  const stateCopy =
+    state.status === 'empty'
+      ? (moduleLocked ? t('states.locked') : t('states.empty'))
+      : state.status === 'error' ? t('states.error')
+        : state.status === 'denied' ? t('states.denied')
+          : state.status === 'unauthorized' ? t('states.unauthorized')
+            : state.status === 'not-configured' ? t('states.notConfigured')
+              : null
+  const questionsCopy =
+    questions && questions.status !== 'ok'
+      ? questions.status === 'empty' ? tS('states.empty')
+        : questions.status === 'error' ? tS('states.error')
+          : questions.status === 'denied' ? tS('states.denied')
+            : questions.status === 'unauthorized' ? tS('states.unauthorized')
+              : questions.status === 'not-configured' ? tS('states.notConfigured')
+                : null
+      : null
   return (
     <section aria-label={t('viewTitle')} className="ppg-page-wrap">
-      {row
-        ? (
-          <header className="ppg-lesson-head">
-            <nav className="ppg-lesson-breadcrumb" aria-label={t('viewTitle')}>
-              <Link className="ppg-lesson-breadcrumb-link" href="/course">{tNav('course')}</Link>
-              <span className="ppg-lesson-breadcrumb-sep" aria-hidden="true">/</span>
-              <Link
-                className="ppg-lesson-breadcrumb-link"
-                href={{ pathname: '/course/[moduleKey]', params: { moduleKey } }}
-              >
-                {chapterTitle}
-              </Link>
-              <span className="ppg-lesson-breadcrumb-sep" aria-hidden="true">/</span>
-              <span className="ppg-lesson-breadcrumb-current" aria-current="page">
-                {pick(row.title_th, row.title_en)}
-              </span>
-            </nav>
-            <h1 className="ppg-heading ppg-heading-text ppg-lesson-title">
-              {pick(row.title_th, row.title_en)}
-            </h1>
+      <header className="ppg-lesson-head">
+        <nav className="ppg-lesson-breadcrumb" aria-label={t('viewTitle')}>
+          <Link className="ppg-lesson-breadcrumb-link" href="/course">{tNav('course')}</Link>
+          {chapterTitle
+            ? (
+              <>
+                <span className="ppg-lesson-breadcrumb-sep" aria-hidden="true">/</span>
+                <Link
+                  className="ppg-lesson-breadcrumb-link"
+                  href={{ pathname: '/course/[moduleKey]', params: { moduleKey } }}
+                >
+                  {chapterTitle}
+                </Link>
+              </>
+            )
+            : null}
+          {row
+            ? (
+              <>
+                <span className="ppg-lesson-breadcrumb-sep" aria-hidden="true">/</span>
+                <span className="ppg-lesson-breadcrumb-current" aria-current="page">
+                  {pick(row.title_th, row.title_en)}
+                </span>
+              </>
+            )
+            : null}
+        </nav>
+        <h1 className="ppg-heading ppg-heading-text ppg-lesson-title">
+          {row ? pick(row.title_th, row.title_en) : t('viewTitle')}
+        </h1>
+        {row
+          ? (
             <p className="ppg-lesson-meta">
               {t('lessonOf', { current: row.order_index, total: lessonCount })}
             </p>
-          </header>
-        )
-        : null}
-      {steps.length > 0
+          )
+          : null}
+      </header>
+      {row && steps.length > 0
         ? <LessonPlayer lessonKey={lessonKey} steps={steps} locale={locale} readAwarded={readAwarded} claimable={claimable} />
         : null}
-      {state.status === 'empty' ? <p>{t('states.empty')} {state.detail}</p> : null}
-      {state.status === 'error' ? <p>{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'denied' ? <p>{t('states.denied')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p>{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p>{t('states.notConfigured')} {state.detail}</p> : null}
+      {stateCopy ? <p className="ppg-state-line">{stateCopy}</p> : null}
 
       {questions && questions.status === 'ok' && questions.questions ? (
         <SelfCheckPanel
@@ -144,7 +182,7 @@ async function LessonView({ moduleKey, lessonKey }: { moduleKey: string; lessonK
           sectionLabel={tS('section')}
           submitLabel={tS('submitLabel')}
           // The REAL ledger row decides the outcome card: no `self_check_pass`
-          // row, no correct card — the retry card frames every other state.
+          // row, no correct card, the retry card frames every other state.
           outcome={checkEvent ? 'correct' : 'retry'}
           outcomeCopy={tS('passState')}
           retryCopy={tS('retryHint')}
@@ -158,11 +196,7 @@ async function LessonView({ moduleKey, lessonKey }: { moduleKey: string; lessonK
           badgeNote={tS('badgeNote')}
         />
       ) : null}
-      {questions && questions.status === 'empty' ? <p>{tS('states.empty')} {questions.detail}</p> : null}
-      {questions && questions.status === 'error' ? <p>{tS('states.error')} {questions.detail}</p> : null}
-      {questions && questions.status === 'denied' ? <p>{tS('states.denied')} {questions.detail}</p> : null}
-      {questions && questions.status === 'unauthorized' ? <p>{tS('states.unauthorized')} {questions.detail}</p> : null}
-      {questions && questions.status === 'not-configured' ? <p>{tS('states.notConfigured')} {questions.detail}</p> : null}
+      {questionsCopy ? <p className="ppg-state-line">{questionsCopy}</p> : null}
       <div className="ppg-lesson-footer">
         {slides.status === 'ok' && slides.slides && slides.slides.length > 0
           ? (
@@ -179,11 +213,32 @@ async function LessonView({ moduleKey, lessonKey }: { moduleKey: string; lessonK
 }
 
 export default async function LessonPage({ params }: { params: Promise<{ moduleKey: string; lessonKey: string }> }) {
-  const t = await getTranslations('lesson')
   const { moduleKey, lessonKey } = await params
+  if (!isModuleKey(moduleKey) || !isLessonKey(lessonKey) || !lessonBelongsToModule(moduleKey, lessonKey)) {
+    notFound()
+  }
+  // Verify the parent module and the lesson row before the Suspense boundary
+  // so a missing or cross-parent URL returns the Thai 404 instead of a 200.
+  const map = await readCourseMapViaRpc()
+  if (map.status === 'ok' && !(map.modules ?? []).some((module) => module.module_key === moduleKey)) {
+    notFound()
+  }
+  const mapRow = map.status === 'ok'
+    ? (map.modules ?? []).find((module) => module.module_key === moduleKey)
+    : undefined
+  const state = await readLessonsViaRpc(moduleKey)
+  if (state.status === 'ok' && !findLessonInModule(state.lessons ?? [], moduleKey, lessonKey)) {
+    notFound()
+  }
+  const t = await getTranslations('lesson')
   return (
-    <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
-      <LessonView moduleKey={moduleKey} lessonKey={lessonKey} />
+    <Suspense fallback={<p>{t('fallbackSuspense')}</p>}>
+      <LessonView
+        moduleKey={moduleKey}
+        lessonKey={lessonKey}
+        state={state}
+        moduleLocked={mapRow?.lock_state === 'locked'}
+      />
     </Suspense>
   )
 }
