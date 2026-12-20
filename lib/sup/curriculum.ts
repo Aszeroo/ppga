@@ -4,6 +4,8 @@ import { createSupaSessionClient } from './sessionClient'
 
 import { z } from 'zod'
 
+import { isModuleKey } from '../contentKeys'
+
 /**
  * Ticket #9 curriculum server module: the Course map read (modules + their
  * real LOCK states), the module detail read (lessons), and the publication
@@ -169,7 +171,7 @@ export async function readLessonsViaRpc(moduleKey: string): Promise<LessonsState
   const { data: session } = await sup.auth.getSession()
   if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
 
-  if (!contentKeySchema.safeParse(moduleKey).success)
+  if (!isModuleKey(moduleKey))
     return { status: 'denied', detail: 'module key not in the seeded shape (module-NN | chapter-NN)' }
 
   const { data, error } = await sup.rpc(

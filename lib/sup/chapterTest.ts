@@ -54,7 +54,7 @@ export interface ChapterTestPhaseState {
 }
 
 export interface ChapterTestState {
-  status: 'ok' | 'empty' | 'error' | 'denied' | 'not-configured' | 'unauthorized'
+  status: 'ok' | 'empty' | 'error' | 'denied' | 'locked' | 'not-found' | 'not-configured' | 'unauthorized'
   detail?: string
   chapterKey?: string
   courseKey?: string
@@ -89,13 +89,13 @@ export interface ChapterTestSubmitResult {
 /** The session client factory (the shipped #8/#15 pattern). Missing env
  * yields null so the page shows "not-configured" instead of crashing. */
 
-function mapError(message: string): { status: 'denied' | 'error'; detail: string } {
+function mapError(message: string): { status: 'denied' | 'locked' | 'not-found' | 'error'; detail: string } {
   const m = message.toLowerCase()
+  if (m.includes('chapter_missing')) return { status: 'not-found', detail: message }
+  if (m.includes('chapter_locked')) return { status: 'locked', detail: message }
   if (
     m.includes('gate_closed') ||
     m.includes('chapter_denied') ||
-    m.includes('chapter_missing') ||
-    m.includes('chapter_locked') ||
     m.includes('permission_denied')
   )
     return { status: 'denied', detail: message }

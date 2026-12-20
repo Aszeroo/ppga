@@ -14,16 +14,16 @@ import { type StageNodeProps } from '../../../components/StageNode'
 
 /**
  * Ticket #44 (#41 stage 3) Course Map as a STAGE MAP: the 11 Modules as an
- * ordered pixel road inside the Shell — every stage carries its real
+ * ordered pixel road inside the Shell, every stage carries its real
  * `cleared | open | locked` state read SERVER-SIDE (`ppg_course_map` speaks
- * the linear rule's open/locked; the learner's OWN `complete` Mission rows —
- * the same authority the rule reads — speak cleared; the merge is the pure
+ * the linear rule's open/locked; the learner's OWN `complete` Mission rows,
+ * the same authority the rule reads, speak cleared; the merge is the pure
  * `lib/courseStages.ts`). Locked stages are visible AND semantically locked
  * (stripes + copy + `aria-disabled`, never a colour-only cue, never hidden,
  * never fake-unlocked); the map always names the real next stage (the first
  * OPEN node + the continue band). No rule, no schema: the DATABASE's own
  * unlock state is the whole story. `force-dynamic` because the reads carry
- * the session JWT — `next build` must never pre-render someone else's map.
+ * the session JWT, `next build` must never pre-render someone else's map.
  */
 export const dynamic = 'force-dynamic'
 
@@ -84,27 +84,37 @@ async function CourseStageMap() {
         : { pathname: '/course/[moduleKey]' as const, params: { moduleKey: stage.module_key } },
   }))
 
+  const viewStateCopy =
+    view.status === 'empty' ? t('states.empty')
+      : view.status === 'error' ? t('states.error')
+        : view.status === 'denied' ? t('states.denied')
+          : view.status === 'unauthorized' ? t('states.unauthorized')
+            : view.status === 'not-configured' ? t('states.notConfigured')
+              : null
+
   return (
     <section aria-label={t('mapLabel')} className="ppg-page-wrap">
+      {/** PPGA #52: the gallery's `#s-map` composition, the centered
+       * pixel title, the cleared-stages card, the continue band riding
+       * the ONE `.ppg-cta` face of this context, and the 760px stage
+       * road with the ↓ connectors + glow on the current stage (all in
+       * `app/globals.css`, the components carry the semantics only). */}
+      <div className="ppg-map-head">
+        <h1 className="ppg-heading ppg-heading-text ppg-map-title">{t('title')}</h1>
+        {view.status === 'ok' ? (
+          <div className="ppg-map-progress">
+            <p className="ppg-card-text">
+              {t('progressCleared')}{' '}
+              <span className="ppg-xp-numeral">
+                {view.cleared} / {view.total}
+              </span>
+            </p>
+            <ProgressBar value={view.cleared} max={view.total} label={t('progressCleared')} />
+          </div>
+        ) : null}
+      </div>
       {view.status === 'ok' ? (
         <>
-          {/** PPGA #52: the gallery's `#s-map` composition — the centered
-           * pixel title, the cleared-stages card, the continue band riding
-           * the ONE `.ppg-cta` face of this context, and the 760px stage
-           * road with the ↓ connectors + glow on the current stage (all in
-           * `app/globals.css` — the components carry the semantics only). */}
-          <div className="ppg-map-head">
-            <h1 className="ppg-heading ppg-heading-text ppg-map-title">{t('title')}</h1>
-            <div className="ppg-map-progress">
-              <p className="ppg-card-text">
-                {t('progressCleared')}{' '}
-                <span className="ppg-xp-numeral">
-                  {view.cleared} / {view.total}
-                </span>
-              </p>
-              <ProgressBar value={view.cleared} max={view.total} label={t('progressCleared')} />
-            </div>
-          </div>
           {view.next ? (
             <p className="ppg-stage-direction" data-ppg-stage-direction="next">
               {t('continueStage')}{' '}
@@ -145,13 +155,9 @@ async function CourseStageMap() {
         </>
       ) : null}
       {chapterData.status !== 'ok' && view.status === 'ok' ? (
-        <p className="ppg-state-line">{t('chapterStatus.unavailable')} {chapterData.detail}</p>
+        <p className="ppg-state-line">{t('chapterStatus.unavailable')}</p>
       ) : null}
-      {view.status === 'empty' ? <p>{t('states.empty')} {view.detail}</p> : null}
-      {view.status === 'error' ? <p>{t('states.error')} {view.detail}</p> : null}
-      {view.status === 'denied' ? <p>{t('states.denied')} {view.detail}</p> : null}
-      {view.status === 'unauthorized' ? <p>{t('states.unauthorized')} {view.detail}</p> : null}
-      {view.status === 'not-configured' ? <p>{t('states.notConfigured')} {view.detail}</p> : null}
+      {viewStateCopy ? <p className="ppg-state-line">{viewStateCopy}</p> : null}
     </section>
   )
 }
