@@ -81,14 +81,38 @@ export async function readChapterProgressData(
     missionsQuery = missionsQuery.eq('learner_id', opts.learnerId)
   }
 
-  // Independent reads: one round-trip wave, not two.
-  const [attempts, missions] = await Promise.all([attemptsQuery, missionsQuery])
+  // One round-trip wave: every query is independent of the others.
+  const [attempts, missions, modules, learners, responses, retries] = await Promise.all([
+    attemptsQuery,
+    missionsQuery,
+    opts.roster
+      ? sup
+        .from('ppg_modules')
+        .select('module_key, order_index, title_th, title_en, course_key')
+        .like('module_key', 'chapter-%')
+        .order('order_index', { ascending: true })
+      : Promise.resolve(null),
+    opts.roster
+      ? sup
+        .from('ppg_profiles')
+        .select('id, student_id, full_name, role')
+        .eq('role', 'learner')
+        .order('student_id', { ascending: true })
+      : Promise.resolve(null),
+    opts.roster
+      ? sup
+        .from('ppg_posttest_responses')
+        .select('learner_id, instrument_version, score, submitted_at')
+      : Promise.resolve(null),
+    opts.roster
+      ? sup
+        .from('ppg_posttest_retry_attempts')
+        .select('learner_id, attempt_no, score, submitted_at')
+      : Promise.resolve(null),
+  ])
 
-  if (attempts.error || missions.error) {
-    return {
-      status: 'error',
-      detail: attempts.error?.message || missions.error?.message || 'chapter progress read failed',
-    }
+  for (const q of [attempts, missions, modules, learners, responses, retries]) {
+    if (q && q.error) return { status: 'error', detail: q.error.message }
   }
 
   const result: ChapterProgressData = {
@@ -99,31 +123,10 @@ export async function readChapterProgressData(
   }
 
   if (opts.roster) {
-    const [modules, learners, responses, retries] = await Promise.all([
-      sup
-        .from('ppg_modules')
-        .select('module_key, order_index, title_th, title_en, course_key')
-        .like('module_key', 'chapter-%')
-        .order('order_index', { ascending: true }),
-      sup
-        .from('ppg_profiles')
-        .select('id, student_id, full_name, role')
-        .eq('role', 'learner')
-        .order('student_id', { ascending: true }),
-      sup
-        .from('ppg_posttest_responses')
-        .select('learner_id, instrument_version, score, submitted_at'),
-      sup
-        .from('ppg_posttest_retry_attempts')
-        .select('learner_id, attempt_no, score, submitted_at'),
-    ])
-    for (const q of [modules, learners, responses, retries]) {
-      if (q.error) return { status: 'error', detail: q.error.message }
-    }
-    result.modules = (modules.data ?? []) as ChapterMetaRow[]
-    result.learners = (learners.data ?? []) as LearnerProfileRow[]
-    result.responses = (responses.data ?? []) as FinalTestResponseRow[]
-    result.retries = (retries.data ?? []) as FinalTestRetryRow[]
+    result.modules = (modules?.data ?? []) as ChapterMetaRow[]
+    result.learners = (learners?.data ?? []) as LearnerProfileRow[]
+    result.responses = (responses?.data ?? []) as FinalTestResponseRow[]
+    result.retries = (retries?.data ?? []) as FinalTestRetryRow[]
   }
 
   return result

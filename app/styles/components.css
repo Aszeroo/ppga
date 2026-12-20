@@ -1,0 +1,1867 @@
+/* ── Chapter overview: lesson card grid + test status cards ─────────────── */
+
+.ppg-chapter-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-chapter-intro {
+  margin: 0;
+  max-width: 72ch;
+  font-size: 1.02rem;
+  line-height: 1.65;
+  color: var(--ppg-muted);
+}
+
+.ppg-chapter-lessons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+}
+
+/* Lesson cards: 1 column on phones, 2 from 700px, 3 from 1280px. The
+ * `1fr` auto rows plus the stretched card give every tile equal height. */
+.ppg-lesson-card-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 1fr;
+  gap: var(--ppg-space-4);
+}
+
+@media (min-width: 700px) {
+  .ppg-lesson-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .ppg-lesson-card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.ppg-lesson-card-item {
+  display: flex;
+  min-width: 0;
+}
+
+/* The whole card is the link: `.ppg-lesson-card-link::after` stretches the
+ * title link's hit area over the surface. Hover / focus / press are all
+ * explicit, and the surface keeps a full border on every side. */
+.ppg-lesson-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ppg-space-3);
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-4);
+  box-shadow: var(--ppg-shadow-pixel-1);
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.ppg-lesson-card-numeral {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.6rem;
+  min-height: 2.6rem;
+  padding: var(--ppg-space-1);
+  box-sizing: border-box;
+  background-color: var(--ppg-pink-100);
+  color: var(--ppg-fg-heading);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-pink-300);
+  border-radius: var(--ppg-radius-1);
+  box-shadow: var(--ppg-shadow-pixel-1);
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.ppg-lesson-card-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+}
+
+.ppg-lesson-card-title {
+  margin: 0;
+  /* Thai body copy, not the pixel face: the display font's adjusted
+   * fallback broke words mid-syllable in the narrow card ("การเตรี/ยมตัว").
+   * The body face shapes and wraps Thai correctly at this width. */
+  font-family: var(--font-ppg-body);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--ppg-fg-heading);
+  text-wrap: pretty;
+}
+
+.ppg-lesson-card-link {
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: break-word;
+}
+
+/* The stretched hit area. Nothing else inside the card is interactive. */
+.ppg-lesson-card-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 1;
+}
+
+.ppg-lesson-card-summary {
+  margin: 0;
+  font-family: var(--font-ppg-body);
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--ppg-muted);
+  overflow-wrap: break-word;
+}
+
+.ppg-lesson-card-arrow {
+  flex: 0 0 auto;
+  align-self: center;
+  color: var(--ppg-fg-heading);
+  font-weight: 800;
+  font-size: 1.15rem;
+}
+
+@media (hover: hover) {
+  .ppg-lesson-card:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--ppg-shadow-pixel-3);
+    border-color: var(--ppg-blue-300);
+  }
+}
+
+.ppg-lesson-card:active {
+  transform: translateY(0);
+  box-shadow: var(--ppg-shadow-pixel-1);
+}
+
+.ppg-lesson-card:has(.ppg-lesson-card-link:focus-visible) {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-lesson-card-link:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppg-lesson-card,
+  .ppg-lesson-card:hover,
+  .ppg-lesson-card:active {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* Pre-test / post-test as two status cards, each with ONE inline action
+ * instead of two duplicated full-width CTA faces. */
+.ppg-chapter-tests {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ppg-space-4);
+}
+
+@media (min-width: 700px) {
+  .ppg-chapter-tests {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ppg-chapter-test-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+  min-width: 0;
+  box-sizing: border-box;
+  background-color: var(--ppg-bg-surface);
+  border-width: 3px;
+  border-style: solid;
+  border-color: var(--ppg-blue-300);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-4);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-chapter-test-card[data-ppg-chapter-test='post'] {
+  border-color: var(--ppg-pink-300);
+}
+
+.ppg-chapter-test-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-chapter-test-title {
+  margin: 0;
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 1.02rem;
+  line-height: 1.45;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-chapter-test-status {
+  flex: 0 0 auto;
+  padding: 2px var(--ppg-space-2);
+  background-color: var(--ppg-blue-100);
+  border-width: var(--ppg-border-1);
+  border-style: solid;
+  border-color: var(--ppg-blue-300);
+  border-radius: var(--ppg-radius-pill);
+  color: var(--ppg-muted);
+  font-family: var(--font-ppg-body);
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.ppg-chapter-test-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2) var(--ppg-space-4);
+  margin: 0;
+}
+
+.ppg-chapter-test-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ppg-chapter-test-metrics dt {
+  font-family: var(--font-ppg-body);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ppg-muted);
+}
+
+.ppg-chapter-test-metrics dd {
+  margin: 0;
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-chapter-test-action {
+  align-self: flex-start;
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ppg-space-1);
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  background-color: var(--ppg-pink-100);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-pink-300);
+  border-radius: var(--ppg-radius-pill);
+  box-shadow: var(--ppg-shadow-pixel-1);
+  color: var(--ppg-fg-heading);
+  font-family: var(--font-ppg-body);
+  font-size: 0.9rem;
+  font-weight: 800;
+  text-decoration: none;
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.ppg-chapter-test-action:hover {
+  background-color: var(--ppg-pink-200);
+}
+
+.ppg-chapter-test-action:active {
+  transform: translateY(1px);
+}
+
+.ppg-chapter-test-action:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppg-chapter-test-action {
+    transition: none;
+  }
+}
+
+/* ── Chapter slide gallery ──────────────────────────────────────────────── */
+
+/* The reader below the lesson/test cards: one large slide on the left (or on
+ * top under 1024px) and the controls + thumbnail strip beside it. The
+ * intrinsic 1600×893 ratio is repeated in CSS so every box is reserved
+ * before the WebP arrives; the image itself is `contain` inside that box. */
+.ppg-slide-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+  scroll-margin-top: 96px;
+}
+
+.ppg-slide-gallery-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-1);
+}
+
+.ppg-slide-gallery-intro {
+  margin: 0;
+  color: var(--ppg-muted);
+  font-family: var(--font-ppg-body);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.ppg-slide-gallery-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ppg-space-4);
+  align-items: start;
+}
+
+.ppg-slide-viewer {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1600 / 893;
+  box-sizing: border-box;
+  overflow: hidden;
+  background-color: var(--ppg-bg-surface);
+  border-width: 3px;
+  border-style: solid;
+  border-color: var(--ppg-blue-300);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-2);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-slide-viewer:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-slide-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: var(--ppg-radius-1);
+}
+
+.ppg-slide-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+  min-width: 0;
+}
+
+.ppg-slide-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-slide-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ppg-space-1);
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  box-sizing: border-box;
+  background-color: var(--ppg-pink-100);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-pink-300);
+  border-radius: var(--ppg-radius-pill);
+  box-shadow: var(--ppg-shadow-pixel-1);
+  color: var(--ppg-fg-heading);
+  font-family: var(--font-ppg-body);
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.ppg-slide-step:hover:not(:disabled) {
+  background-color: var(--ppg-pink-200);
+}
+
+.ppg-slide-step:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.ppg-slide-step:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-slide-step:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.ppg-slide-counter {
+  margin: 0;
+  color: var(--ppg-muted);
+  font-family: var(--font-ppg-body);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+/* Phones: a single scrolling row of thumbnails (the page itself never
+ * scrolls sideways — the strip owns its own overflow). */
+.ppg-slide-thumbs {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 var(--ppg-space-1);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 96px;
+  gap: var(--ppg-space-2);
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+}
+
+.ppg-slide-thumb-item {
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
+.ppg-slide-thumb {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 3px;
+  box-sizing: border-box;
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-1);
+  cursor: pointer;
+}
+
+.ppg-slide-thumb img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1600 / 893;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.ppg-slide-thumb:hover {
+  border-color: var(--ppg-blue-300);
+}
+
+.ppg-slide-thumb:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-slide-thumb[aria-current='true'] {
+  border-color: var(--ppg-pink-300);
+  outline: var(--ppg-border-2) solid var(--ppg-pink-300);
+  outline-offset: 1px;
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+/* Desktops keep the same one-column composition: the deck reads as a
+ * presentation (big slide, then a filmstrip), never as a narrow sidebar of
+ * two-up thumbnails that made the section taller than the slide. */
+@media (min-width: 1024px) {
+  .ppg-slide-thumbs {
+    grid-auto-columns: 132px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppg-slide-step {
+    transition: none;
+  }
+}
+
+/* ── Lesson header: breadcrumb + title + lesson position ────────────────── */
+
+.ppg-lesson-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-lesson-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--ppg-space-2);
+  font-family: var(--font-ppg-body);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ppg-muted);
+}
+
+.ppg-lesson-breadcrumb-link {
+  color: var(--ppg-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ppg-lesson-breadcrumb-link:hover {
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-lesson-breadcrumb-link:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-lesson-breadcrumb-sep {
+  color: var(--ppg-muted);
+}
+
+.ppg-lesson-breadcrumb-current {
+  color: var(--ppg-fg-heading);
+  overflow-wrap: anywhere;
+}
+
+.ppg-lesson-title {
+  margin: 0;
+}
+
+.ppg-lesson-meta {
+  margin: 0;
+  font-family: var(--font-ppg-body);
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ppg-muted);
+}
+
+/* ── CAI lesson player (#75) ────────────────────────────────────────────── */
+
+.ppg-lesson-player {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+  min-width: 0;
+}
+
+/* Mobile first: the step index is a horizontally scrollable chip row above
+ * the reading column. It never widens the page (the list owns the scroll). */
+.ppg-lesson-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ppg-space-3);
+  min-width: 0;
+}
+
+.ppg-lesson-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+}
+
+.ppg-step-index {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ppg-step-index-list {
+  display: flex;
+  gap: var(--ppg-space-2);
+  margin: 0;
+  padding: 0 0 var(--ppg-space-1);
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.ppg-step-index-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ppg-space-2);
+  flex: 0 0 auto;
+  white-space: nowrap;
+  cursor: pointer;
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-1);
+  box-shadow: var(--ppg-shadow-pixel-1);
+  color: var(--ppg-muted);
+  font-family: var(--font-ppg-body);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.ppg-step-index-item:hover {
+  background-color: var(--ppg-gray-100);
+}
+
+.ppg-step-index-item[aria-current='step'] {
+  background-color: var(--ppg-pink-100);
+  border-color: var(--ppg-pink-300);
+  color: var(--ppg-fg-heading);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-step-index-item:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-step-index-num {
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 0.7rem;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-step-index-kind {
+  line-height: 1.4;
+}
+
+.ppg-step-index-icon {
+  display: inline-flex;
+  align-items: center;
+  font-size: 1rem;
+  color: var(--ppg-muted);
+}
+
+.ppg-step-index-item[aria-current='step'] .ppg-step-index-icon {
+  color: var(--ppg-pink-500);
+}
+
+/* The small per-kind accent: decoration only, always beside the kind text. */
+.ppg-step-kind-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  flex: 0 0 auto;
+  border-width: var(--ppg-border-1);
+  border-style: solid;
+  border-radius: var(--ppg-radius-1);
+  background-color: var(--ppg-gray-100);
+  font-size: 1rem;
+}
+
+.ppg-step-kind-badge[data-ppg-kind='objective'] {
+  color: var(--ppg-pink-500);
+  background-color: var(--ppg-pink-100);
+  border-color: var(--ppg-pink-300);
+}
+
+.ppg-step-kind-badge[data-ppg-kind='explanation'] {
+  color: var(--ppg-blue-300);
+  background-color: var(--ppg-blue-100);
+  border-color: var(--ppg-blue-300);
+}
+
+.ppg-step-kind-badge[data-ppg-kind='example'] {
+  color: var(--ppg-purple);
+  background-color: var(--ppg-purple-tint);
+  border-color: var(--ppg-purple);
+}
+
+.ppg-step-kind-badge[data-ppg-kind='check'] {
+  color: var(--ppg-gold-deep);
+  background-color: var(--ppg-cream);
+  border-color: var(--ppg-gold);
+}
+
+.ppg-step-kind-badge[data-ppg-kind='summary'] {
+  color: var(--ppg-status-success);
+  background-color: var(--ppg-mint-tint);
+  border-color: var(--ppg-status-success);
+}
+
+/* The index is a MAP, not a legend: every step keeps the same quiet glyph
+ * colour, and the active step alone carries the pink (the rule below). The
+ * five kind colours made a six-item list look like five different states. */
+.ppg-step-index-icon[data-ppg-kind] { color: var(--ppg-muted); }
+
+/* Wide screens: sticky index beside the reading card. */
+@media (min-width: 1024px) {
+  .ppg-lesson-layout {
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: var(--ppg-space-5);
+    align-items: start;
+  }
+
+  .ppg-step-index {
+    position: sticky;
+    top: 96px;
+    max-height: calc(100vh - 112px);
+    overflow-y: auto;
+    padding-right: var(--ppg-space-1);
+  }
+
+  .ppg-step-index-list {
+    flex-direction: column;
+    overflow: visible;
+    padding: 0;
+  }
+
+  .ppg-step-index-item {
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .ppg-step-index-icon {
+    margin-left: auto;
+  }
+}
+
+/* The step content is the reader's ONE card surface. Scoped to the player so
+ * the shared `.ppg-card` class (plain prose on other pages) keeps its shipped
+ * face. Mobile-first: 16px padding on phones, 24px from the tablet width. */
+.ppg-lesson-player .ppg-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+  box-sizing: border-box;
+  min-width: 0;
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-3);
+  padding: var(--ppg-space-3);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+@media (min-width: 700px) {
+  .ppg-lesson-player .ppg-card {
+    padding: var(--ppg-space-4);
+  }
+}
+
+/* The reader's card gets a comfortable desktop gutter so the prose sits in
+ * the page rather than floating in a thin strip. */
+@media (min-width: 1024px) {
+  .ppg-lesson-player .ppg-card {
+    padding: var(--ppg-space-5);
+  }
+}
+
+/* The kind stays a visible, focusable `<h2>` for the focus move and the
+ * screen-reader announcement, but reads as a compact overline: small, muted,
+ * letter-spaced, and no longer competing with the body headings. */
+.ppg-lesson-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--ppg-space-2);
+  margin: 0;
+  font-family: var(--font-ppg-body);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ppg-muted);
+}
+
+.ppg-lesson-kicker:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+/* The "Step n / m · kind" status line sits tight under the progress bar; the
+ * card itself carries the reading rhythm. */
+.ppg-lesson-status {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ppg-muted);
+}
+
+/* Back / Next: one row that wraps instead of overflowing at 390. Scoped to
+ * the reader's own nav row so the mini-check CTA inside the card is not
+ * touched. */
+.ppg-lesson-nav {
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2);
+  margin-top: var(--ppg-space-1);
+}
+
+/* Back is not a second primary action: it keeps the CTA's footprint so the
+ * pair stays aligned, but wears the quiet secondary face. */
+.ppg-lesson-nav .ppg-btn-secondary {
+  min-height: 44px;
+  padding: var(--ppg-space-2) var(--ppg-space-4);
+  font-size: 16px;
+}
+
+.ppg-lesson-nav .ppg-btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* The two learning-path links (module + course map) are one compact footer
+ * row, not two widely spaced paragraphs. */
+.ppg-lesson-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ppg-space-2) var(--ppg-space-4);
+  margin: 0;
+}
+
+/* The mini-check reveal: only the learner's SELECTED option is painted, and
+ * only after the server's grade lands (the answer key never reaches the
+ * browser). Scoped under `.ppg-lesson-player` so it outranks the shared
+ * `:has(input:checked)` selected state. The result is also carried as text
+ * in the feedback region + the `data-ppg-mini-result` marker. */
+.ppg-lesson-player .ppg-sc-opt[data-ppg-mini-state='correct'] {
+  background-color: var(--ppg-mint-tint);
+  border-color: var(--ppg-status-success);
+}
+
+.ppg-lesson-player .ppg-sc-opt[data-ppg-mini-state='incorrect'] {
+  background-color: var(--ppg-pink-100);
+  border-color: var(--ppg-status-error);
+}
+
+.ppg-mini-feedback {
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-3);
+  font-family: var(--font-ppg-body);
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-mini-feedback[data-ppg-mini-result='correct'] {
+  background-color: var(--ppg-mint-tint);
+  border-color: var(--ppg-status-success);
+}
+
+.ppg-mini-feedback[data-ppg-mini-result='incorrect'] {
+  background-color: var(--ppg-pink-100);
+  border-color: var(--ppg-pink-300);
+}
+
+.ppg-mini-feedback-title {
+  margin: 0 0 var(--ppg-space-1);
+  font-weight: 700;
+}
+
+.ppg-mini-feedback-explain {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* The static "read all steps" fallback: collapsed by default, always in the
+ * server-rendered HTML, no answer keys. The summary is a real affordance:
+ * its native disclosure marker stays visible, it carries padding and a
+ * focus ring, and the collapsed block adds no empty vertical space. */
+.ppg-step-readall summary {
+  display: list-item;
+  list-style-position: inside;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  cursor: pointer;
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  border-radius: var(--ppg-radius-2);
+  font-family: var(--font-ppg-body);
+  font-weight: 700;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-step-readall summary:hover {
+  background-color: var(--ppg-gray-100);
+}
+
+.ppg-step-readall summary:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-step-readall[open] > summary {
+  margin-bottom: var(--ppg-space-2);
+}
+
+.ppg-step-readall-entry + .ppg-step-readall-entry {
+  margin-top: var(--ppg-space-3);
+}
+
+/* The fallback's own kind headings lose the browser's default block margin
+ * so an OPEN list reads with the same rhythm as the step card. */
+.ppg-step-readall-entry .ppg-heading {
+  margin: 0 0 var(--ppg-space-2);
+}
+
+/* Imported lesson prose: a comfortable reading measure, roomy line height,
+ * and block spacing owned by the wrapper (the blocks themselves stay at
+ * margin 0 so an adjacent sibling never doubles a gap). Token-only colours;
+ * `overflow-wrap` keeps a long Thai word or URL inside the card at 390. */
+.ppg-lesson-prose {
+  max-width: 70ch;
+  min-width: 0;
+  color: var(--ppg-fg-body);
+  font-family: var(--font-ppg-body);
+  font-size: 1.0625rem;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 1024px) {
+  .ppg-lesson-prose {
+    font-size: 1.125rem;
+  }
+}
+
+.ppg-prose-heading {
+  margin: 0;
+  color: var(--ppg-fg-heading);
+  /* Body font: the display face is ASCII-only and its square space leaves a
+   * wide gap after a "3." prefix in Thai headings. */
+  font-family: var(--font-ppg-body);
+  line-height: 1.4;
+}
+
+.ppg-prose-heading-2 {
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.ppg-prose-heading-3 {
+  font-size: 1.12rem;
+  font-weight: 700;
+}
+
+.ppg-prose-paragraph {
+  margin: 0;
+}
+
+.ppg-prose-list {
+  margin: 0;
+  padding-left: var(--ppg-space-4);
+}
+
+.ppg-prose-list > li + li {
+  margin-top: var(--ppg-space-1);
+}
+
+/* The source text keeps its own "1." / "2." prefix, so the browser must not
+ * add a second marker. */
+.ppg-prose-numbered {
+  padding-left: 0;
+  list-style: none;
+}
+
+/* Block spacing lives last so it beats the per-block `margin: 0` shorthand
+ * (same specificity, later wins). Paragraph-to-paragraph gets a small gap;
+ * a heading gets a clear section break above it. */
+.ppg-lesson-prose > * + * {
+  margin-top: 0.9em;
+}
+
+.ppg-lesson-prose > .ppg-prose-heading:not(:first-child) {
+  margin-top: 1.5em;
+}
+
+.ppg-lesson-prose .ppg-prose-list > li + li {
+  margin-top: 0.5em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppg-sc-opt,
+  .ppg-instr-opt {
+    transition-duration: 0s;
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * MISSIONS & SUBMISSIONS in the V3 gallery's own sections (`#s-mission`,
+ * `#s-submit`, the `#s-clear` win flavour) — PPGA #53 ──────────────────────
+ * The knowledge-mission CHALLENGE PANEL (the gallery's thick-bordered
+ * mission card + the 🎯 tile), the practical UPLOAD AREA (the drop face
+ * with its EMPTY / VALID / INVALID states + the always-visible rules), the
+ * append-only HISTORY tables, and the small secondary action face.
+ * EVERY class here is a NEW name on purpose (the #51 live-a11y allowance
+ * keys on the old names — fresh names keep the gate able to NAME this
+ * surface). It needs no allowance: every text pair is ink/near-black or
+ * muted on a SOLID pastel (ink on white 16.3, on cream 15.8, on mint-tint
+ * 15.6, on pink-100 15.0, muted on white 7.5) or on the two panel
+ * gradients the axe reports `incomplete` (the dashboard-hero precedent —
+ * worst-stop reads stay above 6.4). State rides the `data-ppg-*` marker +
+ * icon + COPY, never hue alone. The upload preview NEVER gates the POST —
+ * the server's magic-byte + size gate stays the only authority.
+ * ────────────────────────────────────────────────────────────────────────── */
+
+/* The knowledge/practical mission panel — the gallery's big `card strip
+ * bp6` mission card: the 5px-pink border + the 🎯 tile row. The two state
+ * washes are the stage road's OWN surfaces (#52's GRADIENT_BY_STATE values,
+ * var-only — NOT a second invented gradient; `locked` never renders here:
+ * the RPC returns no panel before the gate, so there is nothing to paint). */
+.ppg-mission-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+  border-width: 5px;
+  border-style: solid;
+  border-radius: var(--ppg-radius-3);
+  padding: var(--ppg-space-4);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-mission-panel[data-ppg-mission-panel='challenge'] {
+  border-color: var(--ppg-pink-300);
+  background-image: linear-gradient(180deg, var(--ppg-pink-100), var(--ppg-blue-100));
+}
+
+.ppg-mission-panel[data-ppg-mission-panel='success'],
+.ppg-mission-panel[data-ppg-mission-panel='clear'] {
+  border-color: var(--ppg-status-success);
+  background-image: linear-gradient(180deg, var(--ppg-mint-tint), var(--ppg-bg-surface));
+}
+
+/* The head row: the gallery's bouncing icon tile (held STILL — the brief's
+ * calm rule + no new motion to zero) + the heading + the state chip. */
+.ppg-mission-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ppg-space-3);
+}
+
+.ppg-mission-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  line-height: 1;
+  background-color: var(--ppg-pink-100);
+  border-width: 3px;
+  border-style: solid;
+  border-color: var(--ppg-pink-500);
+  border-radius: var(--ppg-radius-2);
+}
+
+/* The attempt/upload form: the option stack + the ONE CTA row, one rhythm
+ * (the `.ppg-sc-opt` rows are the Self-Check's shared option vocabulary). */
+.ppg-mission-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+}
+
+/* The practical upload area — the gallery's `#s-submit` drop face + its
+ * always-visible criteria list (`#s-mission`'s `#s-เกณฑ์` card idiom).
+ * EMPTY = white/blue + 📄; VALID = mint + success border + ✅ + the real
+ * name/size; INVALID = pink + error border + ⚠️ + the SAME rule copy the
+ * server denial speaks. `role=status` on the drop announces the flip. */
+.ppg-upload {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+}
+
+.ppg-drop {
+  box-sizing: border-box;
+  width: 100%;
+  text-align: center;
+  border-width: 4px;
+  border-style: solid;
+  border-radius: var(--ppg-radius-3);
+  padding: var(--ppg-space-5) var(--ppg-space-4);
+  background-color: var(--ppg-bg-surface);
+  border-color: var(--ppg-blue-300);
+}
+
+.ppg-drop[data-ppg-upload-state='valid'] {
+  background-color: var(--ppg-mint-tint);
+  border-color: var(--ppg-status-success);
+}
+
+.ppg-drop[data-ppg-upload-state='invalid'] {
+  background-color: var(--ppg-pink-100);
+  border-color: var(--ppg-status-error);
+}
+
+.ppg-drop-emoji {
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  margin-bottom: var(--ppg-space-2);
+}
+
+.ppg-drop[data-ppg-upload-state='valid'] .ppg-drop-emoji {
+  color: var(--ppg-status-success);
+}
+
+.ppg-drop[data-ppg-upload-state='invalid'] .ppg-drop-emoji {
+  color: var(--ppg-status-error);
+}
+
+/* The picked file's real name — long unbreakable names wrap INSIDE the
+ * drop (the 360px sweep arithmetic, #52's `/course` lesson). */
+.ppg-drop-name {
+  font-weight: 800;
+  color: var(--ppg-ink);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ppg-drop-detail {
+  font-family: var(--font-ppg-body);
+  font-size: 14px;
+  color: var(--ppg-muted);
+  margin: var(--ppg-space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* The accepted-file rules, VISIBLE before any pick — the gallery's `lisq`
+ * list with its green ✓ tiles. */
+.ppg-rules {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2) var(--ppg-space-4);
+  margin: 0;
+  padding: 0;
+}
+
+.ppg-rules li {
+  display: flex;
+  align-items: center;
+  gap: var(--ppg-space-2);
+  font-family: var(--font-ppg-body);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-rules li::before {
+  content: '\2713';
+  flex: none;
+  color: var(--ppg-status-success);
+  font-weight: 800;
+}
+
+/* The append-only history tables (mission scores, submission rounds) —
+ * the gallery's card-table idiom: the bordered white card around the
+ * table, the cream display-font head row. `overflow-x:auto` keeps the
+ * 4-column round table inside the 360px sweep; the wrap carries
+ * `box-sizing: border-box` with its width:100% (the #52 defect class). */
+.ppg-table-wrap {
+  box-sizing: border-box;
+  width: 100%;
+  overflow-x: auto;
+  background-color: var(--ppg-bg-surface);
+  border-width: 4px;
+  border-style: solid;
+  border-color: var(--ppg-blue-300);
+  border-radius: var(--ppg-radius-3);
+  padding: var(--ppg-space-2);
+}
+
+.ppg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-ppg-body);
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-table th,
+.ppg-table td {
+  text-align: left;
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  border-bottom: 2px solid var(--ppg-line);
+}
+
+.ppg-table th {
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 12px;
+  color: var(--ppg-ink);
+  background-color: var(--ppg-cream);
+}
+
+.ppg-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* The gallery's `btn btn-s` secondary action — the per-round
+ * submit-for-review chip. The ONE primary CTA per context stays the form's
+ * own `.ppg-cta`; this never competes. */
+.ppg-btn-secondary {
+  box-sizing: border-box;
+  font-family: var(--font-ppg-body);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ppg-ink);
+  background-color: var(--ppg-blue-100);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-blue-300);
+  border-radius: var(--ppg-radius-pill);
+  padding: var(--ppg-space-1) var(--ppg-space-3);
+  cursor: pointer;
+}
+
+.ppg-btn-secondary:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+/* The panel's honest note lines (retry freely, the pass rule, the lessons
+ * flow) — MUTED body text on the panel surface (muted on white 7.5, on the
+ * washes >= 6.4, the dashboard-hero arithmetic). NOT `.ppg-form-note`:
+ * that face is the login/logout ERROR colour (error red on white 4.11 is
+ * the #51-vetoed pair) — neutral guidance never wears the denial face. */
+.ppg-mission-note {
+  font-family: var(--font-ppg-body);
+  font-weight: 600;
+  color: var(--ppg-muted);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * PPGA #53: the REWARD CELEBRATION popup (`components/RewardCelebration.tsx`)
+ * — the gallery's `#s-clear` win screen re-cut as a dismissable dialog: the
+ * white clear-card (success border + gold ring + top strip), the 🎉 mega
+ * tile, the reward rows and the falling confetti. The popup is NON-BLOCKING
+ * BY DESIGN (the component does not trap Tab): the scrim carries
+ * `pointer-events: none` so the page behind stays operable — only the card
+ * itself takes clicks. It adds NO `.ppg-cta` (the close rides
+ * `.ppg-btn-secondary`, the module link `.ppg-link`), NO success-tone pill
+ * and NO `data-ppg-xp-event`/`data-ppg-unlock`/`data-ppg-badge` marker —
+ * the pages' count-1/count-0 journey gates belong to the page alone.
+ * Contrast: solid-ink text on the white card (16.3) + muted labels (7.5);
+ * the LV tile is ink on gold (~13). No new a11y allowance: fresh class
+ * names the #51 node allowlist can name, none of them sub-AA pairs.
+ * Every animation here is ZEROED under `prefers-reduced-motion` below.
+ */
+@keyframes ppg-celebration-pop {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ppg-celebration-fall {
+  0% {
+    transform: translateY(-12vh) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(105vh) rotate(720deg);
+    opacity: 0;
+  }
+}
+
+/* The scrim: viewport-fixed and CENTRING — but see-through to input (the
+ * dialog never blocks the page behind it). No z-index exists anywhere in
+ * this sheet today; 60 sits above the (static) frame without inventing a
+ * stacking vocabulary. */
+.ppg-celebration {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ppg-space-3);
+  background-color: var(--ppg-backdrop);
+  pointer-events: none;
+}
+
+/* The gallery's confetti layer: nine falling squares, its own inline
+ * styles (left %, palette colour, duration, delay) moved into nth-child
+ * rules — same nine, same rhythm. `aria-hidden` decoration only. */
+.ppg-celebration-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ppg-celebration-confetti > span {
+  position: absolute;
+  top: -4vh;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--ppg-space-1);
+  animation-name: ppg-celebration-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.ppg-celebration-confetti > span:nth-child(1) {
+  left: 8%;
+  background-color: var(--ppg-pink-300);
+  animation-duration: 3s;
+}
+
+.ppg-celebration-confetti > span:nth-child(2) {
+  left: 22%;
+  background-color: var(--ppg-blue-300);
+  animation-duration: 3.5s;
+  animation-delay: 0.2s;
+}
+
+.ppg-celebration-confetti > span:nth-child(3) {
+  left: 38%;
+  background-color: var(--ppg-gold);
+  animation-duration: 3.2s;
+  animation-delay: 0.4s;
+}
+
+.ppg-celebration-confetti > span:nth-child(4) {
+  left: 54%;
+  background-color: var(--ppg-purple);
+  animation-duration: 3.8s;
+  animation-delay: 0.6s;
+}
+
+.ppg-celebration-confetti > span:nth-child(5) {
+  left: 70%;
+  background-color: var(--ppg-success-soft);
+  animation-duration: 3.3s;
+  animation-delay: 0.8s;
+}
+
+.ppg-celebration-confetti > span:nth-child(6) {
+  left: 84%;
+  background-color: var(--ppg-peach);
+  animation-duration: 3.6s;
+  animation-delay: 1s;
+}
+
+.ppg-celebration-confetti > span:nth-child(7) {
+  left: 93%;
+  background-color: var(--ppg-mint);
+  animation-duration: 3.1s;
+  animation-delay: 1.3s;
+}
+
+.ppg-celebration-confetti > span:nth-child(8) {
+  left: 14%;
+  background-color: var(--ppg-purple);
+  animation-duration: 4s;
+  animation-delay: 1.6s;
+}
+
+.ppg-celebration-confetti > span:nth-child(9) {
+  left: 64%;
+  background-color: var(--ppg-pink-300);
+  animation-duration: 3.9s;
+  animation-delay: 2s;
+}
+
+/* The gallery's clear-card: white face, success border, the gold ring
+ * (layered solid spreads, gallery-faithful) + its top strip. Takes input
+ * even though the scrim does not. `box-sizing: border-box` PAIRS the
+ * `width: 100%` with the border + padding (the #52 `/course` defect class
+ * — 360px sweep arithmetic). The programmatic focus on OPEN is signalled
+ * with the token ring on `:focus` (not `:focus-visible`: a scripted focus
+ * does not reliably count as keyboard interaction, and the learner must
+ * SEE where the dialog took them). */
+.ppg-celebration-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 560px;
+  pointer-events: auto;
+  position: relative;
+  overflow: hidden;
+  text-align: center;
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-3);
+  border-style: solid;
+  border-color: var(--ppg-status-success);
+  border-radius: var(--ppg-radius-3);
+  box-shadow: var(--ppg-shadow-pixel-3), 0 0 0 5px var(--ppg-bg-surface), 0 0 0 12px var(--ppg-gold);
+  padding: var(--ppg-space-5) var(--ppg-space-4);
+  animation: ppg-celebration-pop 0.7s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+}
+
+.ppg-celebration-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--ppg-space-3);
+  background: var(--ppg-strip);
+}
+
+.ppg-celebration-card:focus {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+/* The 🎉 mega tile — the gallery's `mega-ic`, HELD STILL (an infinite
+ * bounce would be new ambient motion; the one-shot pop above is the
+ * celebration's movement). */
+.ppg-celebration-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
+  margin: 0 auto var(--ppg-space-3);
+  line-height: 1;
+  color: var(--ppg-bg-surface);
+  background-image: linear-gradient(135deg, var(--ppg-success-soft), var(--ppg-status-success));
+  border-width: 6px;
+  border-style: solid;
+  border-color: var(--ppg-bg-surface);
+  border-radius: 50%;
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+/* The display-font heading in SOLID ink (16.3 on white) — the gallery's
+ * gradient-painted wordmark rides the Shell's wordmark only; a dialog
+ * heading keeps the sheet's solid-text discipline. */
+.ppg-celebration-title {
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 20px;
+  line-height: 1.4;
+  color: var(--ppg-fg-heading);
+  margin: 0 0 var(--ppg-space-4);
+}
+
+.ppg-celebration-row {
+  font-family: var(--font-ppg-body);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--ppg-ink);
+  margin: 0 0 var(--ppg-space-3);
+  overflow-wrap: anywhere;
+}
+
+.ppg-celebration-label {
+  color: var(--ppg-muted);
+}
+
+/* The LV tile — the HUD chip family's gold face (`XPHud`'s idiom), ink on
+ * gold ~13. Decorative `aria-hidden` lettering beside the real copy. */
+.ppg-celebration-lv {
+  display: inline-block;
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 12px;
+  color: var(--ppg-ink);
+  background-color: var(--ppg-gold);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-gold-deepest);
+  border-radius: var(--ppg-radius-pill);
+  padding: var(--ppg-space-1) var(--ppg-space-2);
+}
+
+/* The dismiss action rides `.ppg-btn-secondary` (NEVER `.ppg-cta` — the
+ * page's one primary CTA stays the page's own); this adds only rhythm. */
+.ppg-celebration-close {
+  margin-top: var(--ppg-space-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The AC: "Popup animation is disabled under the reduced-motion
+   * preference." The one-shot pop drops to its final state; the infinite
+   * confetti gets `animation-name: none` (duration 0s alone would leave
+   * the fall re-triggering) — the spans then rest at their off-viewport
+   * base position, i.e. invisible. */
+  .ppg-celebration-card {
+    animation-duration: 0s;
+  }
+  .ppg-celebration-confetti > span {
+    animation-name: none;
+    animation-duration: 0s;
+  }
+}
+
+/*
+ * PPGA #54: the #s-badges badge-card primitive (components/BadgeCard.tsx) —
+ * the gallery's earned/locked card idiom: the gold-border earned card + the
+ * dashed locked card, the gold icon circle, and the grayscale locked circle.
+ * The literal hexes for the idiom live ONLY in this stylesheet (the
+ * source-purity suite); the component renders the markup + the data-ppg-state
+ * the selectors key on, and the state markers the page beside (StatusPill/
+ * Badge copy + the locked prefix 🔒) announce the state — never the colour
+ * alone. Reduced-motion zeroes the idiom below.
+ */
+.ppg-badge-card {
+  text-align: center;
+  padding: var(--ppg-space-4) var(--ppg-space-3);
+  font-family: var(--font-ppg-body);
+  background-color: var(--ppg-bg-surface);
+  color: var(--ppg-fg-heading);
+  border-width: var(--ppg-border-1);
+  border-style: solid;
+  border-color: var(--ppg-gold-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ppg-space-2);
+  flex: 1 1 auto;
+  box-sizing: border-box;
+}
+
+.ppg-badge-card-title {
+  font-size: 18px;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.ppg-badge-card .ppg-card-text {
+  margin: 0;
+}
+
+/* The gallery's head row + card grid (the old page reused `.ppg-hub-grid`
+ * and let each cell's status pills overlap the card edge). */
+.ppg-gallery-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--ppg-space-3);
+  flex-wrap: wrap;
+}
+
+.ppg-gallery-title {
+  font-size: 32px;
+  line-height: 1.15;
+  color: var(--ppg-ink);
+  margin: 0 0 6px;
+}
+
+.ppg-gallery-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-badge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--ppg-space-3);
+  align-items: stretch;
+}
+
+.ppg-badge-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+}
+
+.ppg-badge-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.ppg-badge-card[data-ppg-state="locked"] {
+  border-style: dashed;
+  border-color: var(--ppg-status-locked);
+  background-color: var(--ppg-locked-card-bg); /* V3 locked card background (hex-in-stylesheet) */
+}
+
+.ppg-badge-icon {
+  width: 74px;
+  height: 74px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--ppg-yellow-tint), var(--ppg-bg-surface));
+  border-width: var(--ppg-border-3);
+  border-color: var(--ppg-gold);
+  display: grid;
+  place-items: center;
+  color: var(--ppg-ink);
+  transition: transform 0.3s steps(8);
+}
+
+.ppg-badge-card[data-ppg-state="locked"] .ppg-badge-icon {
+  filter: grayscale(1);
+  border-color: var(--ppg-status-locked);
+  background-color: var(--ppg-gray-100);
+}
+/*
+ * PPGA #54: the #s-board leaderboard frame — the podium column (the gold
+ * rank-1 + the silver rank-2 + the bronze rank-3 faces, the pixel avatar
+ * circle) and the rank-row list (the white row + the pink own-row
+ * highlight). The literal hexes for the bronze faces live ONLY in this
+ * stylesheet (the source-purity suite); the component renders the markup
+ * + the data-ppg-pod-position / data-ppg-own markers the selectors key on,
+ * and the state rides the copy + icon chips beside (StatusPill/ Badge),
+ * never the hue alone. The rank tile is the shared `.ppg-stage-numeral`.
+ * Reduced-motion zeroes the podium below (the idiom has no animation).
+ */
+.ppg-board-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* The top three are equal cards in one row (the old fixed 220/170/145px
+ * column heights left two short learners as huge, mostly empty slabs). */
+.ppg-podium {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--ppg-space-3);
+  align-items: stretch;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.ppg-pod {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--ppg-space-2);
+  color: var(--ppg-fg-heading);
+  font-weight: 800;
+  padding: var(--ppg-space-4) var(--ppg-space-3);
+  min-width: 0;
+  border-radius: var(--ppg-radius-3);
+  position: relative;
+  text-align: center;
+}
+
+.ppg-pod-rank {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 12px;
+  color: var(--ppg-ink);
+  background-color: var(--ppg-rank-bg);
+  border-radius: var(--ppg-radius-pill);
+}
+
+.ppg-pod-name {
+  overflow-wrap: anywhere;
+}
+
+.ppg-pod-xp {
+  font-size: 15px;
+}
+
+.ppg-pod-avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background-color: var(--ppg-bg-surface);
+  display: grid;
+  place-items: center;
+  border-width: var(--ppg-border-3);
+  border-color: var(--ppg-line);
+}
+
+.ppg-pod[data-ppg-pod-position="1"] {
+  background: linear-gradient(160deg, var(--ppg-gold), var(--ppg-gold-deep));
+  border-width: var(--ppg-border-3);
+  border-color: var(--ppg-gold-border);
+}
+
+.ppg-pod[data-ppg-pod-position="2"] {
+  background: linear-gradient(160deg, var(--ppg-gray-300), var(--ppg-gray-500));
+  border-width: var(--ppg-border-3);
+  border-color: var(--ppg-gray-700);
+}
+
+.ppg-pod[data-ppg-pod-position="3"] {
+  background: linear-gradient(160deg, var(--ppg-bronze-light), var(--ppg-bronze-deep)); /* V3 bronze (hex-in-stylesheet) */
+  border-width: var(--ppg-border-3);
+  border-color: var(--ppg-bronze-border); /* V3 bronze deep (hex-in-stylesheet) */
+}
+
+.ppg-board-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  margin: 0 auto;
+  max-width: 760px;
+  width: 100%;
+}
+
+.ppg-board-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2) var(--ppg-space-3);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+}
+
+.ppg-board-item[data-ppg-own="true"] {
+  border-color: var(--ppg-pink-300);
+  background-color: var(--ppg-pink-100);
+  font-weight: 800;
+}
+
+/* ========================================================================
+ * PPGA #54: the meta surfaces — the profile hero (the gallery's
+ * `#s-profile` gradient-avatar card) + the research instruments' own parts
+ * (the gallery's card/tag idiom: the question card, the DISPLAY-ONLY choice
+ * tile the shipped text-input form keeps beside, and the submitted receipt).
+ * Literal hexes live ONLY in this stylesheet (the avatar's white ring
+ * mirrors `.ppg-mascot`).
+ * ====================================================================== */
+.ppg-profile-hero {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-4);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-3);
+  border-style: solid;
+  border-color: var(--ppg-blue-300);
+  border-radius: var(--ppg-radius-3);
+  padding: var(--ppg-space-4);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-profile-avatar {
+  flex: none;
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background-image: linear-gradient(135deg, var(--ppg-purple), var(--ppg-blue-500));
+  border-width: var(--ppg-border-3);
+  border-style: solid;
+  border-color: var(--ppg-bg-surface); /* V3 avatar ring (hex-in-stylesheet) */
+  box-shadow: var(--ppg-shadow-pixel-3);
+  font-size: 44px;
+  animation: ppg-floaty 2.6s ease-in-out infinite;
+}
+
+.ppg-instr-progress {
+  margin: 0;
+  font-weight: 700;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-instr-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-4);
+  box-shadow: var(--ppg-shadow-pixel-1);
+}
+
+/* The gallery's `.opt` row as a REAL radio control: the whole `<label>` is
+ * clickable, the native radio stays the control (name/value/required/keyboard
+ * identical to the shipped form), and the instrument's `.ppg-sc-opt-radio`
+ * class covers the row invisibly — the letter tile stays the face the eye
+ * reads. Shared by the chapter-test path, whose radio is visible. */
+.ppg-instr-opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ppg-space-3);
+  min-height: 44px;
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  font-family: var(--font-ppg-body);
+  color: var(--ppg-fg-heading);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.ppg-instr-opt:hover {
+  border-color: var(--ppg-blue-300);
+}
+
+/* SELECTED: the chapter-style pink-100 fill + pink-500 border, the letter
+ * tile's pink-200 face. The checked radio stays the authoritative cue (ink
+ * on pink-100 15.0, on pink-200 12.9 — never hue-only state). */
+.ppg-instr-opt:has(input:checked) {
+  background-color: var(--ppg-pink-100);
+  border-color: var(--ppg-pink-500);
+}
+
+.ppg-instr-opt:has(input:checked) .ppg-sc-opt-letter {
+  background-color: var(--ppg-pink-200);
+  border-color: var(--ppg-pink-500);
+}
+
+/* The token focus ring moves onto the ROW its radio owns (the radio paints
+ * nothing, so the row IS the focused surface — the ring is the visible cue). */
+.ppg-instr-opt:has(input:focus-visible) {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+/* The submitted-instrument receipt: the mint win-card face (the `#s-clear`
+ * flavour) + the success border — the ✓/immutable copy markers carry the
+ * state in TEXT beside the colour, never the hue alone. */
+.ppg-instr-receipt {
+  text-align: center;
+  background-color: var(--ppg-mint-tint);
+  border-width: var(--ppg-border-3);
+  border-style: solid;
+  border-color: var(--ppg-status-success);
+  border-radius: var(--ppg-radius-3);
+  padding: var(--ppg-space-5) var(--ppg-space-4);
+}

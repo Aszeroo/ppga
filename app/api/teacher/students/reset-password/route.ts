@@ -47,6 +47,7 @@ export async function POST(req: NextRequest) {
       ok: result.ok,
       detail: result.detail,
       audit: result.audit,
+      sessions_revoked: result.sessions_revoked,
       // Shown once in the UI; only on a successful reset.
       ...(result.ok && result.temp_password ? { temp_password: result.temp_password } : {}),
     },

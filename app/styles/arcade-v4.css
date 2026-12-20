@@ -1,0 +1,679 @@
+/* ====================================================================
+ * V4 "ARCADE QUEST" (2026-12 redesign)
+ * A quest-board reading of the same game: ink outlines, hard offset
+ * shadows, cream panels, a dark cabinet header and a checker strip.
+ * Layout contracts and class names stay put; this block re-faces them.
+ * ==================================================================== */
+
+/* Page canvas -------------------------------------------------------- */
+.ppg-page-wrap {
+  max-width: 1160px;
+  padding: 40px 22px 56px;
+  gap: 28px;
+}
+
+/* A small pixel pin above each page head, so every screen opens like a
+ * board pinned to the quest wall. Decoration only. */
+.ppg-page-wrap > .ppg-work-head,
+.ppg-page-wrap > .ppg-gallery-head,
+.ppg-page-wrap > .ppg-board-head,
+.ppg-page-wrap > .ppg-map-head {
+  padding-bottom: 14px;
+  border-bottom: 2px dashed var(--ppg-line);
+}
+
+/* Cards -------------------------------------------------------------- */
+.ppg-status-card,
+.ppg-work-card,
+.ppg-queue-card,
+.ppg-teacher-card,
+.ppg-student-report,
+.ppg-profile-hero,
+.ppg-instr-item,
+.ppg-badge-card,
+.ppg-rubric-crit,
+.ppg-table-wrap,
+.ppg-upload,
+.ppg-dialog-panel,
+.ppg-lesson-player .ppg-card,
+.ppg-slide-viewer,
+.ppg-slide-aside {
+  background-color: var(--ppg-bg-surface);
+  border-width: 2px;
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-2);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-instr-receipt,
+.ppg-sc-result {
+  background-color: var(--ppg-bg-surface);
+  border-width: 2px;
+  border-radius: var(--ppg-radius-2);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-badge-card[data-ppg-state="available"] {
+  border-color: var(--ppg-gold-deep);
+}
+
+.ppg-badge-card[data-ppg-state="locked"] {
+  border-color: var(--ppg-status-locked);
+  border-style: dashed;
+  box-shadow: 0 3px 0 var(--ppg-status-locked);
+}
+
+.ppg-strip-top::before {
+  height: 5px;
+  border-radius: 9px 9px 0 0;
+}
+
+.ppg-card-lift:hover,
+.ppg-status-card:hover,
+.ppg-work-card:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--ppg-shadow-pixel-3);
+}
+
+/* Hero ---------------------------------------------------------------- */
+.ppg-hub-hero {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--ppg-bg-surface);
+  background-image:
+    linear-gradient(180deg, var(--ppg-yellow-tint), transparent 46%),
+    repeating-linear-gradient(0deg, var(--ppg-hero-line) 0 2px, transparent 2px 6px);
+  border-width: 3px;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-2);
+  box-shadow: var(--ppg-shadow-pixel-3);
+}
+
+.ppg-hub-hero::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 8px;
+  background: var(--ppg-strip-sm);
+}
+
+.ppg-hero-title {
+  font-size: 26px;
+  text-shadow: 2px 2px 0 var(--ppg-yellow-tint);
+}
+
+.ppg-state-line {
+  color: var(--ppg-fg-body);
+}
+
+.ppg-xp-panel {
+  background-color: var(--ppg-cream);
+  border-width: 2px;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-2);
+  box-shadow: var(--ppg-shadow-pixel-2);
+  position: relative;
+}
+
+.ppg-xp-panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  border-radius: 8px 8px 0 0;
+  background: var(--ppg-gold);
+}
+
+/* Meters become segmented energy bars -------------------------------- */
+.ppg-xp-bar,
+.ppg-progress-bar {
+  border-width: 2px !important;
+  border-color: var(--ppg-ink) !important;
+  border-radius: 8px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0 11px,
+    var(--ppg-bar-line) 11px 13px
+  );
+}
+
+.ppg-xp-fill,
+.ppg-progress-fill {
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0 11px,
+    var(--ppg-bar-line-strong) 11px 13px
+  );
+}
+
+/* Buttons ------------------------------------------------------------- */
+.ppg-cta {
+  border-width: 2px;
+  border-color: var(--ppg-ink);
+  border-radius: 8px;
+  box-shadow: 0 4px 0 var(--ppg-ink);
+  background-image: none;
+  background-color: var(--ppg-pink-300);
+  color: var(--ppg-ink);
+  transition: transform 100ms steps(2, end), box-shadow 100ms steps(2, end);
+}
+
+.ppg-cta:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 0 6px 0 var(--ppg-ink);
+}
+
+.ppg-cta:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 1px 0 var(--ppg-ink);
+}
+
+.ppg-btn-secondary {
+  border-width: 2px;
+  border-color: var(--ppg-ink);
+  border-radius: 8px;
+  background-color: var(--ppg-cream);
+  box-shadow: 0 3px 0 var(--ppg-ink);
+  transition: transform 100ms steps(2, end), box-shadow 100ms steps(2, end);
+}
+
+.ppg-btn-secondary:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 0 4px 0 var(--ppg-ink);
+}
+
+.ppg-btn-secondary:active {
+  transform: translate(1px, 1px);
+  box-shadow: 0 1px 0 var(--ppg-ink);
+}
+
+.ppg-btn-danger {
+  background-color: var(--ppg-bg-surface);
+  border-color: var(--ppg-status-error);
+  box-shadow: 0 3px 0 var(--ppg-status-error);
+}
+
+.ppg-input {
+  border-width: 2px;
+  border-color: var(--ppg-ink);
+  border-radius: 8px;
+  background-color: var(--ppg-bg-surface);
+  box-shadow: inset 0 2px 0 var(--ppg-input-shadow);
+}
+
+/* Course road -------------------------------------------------------- */
+.ppg-stage-node {
+  border-radius: 10px;
+  box-shadow: var(--ppg-shadow-pixel-2) !important;
+}
+
+.ppg-page-wrap > .ppg-stage-map:not(.ppg-challenge-track) .ppg-stage-node {
+  border-radius: 10px;
+}
+
+.ppg-stage-numeral {
+  background-color: var(--ppg-gold);
+  border-width: 2px;
+  border-color: var(--ppg-ink);
+  border-radius: 6px;
+  color: var(--ppg-ink);
+  box-shadow: 0 2px 0 var(--ppg-ink);
+  padding: 7px 11px;
+}
+
+.ppg-stage-state-chip,
+.ppg-stage-next-chip {
+  border-radius: 6px !important;
+  box-shadow: 0 2px 0 var(--ppg-ink);
+}
+
+.ppg-stage-description,
+.ppg-stage-progress {
+  color: var(--ppg-fg-body);
+}
+
+/* Instruments -------------------------------------------------------- */
+.ppg-instr-item {
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-instr-opt {
+  border-width: 2px;
+  border-color: var(--ppg-line);
+  border-radius: 8px;
+  background-color: var(--ppg-bg-surface);
+}
+
+.ppg-instr-opt:hover {
+  border-color: var(--ppg-ink);
+  box-shadow: 0 2px 0 var(--ppg-ink);
+}
+
+.ppg-instr-opt:has(input:checked) {
+  background-color: var(--ppg-yellow-tint);
+  border-color: var(--ppg-ink);
+  box-shadow: 0 3px 0 var(--ppg-pink-300);
+}
+
+.ppg-instr-opt:has(input:checked) .ppg-sc-opt-letter {
+  background-color: var(--ppg-gold);
+  border-color: var(--ppg-ink);
+}
+
+.ppg-instr-progress {
+  background-color: var(--ppg-ink);
+  color: var(--ppg-bg-surface);
+  border-radius: 8px;
+  border: 2px solid var(--ppg-ink);
+  box-shadow: 0 3px 0 var(--ppg-blue-300);
+}
+
+/* Mission + lesson surfaces ----------------------------------------- */
+.ppg-mission-panel {
+  border-width: 2px;
+  border-radius: var(--ppg-radius-2);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-mission-tile {
+  background-color: var(--ppg-gold);
+  border-color: var(--ppg-ink);
+  border-width: 2px;
+  border-radius: 8px;
+  box-shadow: 0 3px 0 var(--ppg-ink);
+}
+
+.ppg-drop {
+  border-width: 3px;
+  border-style: dashed;
+  border-radius: var(--ppg-radius-2);
+  background-color: var(--ppg-bg-surface);
+  box-shadow: inset 0 3px 0 var(--ppg-inset-soft);
+}
+
+.ppg-lesson-player .ppg-card {
+  border-width: 2px;
+  border-color: var(--ppg-ink);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-step-index {
+  background-color: var(--ppg-bg-surface);
+  border-radius: var(--ppg-radius-2);
+}
+
+.ppg-step-index-item[aria-current="true"] {
+  background-color: var(--ppg-yellow-tint);
+  border-color: var(--ppg-ink);
+  box-shadow: 0 2px 0 var(--ppg-ink);
+}
+
+.ppg-lesson-prose {
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-prose-heading {
+  color: var(--ppg-ink);
+}
+
+.ppg-table th {
+  background-color: var(--ppg-ink);
+  color: var(--ppg-bg-surface);
+}
+
+/* Badge cabinet ------------------------------------------------------ */
+.ppg-badge-icon {
+  background: var(--ppg-gold);
+  border-color: var(--ppg-ink);
+  border-width: 2px;
+  box-shadow: 0 3px 0 var(--ppg-ink), inset 0 0 0 6px var(--ppg-yellow-tint);
+  color: var(--ppg-ink);
+}
+
+.ppg-badge-card[data-ppg-state="locked"] .ppg-badge-icon {
+  background: var(--ppg-gray-100);
+  border-color: var(--ppg-status-locked);
+  box-shadow: 0 3px 0 var(--ppg-status-locked);
+}
+
+.ppg-badge-card-title {
+  color: var(--ppg-ink);
+}
+
+/* Leaderboard -------------------------------------------------------- */
+.ppg-pod {
+  border-width: 2px;
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  box-shadow: var(--ppg-shadow-pixel-3);
+}
+
+.ppg-pod[data-ppg-pod-position="1"] {
+  background: var(--ppg-gold);
+  border-color: var(--ppg-ink);
+}
+
+.ppg-pod[data-ppg-pod-position="2"] {
+  background: var(--ppg-gray-300);
+  border-color: var(--ppg-ink);
+}
+
+.ppg-pod[data-ppg-pod-position="3"] {
+  background: var(--ppg-bronze);
+  border-color: var(--ppg-ink);
+}
+
+.ppg-pod-rank {
+  background-color: var(--ppg-ink);
+  color: var(--ppg-yellow);
+  border-radius: 6px;
+  font-weight: 800;
+}
+
+.ppg-pod-avatar {
+  border-width: 2px;
+  border-color: var(--ppg-ink);
+  background-color: var(--ppg-bg-surface);
+  box-shadow: 0 2px 0 var(--ppg-ink);
+}
+
+.ppg-board-item {
+  border-width: 2px;
+  border-color: var(--ppg-ink);
+  box-shadow: 0 2px 0 var(--ppg-ink);
+}
+
+.ppg-board-item[data-ppg-own="true"] {
+  background-color: var(--ppg-yellow-tint);
+  border-color: var(--ppg-ink);
+  box-shadow: 0 3px 0 var(--ppg-pink-300);
+}
+
+/* Profile ------------------------------------------------------------ */
+.ppg-profile-avatar {
+  background-color: var(--ppg-gold);
+  border-color: var(--ppg-ink);
+  border-width: 3px;
+  box-shadow: 0 4px 0 var(--ppg-ink);
+}
+
+/* Teacher + admin control surfaces ----------------------------------- */
+.ppg-teacher-card,
+.ppg-student-report,
+.ppg-queue-card {
+  border-radius: var(--ppg-radius-2);
+}
+
+.ppg-teacher-chapter-tile {
+  border-width: 1px;
+  border-color: var(--ppg-line);
+}
+
+.ppg-dialog-panel,
+.ppg-teacher-dialog {
+  border-width: 2px;
+  border-color: var(--ppg-ink);
+  box-shadow: var(--ppg-shadow-pixel-3);
+}
+
+/* Login -------------------------------------------------------------- */
+.ppg-login-stage {
+  background-color: var(--ppg-ink);
+  background-image:
+    radial-gradient(circle at 18% 12%, var(--ppg-glow-coral), transparent 38%),
+    radial-gradient(circle at 82% 78%, var(--ppg-glow-teal), transparent 42%),
+    radial-gradient(circle at 40% 30%, var(--ppg-glow-gold) 0 2px, transparent 2px),
+    radial-gradient(circle at 70% 60%, var(--ppg-glow-white) 0 1.5px, transparent 2px),
+    radial-gradient(circle at 24% 76%, var(--ppg-glow-coral) 0 2px, transparent 2px);
+  background-size: auto, auto, 140px 140px, 180px 180px, 120px 120px;
+}
+
+.ppg-deco-cloud {
+  background-color: var(--ppg-night-soft);
+  opacity: 0.9;
+}
+
+.ppg-deco-cloud::before,
+.ppg-deco-cloud::after {
+  background-color: var(--ppg-night-soft);
+}
+
+.ppg-login-card {
+  background-color: var(--ppg-bg-surface);
+  border-width: 3px;
+  border-color: var(--ppg-ink);
+  border-radius: 16px;
+  box-shadow: 0 8px 0 var(--ppg-pink-500), 0 24px 60px var(--ppg-shadow-deep);
+  animation: none;
+}
+
+.ppg-login-card::before {
+  height: 10px;
+  border-radius: 12px 12px 0 0;
+  background: var(--ppg-strip-sm);
+}
+
+.ppg-login-brand {
+  background-image: linear-gradient(160deg, var(--ppg-pink-100), var(--ppg-yellow-tint));
+}
+
+.ppg-mascot {
+  background: var(--ppg-gold);
+  border-width: 3px;
+  border-color: var(--ppg-ink);
+  box-shadow: 0 4px 0 var(--ppg-ink);
+  color: var(--ppg-ink);
+  animation: ppg-bounce-ic 2s steps(2, end) infinite;
+}
+
+.ppg-title-h1 {
+  color: var(--ppg-yellow);
+  text-shadow: 4px 4px 0 var(--ppg-pink-500), 8px 8px 0 var(--ppg-blue-300);
+}
+
+.ppg-title-welcome {
+  color: var(--ppg-ink);
+}
+
+.ppg-login-form-panel .ppg-field-label {
+  color: var(--ppg-ink);
+}
+
+/* Celebration -------------------------------------------------------- */
+.ppg-celebration-card {
+  background-color: var(--ppg-bg-surface);
+  border-width: 3px;
+  border-color: var(--ppg-ink);
+  box-shadow: 0 8px 0 var(--ppg-status-success), 0 24px 60px var(--ppg-shadow-modal);
+}
+
+.ppg-celebration-tile {
+  border-width: 4px;
+  border-color: var(--ppg-ink);
+  box-shadow: 0 4px 0 var(--ppg-ink);
+}
+
+/* Mobile ------------------------------------------------------------- */
+@media (max-width: 999px) {
+  .ppg-menu-wrap.ppg-nav-open {
+    background-color: var(--ppg-ink);
+    border-bottom: 4px solid var(--ppg-pink-300);
+    box-shadow: 0 4px 0 var(--ppg-blue-300);
+  }
+
+  .ppg-menu-wrap.ppg-nav-open .ppg-nav-pill {
+    color: var(--ppg-rail-text-strong);
+    text-align: left;
+  }
+
+  .ppg-menu-wrap.ppg-nav-open .ppg-nav-current {
+    color: var(--ppg-ink);
+  }
+
+  .ppg-menu-toggle {
+    background-color: var(--ppg-pink-300);
+    border-color: var(--ppg-ink);
+    color: var(--ppg-ink);
+    box-shadow: 0 3px 0 var(--ppg-ink);
+  }
+}
+
+@media (max-width: 639px) {
+  .ppg-page-wrap {
+    padding: 28px 16px 44px;
+  }
+
+  .ppg-hub-hero::after {
+    height: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppg-cta,
+  .ppg-btn-secondary {
+    transition: none;
+  }
+  .ppg-cta:hover,
+  .ppg-cta:active,
+  .ppg-btn-secondary:hover,
+  .ppg-btn-secondary:active {
+    transform: none;
+  }
+  .ppg-celebration-card {
+    animation-name: none;
+    animation-duration: 0s;
+  }
+  .ppg-celebration-confetti > span {
+    animation-name: none;
+    animation-duration: 0s;
+  }
+}
+
+/* V4: quest banner on the lesson reader ------------------------------- */
+.ppg-lesson-head {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--ppg-bg-surface);
+  border: 2px solid var(--ppg-ink);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-4);
+  padding-bottom: calc(var(--ppg-space-4) + 8px);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-lesson-head::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 8px;
+  background: var(--ppg-strip-sm);
+}
+
+.ppg-lesson-title {
+  color: var(--ppg-ink);
+}
+
+.ppg-lesson-meta {
+  color: var(--ppg-fg-body);
+}
+
+/* V4: the instrument console ------------------------------------------ */
+.ppg-sc-panel {
+  background-color: var(--ppg-bg-surface);
+  border-width: 2px;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-2);
+  box-shadow: var(--ppg-shadow-pixel-2);
+}
+
+.ppg-instr-progress {
+  position: sticky;
+  top: 108px;
+  z-index: 5;
+  border-width: 2px;
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.ppg-instr-item {
+  border-radius: var(--ppg-radius-2);
+}
+
+.ppg-sc-question {
+  color: var(--ppg-ink);
+}
+
+/* V4: section markers ------------------------------------------------ */
+.ppg-hub-status-title {
+  border-left: 6px solid var(--ppg-gold);
+  padding-left: 10px;
+}
+
+.ppg-map-title,
+.ppg-gallery-title,
+.ppg-work-head-title,
+.ppg-board-head h1,
+.ppg-lesson-title {
+  text-shadow: 2px 2px 0 var(--ppg-yellow-tint);
+}
+
+@media (max-width: 999px) {
+  .ppg-instr-progress {
+    top: 172px;
+  }
+}
+
+@media (max-width: 639px) {
+  .ppg-lesson-head {
+    padding: var(--ppg-space-3);
+    padding-bottom: calc(var(--ppg-space-3) + 8px);
+  }
+}
+
+/* V4: scoreboard plate + page-title pins ----------------------------- */
+.ppg-hud {
+  background-color: var(--ppg-rail-panel);
+  border: 2px solid var(--ppg-rail-border);
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+
+:is(
+  .ppg-map-title,
+  .ppg-gallery-title,
+  .ppg-work-head-title,
+  .ppg-board-head h1,
+  .ppg-hero-title
+)::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 10px;
+  vertical-align: 0.08em;
+  background-color: var(--ppg-gold);
+  border: 2px solid var(--ppg-ink);
+  box-shadow: 2px 2px 0 var(--ppg-pink-500);
+}
+
+@media (max-width: 639px) {
+  :is(
+    .ppg-map-title,
+    .ppg-gallery-title,
+    .ppg-work-head-title,
+    .ppg-board-head h1,
+    .ppg-hero-title
+  )::before {
+    width: 9px;
+    height: 9px;
+    margin-right: 7px;
+  }
+}
+

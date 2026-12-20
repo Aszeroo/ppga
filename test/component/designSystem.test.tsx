@@ -19,6 +19,8 @@ import { render, cleanup } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { afterEach, test, expect } from 'vitest'
 
+import { readAppCss } from '../helpers/appCss'
+
 afterEach(() => cleanup())
 
 import { Badge } from '../../components/Badge'
@@ -216,7 +218,7 @@ test('AvailableState is focusable and names the available state by text', () => 
  */
 test('Tokens live once in app/globals.css and the V3 font swap points are two variables', async () => {
   const fs = await import('node:fs')
-  const css = fs.readFileSync('app/globals.css', 'utf8')
+  const css = readAppCss()
   const layout = fs.readFileSync('app/layout.tsx', 'utf8')
   // The palette tokens — every colour a component resolves is a `--ppg-*`.
   for (const token of [

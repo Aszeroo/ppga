@@ -29,9 +29,6 @@ export interface NavProps {
   role?: 'learner' | 'teacher' | 'admin'
   /** The pathname AFTER the locale prefix (`''` = Dashboard, `course`, ...). */
   activeSection?: string
-  /** `rail` is the persistent desktop column; `drawer` is the small-screen
-   * collapse. Both render the same item list. */
-  variant?: 'rail' | 'drawer'
   /** Drawer-only account tools (language, logout) so the mobile top bar
    * keeps one row. Ignored by the rail. */
   tools?: ReactNode
@@ -121,72 +118,44 @@ function NavItemLink({
   )
 }
 
-export async function Nav({ role, activeSection, variant = 'rail', tools }: NavProps) {
+export async function Nav({ role, activeSection, tools }: NavProps) {
   const t = await getTranslations('shell')
   const navT = await getTranslations('nav')
 
   const items = role ? NAV_ITEMS[role] : []
 
-  if (variant === 'drawer') {
-    return (
-      <nav className="ppg-nav ppg-nav-drawer" id="ppg-nav-menu" aria-label={t('navLabel')}>
-        <MenuWrap
-          labels={{
-            menuLabel: t('menuLabel'),
-            openLabel: t('menuOpenLabel'),
-            closeLabel: t('menuCollapseLabel'),
-          }}
-        >
-          <div className="ppg-nav-list">
-            {role
-              ? GROUP_ORDER[role].map((group) => {
-                  const groupItems = items.filter((item) => item.group === group)
-                  if (groupItems.length === 0) return null
-                  return (
-                    <div className="ppg-nav-group-block" key={group}>
-                      <p className="ppg-nav-group">{navT(GROUP_LABEL[group] as never)}</p>
-                      {groupItems.map((item) => (
-                        <NavItemLink
-                          key={item.key}
-                          item={item}
-                          label={navT(item.key as never)}
-                          current={ownsPath(item.href, activeSection)}
-                        />
-                      ))}
-                    </div>
-                  )
-                })
-              : null}
-          </div>
-          {tools ? <div className="ppg-drawer-tools">{tools}</div> : null}
-        </MenuWrap>
-      </nav>
-    )
-  }
-
   return (
-    <nav className="ppg-nav ppg-nav-rail" aria-label={t('navLabel')}>
-      <div className="ppg-nav-list">
-        {role
-          ? GROUP_ORDER[role].map((group) => {
-              const groupItems = items.filter((item) => item.group === group)
-              if (groupItems.length === 0) return null
-              return (
-                <div className="ppg-nav-group-block" key={group}>
-                  <p className="ppg-nav-group">{navT(GROUP_LABEL[group] as never)}</p>
-                  {groupItems.map((item) => (
-                    <NavItemLink
-                      key={item.key}
-                      item={item}
-                      label={navT(item.key as never)}
-                      current={ownsPath(item.href, activeSection)}
-                    />
-                  ))}
-                </div>
-              )
-            })
-          : null}
-      </div>
+    <nav className="ppg-nav" id="ppg-nav-menu" aria-label={t('navLabel')}>
+      <MenuWrap
+        labels={{
+          menuLabel: t('menuLabel'),
+          openLabel: t('menuOpenLabel'),
+          closeLabel: t('menuCollapseLabel'),
+        }}
+      >
+        <div className="ppg-nav-list">
+          {role
+            ? GROUP_ORDER[role].map((group) => {
+                const groupItems = items.filter((item) => item.group === group)
+                if (groupItems.length === 0) return null
+                return (
+                  <div className="ppg-nav-group-block" key={group}>
+                    <p className="ppg-nav-group">{navT(GROUP_LABEL[group] as never)}</p>
+                    {groupItems.map((item) => (
+                      <NavItemLink
+                        key={item.key}
+                        item={item}
+                        label={navT(item.key as never)}
+                        current={ownsPath(item.href, activeSection)}
+                      />
+                    ))}
+                  </div>
+                )
+              })
+            : null}
+        </div>
+        {tools ? <div className="ppg-drawer-tools">{tools}</div> : null}
+      </MenuWrap>
     </nav>
   )
 }

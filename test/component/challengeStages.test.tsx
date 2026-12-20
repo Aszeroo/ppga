@@ -3,6 +3,8 @@
  */
 import { vi } from 'vitest'
 
+import { readAppCss } from '../helpers/appCss'
+
 // The challenge primitives render the routing's `Link` (a Client-Component
 // affordance) — the design-system harness's inert navigation stubs, the same
 // pattern `designSystem.test.tsx` ships (the tests never navigate for real).
@@ -581,7 +583,7 @@ test('SelfCheckPanel keeps the SERVER-graded form intact: grouped stems, letter 
   expect(options).toHaveLength(3)
   expect(options[0].querySelector('.ppg-sc-opt-letter')?.textContent).toBe('A')
   expect(options[1].querySelector('.ppg-sc-opt-letter')?.textContent).toBe('B')
-  const css = (await import('node:fs')).readFileSync('app/globals.css', 'utf8')
+  const css = readAppCss()
   expect(css).toMatch(/\.ppg-sc-opt:has\(input:checked\)/)
 
   // The RPC repeats the stem per option row; the reader shows it ONCE.
@@ -754,7 +756,7 @@ test('RewardCelebration LEVEL: the first observed level is a silent baseline; on
 })
 
 test('RewardCelebration stylesheet: every face has a rule, the pop+confetti keyframes exist, reduced motion zeroes them', async () => {
-  const css = (await import('node:fs')).readFileSync('app/globals.css', 'utf8')
+  const css = readAppCss()
   for (const face of [
     'ppg-celebration', 'ppg-celebration-confetti', 'ppg-celebration-card', 'ppg-celebration-tile',
     'ppg-celebration-title', 'ppg-celebration-row', 'ppg-celebration-label', 'ppg-celebration-lv',

@@ -58,10 +58,15 @@ async function LessonView({ moduleKey, lessonKey }: { moduleKey: string; lessonK
   const tC = await getTranslations('challenge')
   const tSlides = await getTranslations('slides')
   const locale: 'th' | 'en' = (await getLocale()) === 'th' ? 'th' : 'en'
-  const [state, chapter, slides] = await Promise.all([
+  // One parallel wave for the independent reads; only the fallback Self-Check
+  // bank depends on whether the lesson has step rows.
+  const [state, chapter, slides, stepState, challengeReads, profile] = await Promise.all([
     readLessonsViaRpc(moduleKey),
     readChapterTestStateViaRpc(moduleKey),
     readLessonSlidesViaTable(moduleKey),
+    readLessonStepsViaRpc(lessonKey),
+    readChallengeReads(moduleKey),
+    readOwnProfile(),
   ])
   const row = state.lessons?.find((l) => l.lesson_key === lessonKey)
   const pick = (th: string, en: string) => (locale === 'th' ? th : en)
@@ -70,23 +75,26 @@ async function LessonView({ moduleKey, lessonKey }: { moduleKey: string; lessonK
     : moduleKey
   const lessonCount = state.lessons?.length ?? 0
 
-  const stepState = await readLessonStepsViaRpc(lessonKey)
   const steps = resolveLessonSteps(row, stepState.status === 'ok' ? stepState.steps ?? [] : [], locale)
   const hasStepRows = stepState.status === 'ok' && (stepState.steps?.length ?? 0) > 0
 
   // CAI lessons never read the Self-Check bank: mini-checks are formative and
   // the Self-Check path gates progression and awards XP.
-  const questions = hasStepRows ? null : await readSelfCheckQuestionsViaRpc(lessonKey)
+  const [questions, readAwardedRow] = await Promise.all([
+    hasStepRows ? Promise.resolve(null) : readSelfCheckQuestionsViaRpc(lessonKey),
+    profile.status === 'ok' && profile.row?.role === 'learner'
+      ? readOwnLessonReadAward(lessonKey)
+      : Promise.resolve(false),
+  ])
 
-  const ctx = buildChallengeContext(moduleKey, await readChallengeReads(moduleKey))
+  const ctx = buildChallengeContext(moduleKey, challengeReads)
   const checkEvent = ledgerEvent(ctx.own, 'self_check_pass', lessonKey)
 
   // PPGA #141: only a learner may claim the once-per-lesson +20. The server
   // reads the caller's OWN ledger row so a revisit shows "already claimed"
   // without a click; nothing is awarded on render.
-  const profile = await readOwnProfile()
   const claimable = profile.status === 'ok' && profile.row?.role === 'learner'
-  const readAwarded = claimable ? await readOwnLessonReadAward(lessonKey) : false
+  const readAwarded = claimable ? readAwardedRow : false
   return (
     <section aria-label={t('viewTitle')} className="ppg-page-wrap">
       {row
