@@ -133,13 +133,11 @@ test('routing + middleware: the new screens are routed and session-protected', (
   expect(mw.includes("'/survey'")).toBe(true)
 })
 
-test('i18n: the new namespaces exist in BOTH message files', () => {
-  for (const file of ['messages/en.json', 'messages/th.json']) {
-    const messages = read(file)
-    expect(messages.includes('"posttest":')).toBe(true)
-    expect(messages.includes('"survey":')).toBe(true)
-    expect(messages.includes('"closeLabel"')).toBe(true)
-  }
+test('i18n: the new namespaces exist in the Thai message file', () => {
+  const messages = read('messages/th.json')
+  expect(messages.includes('"posttest":')).toBe(true)
+  expect(messages.includes('"survey":')).toBe(true)
+  expect(messages.includes('"closeLabel"')).toBe(true)
 })
 
 test('the Final Project rides the practical machinery: the shape widened + #86 replaced the queue with chapter progress', () => {

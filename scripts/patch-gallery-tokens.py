@@ -2,10 +2,10 @@
 
 Thai strings are copied VERBATIM from the owner's gallery HTML (the DESIGN
 TOKENS screen) — read as bytes, located by ASCII anchors, written back as
-bytes. The English values are drafted copy (owner reviews later). No Thai is
-typed in this file: every non-ASCII source value comes from index.html.
+bytes. No Thai is typed in this file: every non-ASCII source value comes from
+index.html.
 
-Keys land under `gallery.tokens.*` in `messages/en.json` + `messages/th.json`.
+Keys land under `gallery.tokens.*` in `messages/th.json`.
 Run `python scripts/validate-thai.py` after this patch (the gate).
 """
 
@@ -41,20 +41,7 @@ th = {
     'stripNote': strip_note,
 }
 
-en = {
-    'h1': 'DESIGN TOKENS',
-    'sub': 'Bright gamified: colours / fonts / buttons / chips / progress bar - matched to the Figma V3 sheet',
-    'colors': '🎨 Colours',
-    'type': '🔤 Typography',
-    'displayNote': 'Press Start 2P - Display (ASCII only - logo / MISSION CLEAR!)',
-    'bodySample': 'Body - 16 Regular - Hello! Welcome to PPGA',
-    'buttons': '🔘 Buttons (all types x states)',
-    'chips': '🏷️ Chips | Progress | Pixel Strip',
-    'scale': 'Scale - spacing / radius / borders / shadows',
-    'stripNote': 'Pixel Strip - pink/blue/purple/mint dashed line, reused on every header / card / footer',
-}
-
-for path, tokens in (('messages/th.json', th), ('messages/en.json', en)):
+for path, tokens in (('messages/th.json', th),):
     p = Path(path)
     data = json.loads(p.read_bytes().decode('utf-8'))
     data['gallery']['tokens'] = tokens

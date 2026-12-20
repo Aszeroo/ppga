@@ -65,15 +65,12 @@ test('Depth: the review page imports the project-root lib at 5 up (../../../../.
   expect(form.includes("from '../../../../../lib/sup/reviews'")).toBe(true)
 })
 
-test('Bilingual UI: the review namespace keys ride both messages files (en + th)', () => {
-  const en = read('messages/en.json')
+test('UI copy: the review namespace keys ride the Thai message file', () => {
   const th = read('messages/th.json')
   const keys = ['section', 'queueHeading', 'learner', 'mission', 'round', 'reflection', 'action', 'queueEmpty', 'queueError', 'queueDenied', 'queueUnauthorized', 'queueNotConfigured', 'queueLoading', 'review', 'backToQueue', 'reviewHeading', 'rubricHeading', 'feedbackHeading', 'feedbackTh', 'feedbackEn', 'approve', 'needsImprovement', 'submitReview', 'reviewSubmitted', 'submitFailed', 'xpAwarded', 'badgeAwarded', 'xp', 'latestResultHeading', 'historyHeading', 'noReviewYet', 'fallbackSuspense']
   for (const key of keys) {
-    expect(en.includes(key)).toBe(true)
     expect(th.includes(key)).toBe(true)
   }
-  expect(en.includes('"review":')).toBe(true)
   expect(th.includes('"review":')).toBe(true)
 })
 

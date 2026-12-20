@@ -1,25 +1,17 @@
 import { createNavigation } from 'next-intl/navigation'
 import { defineRouting } from 'next-intl/routing'
 
-import { localeCookie } from './localeCookie'
 import { locales, type Locale } from './locales'
 
 /**
- * Ticket #4 routing: the platform is Thai-first, English is the alternative.
- * `localePrefix: {mode: 'always'}` so every route is addressable under its
- * language prefix — `/th` is the default landing, `/en` the explicit English
- * switch, which must work everywhere (the selector's `setPath` overrides the
- * locale on any pathname).
- *
- * The locale cookie is ours (see localeCookie.ts: name `ppga-locale` so it is
- * grep-able and survives a session logout) with a one-year `maxAge` so the
- * choice outlasts navigation, refresh, logout, and re-login.
+ * Thai-only routing: the single locale keeps the `/th` prefix so existing
+ * links stay valid. The middleware redirects legacy `/en/...` links to the
+ * Thai route; there is no language switcher or locale persistence.
  */
 export const routing = defineRouting({
   locales,
   defaultLocale: 'th' as Locale,
   localePrefix: { mode: 'always' },
-  localeCookie,
   pathnames: {
     '/': '/',
     '/login': '/login',

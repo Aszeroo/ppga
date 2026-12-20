@@ -13,7 +13,7 @@ import { NextIntlClientProvider } from 'next-intl'
 import { afterEach, test, expect } from 'vitest'
 
 import { PreTestItems, type PreTestItem } from '../../components/PreTestItems'
-import enMessages from '../../messages/en.json'
+import thMessages from '../../messages/th.json'
 
 afterEach(() => cleanup())
 
@@ -37,16 +37,16 @@ const makeItems = (count: number): PreTestItem[] =>
 
 function renderList(count = 50) {
   return render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <form action="/api/prettest/submit" method="POST">
         <PreTestItems
           items={makeItems(count)}
-          locale="en"
+          locale="th"
           questionTag={(n) => `Question ${n}`}
           itemProgress={(n, total) => `Question ${n}/${total}`}
           answerForQuestion={(n) => `Answer for question ${n}`}
         />
-        <input name="language" defaultValue="en" hidden={true} />
+        <input name="language" defaultValue="th" hidden={true} />
       </form>
     </NextIntlClientProvider>,
   )
@@ -113,7 +113,7 @@ test('the wrapping form posts every item_* field with its uppercase selection', 
     const n = Number(name.slice('item_'.length))
     expect(data.get(name)).toBe(KEYS[(n - 1) % 3])
   }
-  expect(data.get('language')).toBe('en')
+  expect(data.get('language')).toBe('th')
 })
 
 test('selecting a choice paints the checked state on its row only', () => {

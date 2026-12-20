@@ -77,15 +77,13 @@ test('The archive migration is non-destructive and hides archived rows from lear
   expect(sql).toContain("auth.role() in ('teacher','admin')")
 })
 
-test('Bilingual unavailable copy exists in both message files', () => {
-  for (const file of ['messages/en.json', 'messages/th.json']) {
-    const messages = JSON.parse(read(file)) as {
-      practical: Record<string, string>
-      review: Record<string, string>
-    }
-    for (const key of ['unavailableTitle', 'unavailableBody', 'unavailableLink']) {
-      expect(messages.practical[key]?.length).toBeGreaterThan(0)
-      expect(messages.review[key]?.length).toBeGreaterThan(0)
-    }
+test('Unavailable copy exists in the Thai message file', () => {
+  const messages = JSON.parse(read('messages/th.json')) as {
+    practical: Record<string, string>
+    review: Record<string, string>
+  }
+  for (const key of ['unavailableTitle', 'unavailableBody', 'unavailableLink']) {
+    expect(messages.practical[key]?.length).toBeGreaterThan(0)
+    expect(messages.review[key]?.length).toBeGreaterThan(0)
   }
 })

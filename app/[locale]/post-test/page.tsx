@@ -117,7 +117,7 @@ async function PosttestForm({ locale, itemsState }: { locale: string; itemsState
             itemProgress={(n, total) => t('itemProgress', { n: String(n), total: String(total) })}
             answerForQuestion={(n) => `${t('answerLabel')} ${n}`}
           />
-          <input name="language" defaultValue={locale === 'th' ? 'th' : 'en'} hidden={true} />
+          <input name="language" defaultValue="th" hidden={true} />
           <div className="ppg-sc-cta-row">
             <button className="ppg-button" type="submit">{t('submitLabel')}</button>
           </div>

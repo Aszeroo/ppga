@@ -36,7 +36,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('a mounted session idles 30 minutes: the confirm-logout POST lands, the browser routes to /<locale>/login', async () => {
+test('a mounted session idles 30 minutes: the confirm-logout POST lands, the browser routes to /th/login', async () => {
   render(<IdleLogout locale="th" />)
 
   await vi.advanceTimersByTimeAsync(IDLE_MS)
@@ -50,7 +50,7 @@ test('a mounted session idles 30 minutes: the confirm-logout POST lands, the bro
 })
 
 test('activity re-arms the countdown: 29 min idle + a keystroke + 29 min idle never logs out', async () => {
-  render(<IdleLogout locale="en" />)
+  render(<IdleLogout locale="th" />)
 
   await vi.advanceTimersByTimeAsync(IDLE_MS - 60_000)
   window.dispatchEvent(new Event('keydown'))
@@ -61,7 +61,7 @@ test('activity re-arms the countdown: 29 min idle + a keystroke + 29 min idle ne
   // 30 FULL minutes after the keystroke the countdown speaks.
   await vi.advanceTimersByTimeAsync(60_000)
   expect(fetchMock).toHaveBeenCalledTimes(1)
-  expect(window.location.href).toBe('/en/login')
+  expect(window.location.href).toBe('/th/login')
 })
 
 test('unmount clears the timer and the listeners: no logout fetch after the component is gone', async () => {

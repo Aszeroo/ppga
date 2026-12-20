@@ -44,8 +44,6 @@ async function ProfileContent() {
   const ts = await getTranslations('shell')
   const tn = await getTranslations('nav')
   const tAdmin = await getTranslations('admin')
-  const tSelector = await getTranslations('selector')
-  const tLanguage = await getTranslations('language')
   const state = await readOwnProfile()
   const row = state.row
   return (
@@ -74,7 +72,6 @@ async function ProfileContent() {
                 text={ts(ROLE_COPY[row.role])}
                 tone="neutral"
               />
-              <Badge text={row.locale} tone="neutral" />
             </p>
           </div>
         </div>
@@ -94,10 +91,6 @@ async function ProfileContent() {
             <div className="ppg-account-row">
               <dt>{tAdmin('users.role')}</dt>
               <dd>{ts(ROLE_COPY[row.role])}</dd>
-            </div>
-            <div className="ppg-account-row">
-              <dt>{tSelector('label')}</dt>
-              <dd>{tLanguage(row.locale)}</dd>
             </div>
             <div className="ppg-account-row">
               <dt>{tAdmin('users.studentId')}</dt>

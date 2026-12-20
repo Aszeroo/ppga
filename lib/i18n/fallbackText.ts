@@ -1,8 +1,8 @@
 /**
- * Ticket #4 fallback chain, last leg: a missing message that both locales
- * failed to carry renders as human-readable text — title-cased out of the key
- * path, with an explicit "text unavailable" suffix so an enforces `undefined`
- * and never leaks the raw key path into a page.
+ * Fallback chain, last leg: a missing Thai message renders as human-readable
+ * text — title-cased out of the key path, with an explicit "text unavailable"
+ * suffix so it enforces `undefined` and never leaks the raw key path into a
+ * page.
  *
  * It is a pure function (no Supabase/Postgres) so the component test can run
  * it on the page directly in CI (test/component/i18nFallback.test.tsx).

@@ -17,7 +17,6 @@ interface GradeBody {
   lesson_key?: unknown
   order_index?: unknown
   option_key?: unknown
-  locale?: unknown
 }
 
 export async function POST(req: NextRequest) {
@@ -29,7 +28,6 @@ export async function POST(req: NextRequest) {
   const lessonKey = typeof body.lesson_key === 'string' ? body.lesson_key : ''
   const orderIndex = typeof body.order_index === 'number' ? body.order_index : Number.NaN
   const optionKey = typeof body.option_key === 'string' ? body.option_key : ''
-  const locale = body.locale === 'th' ? 'th' : 'en'
 
   if (!lessonKey || !Number.isInteger(orderIndex) || !optionKey) {
     return NextResponse.json({
@@ -44,6 +42,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     correct: result.correct === true,
-    explanation: locale === 'th' ? result.explanation_th : result.explanation_en,
+    explanation: result.explanation_th,
   })
 }

@@ -31,7 +31,6 @@ export async function POST(req: NextRequest) {
         chapter_key: form.get('chapter_key') as string | null,
         phase: form.get('phase') as string | null,
         language: form.get('language') as string | null,
-        locale: form.get('locale') as string | null,
         // The form names its radios `item_<order_index>`; the RPC reads the
         // answers by the bare `order_index` key (`p_answers ->> '1'`), so the
         // prefix must come off here (the #18 answer_* lesson).
@@ -41,8 +40,6 @@ export async function POST(req: NextRequest) {
             .map(([k, v]) => [k.replace(/^item_/, ''), v]),
         ) as Record<string, string>,
       }
-
-  const locale = typeof body.locale === 'string' && body.locale === 'th' ? 'th' : 'en'
 
   const parsed = chapterTestSubmitSchema.safeParse({
     chapter_key: body.chapter_key ?? undefined,
@@ -76,7 +73,7 @@ export async function POST(req: NextRequest) {
     return new NextResponse(null, {
       status: 303,
       headers: {
-        Location: `/${locale}/course/${parsed.data.chapter_key}/chapter-test/${parsed.data.phase}`,
+        Location: `/th/course/${parsed.data.chapter_key}/chapter-test/${parsed.data.phase}`,
       },
     })
   }

@@ -125,7 +125,7 @@ async function PreTestForm({ locale, state, hideForm = false }: { locale: string
           {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')} {state.detail}</p> : null}
           {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')} {state.detail}</p> : null}
           {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')} {state.detail}</p> : null}
-          <input name="language" defaultValue={locale === 'th' ? 'th' : 'en'} hidden={true} />
+          <input name="language" defaultValue="th" hidden={true} />
           <div className="ppg-sc-cta-row">
             <button className="ppg-button" type="submit">{t('submitLabel')}</button>
           </div>

@@ -68,7 +68,7 @@ curl -s https://ppga.vercel.app/api/health
 
 Then eyeball the rendered pages:
 
-- `https://ppga.vercel.app/th` and `/en` — styled app shell (header, HUD,
+- `https://ppga.vercel.app/th` — styled app shell (legacy `/en/...` links redirect to `/th/...`) (header, HUD,
   locale selector), **not** raw unstyled HTML (raw HTML = the `NEXT_PUBLIC_*`
   bake-time problem, §6.3), and not the degraded "no session" fallback.
 - `https://ppga.vercel.app/th/health` — renders the ok state (it runs the same

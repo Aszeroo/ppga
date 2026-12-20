@@ -8,7 +8,6 @@ import { z } from 'zod'
 
 import { useTranslations } from 'next-intl'
 
-import { LanguageSelectorPill } from '../../../components/LanguageSelectorPill'
 import { LOGIN_HANDLE_PATTERN, normalizeLoginIdentifier } from '../../../lib/loginHandle'
 import { Icon } from '../../../components/Icon'
 
@@ -190,7 +189,6 @@ export default function LoginPage() {
           {/** The switch on the card — the design's `.lang-sw` row (the same
            * select mechanics as the frame's switcher: the `/api/locale` POST +
            * the locale navigation). */}
-          <LanguageSelectorPill />
           <p className="ppg-title-sub ppg-title-after">
             {t('intro')}. {t('afterSuccess')}
           </p>

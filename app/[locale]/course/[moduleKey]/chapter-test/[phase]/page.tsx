@@ -177,8 +177,7 @@ async function TestScreen({ chapterKey, phase }: { chapterKey: string; phase: Ch
           >
             <input type="hidden" name="chapter_key" value={chapterKey} />
             <input type="hidden" name="phase" value={phase} />
-            <input type="hidden" name="language" value={locale === 'th' ? 'th' : 'en'} />
-            <input type="hidden" name="locale" value={locale === 'th' ? 'th' : 'en'} />
+            <input type="hidden" name="language" value="th" />
             <div className="ppg-sc-cta-row">
               <button className="ppg-button" type="submit">
                 {phase === 'pre' ? t('submitPre') : attempts > 0 ? t('retry') : t('submitPost')}

@@ -64,15 +64,9 @@ test.describe('PPGA #18 responsive sweep', () => {
         expect(scroll.scrollW).toBeLessThanOrEqual(scroll.clientW + 1)
       }
 
-      // The selector stays reachable at every width (the ticket's phone/
-      // tablet claim; the real select, never a hidden input).
+      // Thai-only: the language selector is gone at every width.
       await page.goto(`/${locale}/course`)
-      const selector = page.locator('#ppga-locale-selector')
-      await expect(selector).toBeVisible()
-      const box = await selector.boundingBox()
-      expect(box).toBeTruthy()
-      expect(box!.x).toBeGreaterThanOrEqual(0)
-      expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1)
+      await expect(page.locator('#ppga-locale-selector')).toHaveCount(0)
 
       // PPGA #41 stage 2: the learner's status (the HUD's `header.progress`
       // copy) is preserved at every width (story #9: the learner never loses

@@ -6,7 +6,6 @@ import { useCallback, useState } from 'react'
 
 import { useTranslations } from 'next-intl'
 
-import { LanguageSelectorPill } from '../../../components/LanguageSelectorPill'
 import { Icon } from '../../../components/Icon'
 
 /**
@@ -73,7 +72,6 @@ export default function LogoutPage() {
         </button>
         {busy ? <p className="ppg-form-note">{t('busy')}</p> : null}
         {message ? <p className="ppg-form-note">{message}</p> : null}
-        <LanguageSelectorPill />
       </section>
     </Suspense>
   )

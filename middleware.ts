@@ -32,6 +32,15 @@ const submittedCookie = 'ppga_pretest_submitted'
 // fallow-ignore-next-line complexity
 export default async function middleware(req: NextRequest) {
   const pathname = new URL(req.url).pathname
+
+  // Thai-only: legacy English-prefixed links land on the Thai route.
+  if (pathname === '/en' || pathname.startsWith('/en/')) {
+    const rest = pathname.slice(3).replace(/\/+$/, '')
+    const url = req.nextUrl.clone()
+    url.pathname = rest ? `/th${rest}` : '/th'
+    return NextResponse.redirect(url)
+  }
+
   const locale = resolveLocale(pathname, req.cookies.get('ppga-locale')?.value, req.headers.get('accept-language'))
   const hasSession = Boolean(req.cookies.get(sessionCookie)?.value)
   const mustChange = Boolean(req.cookies.get(mustChangeCookie)?.value)

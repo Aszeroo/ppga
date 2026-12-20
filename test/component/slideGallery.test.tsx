@@ -7,7 +7,6 @@ import { afterEach, beforeAll, test, expect } from 'vitest'
 
 afterEach(() => cleanup())
 
-import enMessages from '../../messages/en.json'
 import thMessages from '../../messages/th.json'
 
 import { SlideGallery } from '../../components/SlideGallery'
@@ -22,10 +21,10 @@ const slides = [1, 2, 3].map((n) => ({
   alt_en: `Unit 1 slide ${n}`,
 }))
 
-function renderGallery(locale: 'en' | 'th' = 'en') {
+function renderGallery() {
   return render(
-    <NextIntlClientProvider locale={locale} messages={locale === 'th' ? thMessages : enMessages}>
-      <SlideGallery moduleKey="chapter-01" slides={slides} locale={locale} />
+    <NextIntlClientProvider locale="th" messages={thMessages}>
+      <SlideGallery moduleKey="chapter-01" slides={slides} locale="th" />
     </NextIntlClientProvider>,
   )
 }
@@ -38,8 +37,8 @@ test('renders every slide as a thumbnail and marks the current one', () => {
 
   const current = gallery.querySelectorAll('.ppg-slide-thumb')[0]
   expect(current.getAttribute('aria-current')).toBe('true')
-  expect(gallery.querySelector('.ppg-slide-image')?.getAttribute('alt')).toBe('Unit 1 slide 1')
-  expect(gallery.querySelector('.ppg-slide-counter')?.textContent).toBe('Slide 1 of 3')
+  expect(gallery.querySelector('.ppg-slide-image')?.getAttribute('alt')).toBe('สไลด์ประกอบ หน่วยที่ 1 หน้า 1')
+  expect(gallery.querySelector('.ppg-slide-counter')?.textContent).toBe('หน้า 1 / 3')
   expect(gallery.querySelector('.ppg-slide-counter')?.getAttribute('aria-live')).toBe('polite')
 
   const steps = gallery.querySelectorAll('.ppg-slide-step')
@@ -54,13 +53,13 @@ test('thumbnail click and ArrowRight move the large slide', () => {
 
   fireEvent.click(thumbs[1])
   expect(gallery.getAttribute('data-ppg-slide-index')).toBe('1')
-  expect(gallery.querySelector('.ppg-slide-image')?.getAttribute('alt')).toBe('Unit 1 slide 2')
+  expect(gallery.querySelector('.ppg-slide-image')?.getAttribute('alt')).toBe('สไลด์ประกอบ หน่วยที่ 1 หน้า 2')
   expect(thumbs[1].getAttribute('aria-current')).toBe('true')
   expect(thumbs[0].getAttribute('aria-current')).toBeNull()
 
   fireEvent.keyDown(gallery, { key: 'ArrowRight' })
   expect(gallery.getAttribute('data-ppg-slide-index')).toBe('2')
-  expect(gallery.querySelector('.ppg-slide-image')?.getAttribute('alt')).toBe('Unit 1 slide 3')
+  expect(gallery.querySelector('.ppg-slide-image')?.getAttribute('alt')).toBe('สไลด์ประกอบ หน่วยที่ 1 หน้า 3')
 
   // Both ends stop (no wrapping): the "next" control is disabled at the end.
   const steps = gallery.querySelectorAll('.ppg-slide-step')
@@ -68,12 +67,4 @@ test('thumbnail click and ArrowRight move the large slide', () => {
 
   fireEvent.keyDown(gallery, { key: 'ArrowRight' })
   expect(gallery.getAttribute('data-ppg-slide-index')).toBe('2')
-})
-
-test('Thai copy and alt text follow the locale', () => {
-  const { container } = renderGallery('th')
-  const gallery = container.querySelector('[data-ppg-slide-gallery="chapter-01"]')!
-  expect(gallery.querySelector('.ppg-slide-image')?.getAttribute('alt')).toBe('สไลด์ประกอบ หน่วยที่ 1 หน้า 1')
-  expect(gallery.querySelector('.ppg-slide-counter')?.textContent).toBe('หน้า 1 / 3')
-  expect(gallery.querySelector('.ppg-slide-step')?.textContent).toContain('สไลด์ก่อนหน้า')
 })
