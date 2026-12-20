@@ -348,7 +348,6 @@ export default async function ModulePage({ params }: { params: Promise<{ moduleK
   const mapRow = map.status === 'ok'
     ? (map.modules ?? []).find((module) => module.module_key === moduleKey)
     : undefined
-  if (map.status === 'ok' && !mapRow) notFound()
   const locale = await getLocale()
   const heading = mapRow
     ? (locale === 'th' ? mapRow.title_th : mapRow.title_en)

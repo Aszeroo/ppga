@@ -218,9 +218,15 @@ export default async function LessonPage({ params }: { params: Promise<{ moduleK
     notFound()
   }
   // Verify the parent module and the lesson row before the Suspense boundary
-  // so a missing or cross-parent URL returns the Thai 404 instead of a 200.
+  // so a missing chapter or cross-parent URL returns the Thai 404 instead of a
+  // 200. A valid legacy module key hidden from the map (archived legacy spine)
+  // keeps the RPC's Thai empty/unavailable state.
   const map = await readCourseMapViaRpc()
-  if (map.status === 'ok' && !(map.modules ?? []).some((module) => module.module_key === moduleKey)) {
+  if (
+    /^chapter-\d{2}$/i.test(moduleKey) &&
+    map.status === 'ok' &&
+    !(map.modules ?? []).some((module) => module.module_key === moduleKey)
+  ) {
     notFound()
   }
   const mapRow = map.status === 'ok'
