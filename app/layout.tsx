@@ -6,6 +6,10 @@ import { getLocale } from 'next-intl/server'
 import { Noto_Sans_Thai, Press_Start_2P } from 'next/font/google'
 
 import './globals.css'
+import './styles/components.css'
+import './styles/pages.css'
+import './styles/arcade-v4.css'
+import './styles/quest-console.css'
 
 /** Keep the function next to the Supabase project (ap-southeast-1) where the
  * Vercel plan allows region selection. */
@@ -37,7 +41,7 @@ const ppgDisplay = Press_Start_2P({
 })
 
 const ppgBody = Noto_Sans_Thai({
-  weight: ['400', '500', '600', '700', '800'],
+  weight: ['400', '600', '700', '800'],
   style: 'normal',
   display: 'swap',
   preload: true,

@@ -151,14 +151,18 @@ async function insertStudentAudit(
   studentId: string,
   details: Record<string, string>,
 ): Promise<boolean> {
-  const { error } = await sup.from('ppg_audit_events').insert({
-    actor_id: actorId,
-    action,
-    target_type: 'account',
-    target_id: studentId,
-    details,
-  } as never)
-  return !error
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { error } = await sup.from('ppg_audit_events').insert({
+      actor_id: actorId,
+      action,
+      target_type: 'account',
+      target_id: studentId,
+      details,
+    } as never)
+    if (!error) return true
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)))
+  }
+  return false
 }
 
 export interface StudentMutationResult {
@@ -168,6 +172,8 @@ export interface StudentMutationResult {
   /** Reset only: the one-time temp password (never persisted in plain text). */
   temp_password?: string
   audit?: boolean
+  /** Reset only: every existing GoTrue session for the learner was revoked. */
+  sessions_revoked?: boolean
 }
 
 /** Auth-service error → the stable detail the UI maps to copy. */
@@ -236,11 +242,18 @@ export async function editLearner(
     }
   }
 
-  // Only the two editable columns — role is never in this update.
-  const { error: profileError } = await sup
-    .from('ppg_profiles')
-    .update({ student_id: studentId, full_name: fullName } as never)
-    .eq('id', targetId)
+  // The profile update and its audit row commit in ONE database function, so
+  // a failed audit insert cannot leave an unaudited edit behind.
+  const { error: profileError } = await sup.rpc('ppg_student_edit_with_audit', {
+    p_actor: actorId ?? null,
+    p_target: targetId,
+    p_student_id: studentId,
+    p_full_name: fullName,
+    p_old_student_id: target.student_id,
+    p_new_student_id: studentId,
+    p_old_full_name: target.full_name,
+    p_new_full_name: fullName,
+  } as never)
 
   if (profileError) {
     if (handleChanged) {
@@ -250,23 +263,16 @@ export async function editLearner(
         email_confirm: true,
       })
     }
-    const detail = profileError.message.toLowerCase().includes('duplicate')
+    const message = profileError.message.toLowerCase()
+    const detail = message.includes('duplicate') || message.includes('handle_taken')
       ? 'handle_taken'
-      : 'error'
-    return { ok: false, detail, status: detail === 'handle_taken' ? 409 : 500 }
+      : message.includes('forbidden_target')
+        ? 'forbidden_target'
+        : 'error'
+    return { ok: false, detail, status: detail === 'handle_taken' ? 409 : detail === 'forbidden_target' ? 403 : 500 }
   }
 
-  const audit = actorId
-    ? await insertStudentAudit(sup, actorId, 'student_edit', studentId, {
-      target_profile_id: targetId,
-      old_student_id: target.student_id,
-      new_student_id: studentId,
-      old_full_name: target.full_name,
-      new_full_name: fullName,
-    })
-    : false
-
-  return { ok: true, audit }
+  return { ok: true, audit: true }
 }
 
 /** Reset a learner's password to a fresh one-time temp password. The profile
@@ -307,15 +313,33 @@ export async function resetLearnerPassword(
     return { ok: false, detail: mapAuthError(authError.message, 'error'), status: 500 }
   }
 
-  const audit = actorId
-    ? await insertStudentAudit(sup, actorId, 'student_password_reset', target.student_id, {
+  // Revoke every existing session/refresh token and write the audit row in
+  // one transaction. Retry once before falling back to an audit-only write.
+  let audit = false
+  let sessionsRevoked = false
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { error: finalizeError } = await sup.rpc('ppg_student_reset_sessions_and_audit', {
+      p_actor: actorId ?? null,
+      p_target: targetId,
+      p_student_id: target.student_id,
+      p_full_name: target.full_name,
+    } as never)
+    if (!finalizeError) {
+      audit = true
+      sessionsRevoked = true
+      break
+    }
+    if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 150))
+  }
+  if (!audit && actorId) {
+    audit = await insertStudentAudit(sup, actorId, 'student_password_reset', target.student_id, {
       target_profile_id: targetId,
       student_id: target.student_id,
       full_name: target.full_name,
     })
-    : false
+  }
 
-  return { ok: true, temp_password: temp, audit }
+  return { ok: true, temp_password: temp, audit, sessions_revoked: sessionsRevoked }
 }
 
 /** Permanently delete a learner's auth user. `ppg_profiles` and every answer/

@@ -127,7 +127,6 @@ export async function Shell({ role, contextTitle, standalone, activeSection, xpS
           <span className="ppg-logo">{t('logo')}</span>
           {roleLabel ? <span className="ppg-rail-role">{roleLabel}</span> : null}
         </div>
-        <Nav role={role} activeSection={activeSection} variant="rail" />
         <div className="ppg-rail-foot">
           {role === 'teacher' || role === 'admin' ? null : (
             <div className="ppg-rail-hud">
@@ -137,6 +136,13 @@ export async function Shell({ role, contextTitle, standalone, activeSection, xpS
           <div className="ppg-rail-strip" aria-hidden="true" />
         </div>
       </aside>
+
+      <Nav role={role} activeSection={activeSection} tools={(
+          <div className="ppg-drawer-account">
+            <HeaderLogoutButton label={navT('logout')} fallbackHref={`/${locale}/logout`} />
+          </div>
+        )}
+      />
 
       <div className="ppg-app-body">
         <header className="ppg-topbar">
@@ -158,16 +164,6 @@ export async function Shell({ role, contextTitle, standalone, activeSection, xpS
             <div className="ppg-topbar-desktop-only">
               <HeaderLogoutButton label={navT('logout')} fallbackHref={`/${locale}/logout`} />
             </div>
-            <Nav
-              role={role}
-              activeSection={activeSection}
-              variant="drawer"
-              tools={(
-                <div className="ppg-drawer-account">
-                  <HeaderLogoutButton label={navT('logout')} fallbackHref={`/${locale}/logout`} />
-                </div>
-              )}
-            />
           </div>
         </header>
 

@@ -1,0 +1,840 @@
+/* ========================================================================
+ * PPGA #55: the UTILITARIAN work surfaces — the teacher review queue +
+ * rubric (`#t-queue`/`#t-rubric`) and the admin console + health status
+ * (`#a-*`). Productivity-first: the SAME V3 pixel frame (white cards, blue
+ * borders, pill chips, cream/gold accents) with NO game decoration. Every
+ * colour rides a token — no literal hex enters this branch here. The new
+ * card classes joined the focus-`where` groups + the reduced-motion group
+ * at the top of this file.
+ * ====================================================================== */
+
+/* The work surfaces' heading block: left-aligned title + honest subline +
+ * the REAL count chips (never invented totals). The h1 carries the repo
+ * idiom `ppg-heading ppg-heading-text` beside its own class (the #54 a11y
+ * lesson: every display-font heading rides the marker classes). */
+.ppg-work-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-work-head-title {
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--ppg-pink-ink);
+  margin: 0;
+}
+
+.ppg-work-head-sub {
+  font-family: var(--font-ppg-body);
+  font-weight: 600;
+  color: var(--ppg-muted);
+  margin: 0;
+}
+
+.ppg-work-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2);
+}
+
+/* The console panel — one bordered card per job (the gallery's admin
+ * `card strip`). box-sizing with width:100% keeps it inside the sweep
+ * (the #52 defect class). */
+.ppg-work-card {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-3);
+  padding: var(--ppg-space-4);
+  box-shadow: var(--ppg-shadow-pixel-1);
+}
+
+/* The native controls stacked with honest rhythm (labels wear the ▶
+ * `.ppg-field-label`, fields the `.ppg-input` face). On a `fieldset` it also
+ * strips the UA chrome so only the panel's ONE border reads. */
+.ppg-work-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+/* The queue's per-learner/round card (the gallery's `#t-queue` row: gold
+ * border, name + meta, the StatusPill copy beside, the action link). State
+ * rides the pill's COPY + tone, never the hue alone. */
+.ppg-queue-card {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-3);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-3);
+  border-style: solid;
+  border-color: var(--ppg-gold);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-3) var(--ppg-space-4);
+}
+
+.ppg-queue-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-1);
+  flex: 1 1 200px;
+  min-width: 200px;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-queue-meta {
+  font-family: var(--font-ppg-body);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ppg-faint);
+  overflow-wrap: anywhere;
+}
+
+/* The rubric's per-criterion row (the gallery's `.crit`: label + dashed
+ * rule). The shipped RADIO inputs stay the control (e2e names byte-identical)
+ * — the score tiles dress them, they never replace them. */
+.ppg-rubric-crit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  padding-block: var(--ppg-space-3);
+  border-bottom: var(--ppg-border-1) dashed var(--ppg-line);
+}
+
+.ppg-rubric-crit:last-of-type {
+  border-bottom: 0;
+}
+
+.ppg-rubric-crit-label {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ppg-space-2);
+  flex-wrap: wrap;
+  font-weight: 700;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-rubric-descriptors {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-1);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ppg-muted);
+  overflow-wrap: anywhere;
+}
+
+.ppg-rubric-scores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-rubric-score {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ppg-space-1);
+  font-family: var(--font-ppg-body);
+  font-weight: 800;
+  color: var(--ppg-fg-heading);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-1) var(--ppg-space-3);
+  cursor: pointer;
+  accent-color: var(--ppg-pink-300);
+}
+
+.ppg-rubric-score:has(input:checked) {
+  border-color: var(--ppg-pink-300);
+  background-color: var(--ppg-pink-100);
+}
+
+.ppg-rubric-score:has(input:focus-visible) {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+/* The running total (the gallery's cream/gold 28/35 box). DISPLAY ONLY —
+ * the server recomputes the authoritative 7–35 sum (ADR-0003); the figure
+ * component only PRESENTS the checked radios. */
+.ppg-rubric-total {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2);
+  background-color: var(--ppg-cream);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-gold);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-3) var(--ppg-space-4);
+  font-weight: 800;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-total-figure {
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--ppg-fg-heading);
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * TEACHER/ADMIN CHAPTER PROGRESS (the learner card grid) ──────────────────
+ * The roster used to stack one full-width work card per learner, so 27+
+ * learners produced a long unbroken column. The grid keeps the same data in
+ * compact learner cards: 1 column below 640px, 2 at 640-1023px, 3 at
+ * 1024-1279px, 4 at 1280px and up. `minmax(0, 1fr)` plus `min-width: 0` on
+ * every card keeps long Thai names and status strings wrapping instead of
+ * forcing a horizontal scrollbar. Tokens only (the V3 pastel/pixel family).
+ */
+.ppg-teacher-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ppg-space-3);
+  align-items: stretch;
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .ppg-teacher-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .ppg-teacher-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .ppg-teacher-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.ppg-teacher-card {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  overflow-wrap: anywhere;
+}
+
+.ppg-teacher-card:has(.ppg-teacher-card-trigger:hover),
+.ppg-teacher-card:has(.ppg-teacher-card-trigger:focus-visible) {
+  border-color: var(--ppg-blue-300);
+  box-shadow: var(--ppg-shadow-pixel-3);
+}
+
+.ppg-teacher-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+}
+
+/* The whole card is one trigger: an invisible overlay button covers the card
+ * surface, so every pixel (not just the text) opens the dialog. Its accessible
+ * name is the learner name + student id; the chevron is the only visual cue. */
+.ppg-teacher-card-trigger {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: transparent;
+  border: 0;
+  border-radius: inherit;
+  cursor: pointer;
+  color: var(--ppg-muted);
+}
+
+.ppg-teacher-card-trigger:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+  border-radius: var(--ppg-radius-2);
+}
+
+.ppg-teacher-card-chevron {
+  position: absolute;
+  top: var(--ppg-space-3);
+  right: var(--ppg-space-3);
+  font-family: var(--font-ppg-body);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--ppg-muted);
+}
+
+.ppg-teacher-card-trigger:hover .ppg-teacher-card-chevron {
+  color: var(--ppg-blue-500);
+  transform: translateX(2px);
+}
+
+.ppg-teacher-card-name {
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ppg-fg-heading);
+  margin: 0;
+  padding-right: 20px;
+  overflow-wrap: anywhere;
+}
+
+.ppg-teacher-card-meta {
+  font-family: var(--font-ppg-body);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ppg-muted);
+  margin: calc(-1 * var(--ppg-space-1)) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.ppg-teacher-card-line {
+  font-family: var(--font-ppg-body);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ppg-fg-body);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The 3x3 scan strip. Each tile shows the chapter number + a state glyph;
+ * the full status string rides the tile's title and visually hidden text. */
+.ppg-teacher-chapter-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ppg-space-1);
+}
+
+.ppg-teacher-chapter-tile {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: var(--ppg-space-1);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-1);
+  font-family: var(--font-ppg-body);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ppg-ink);
+}
+
+.ppg-teacher-chapter-tile[data-state='passed'] {
+  background-color: var(--ppg-mint-tint);
+  border-color: var(--ppg-mint);
+}
+
+.ppg-teacher-chapter-tile[data-state='in-progress'] {
+  background-color: var(--ppg-yellow-tint);
+  border-color: var(--ppg-yellow);
+}
+
+.ppg-teacher-tile-icon {
+  font-weight: 800;
+  line-height: 1;
+}
+
+.ppg-teacher-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The learner modal: a native `<dialog>` opened with showModal(), so focus is
+ * trapped and the page behind is inert. The backdrop dims and blurs the grid;
+ * the panel caps at 1040px / 85dvh and scrolls vertically inside, with 16px
+ * side margins on phones. Chapter rows wrap instead of forcing a sideways
+ * scrollbar. Tokens only (the V3 pastel/pixel family). */
+.ppg-teacher-dialog {
+  box-sizing: border-box;
+  width: calc(100% - 32px);
+  max-width: 1040px;
+  max-height: 85dvh;
+  margin: auto;
+  padding: 0;
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+  background-color: var(--ppg-bg-surface);
+  color: var(--ppg-fg-body);
+  box-shadow: var(--ppg-shadow-pixel-3);
+  overflow: hidden;
+}
+
+.ppg-teacher-dialog::backdrop {
+  background-color: color-mix(in srgb, var(--ppg-ink) 38%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.ppg-teacher-dialog-inner {
+  display: flex;
+  flex-direction: column;
+  max-height: 85dvh;
+  min-height: 0;
+}
+
+.ppg-teacher-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ppg-space-3);
+  padding: var(--ppg-space-4);
+  border-bottom: 1px solid var(--ppg-line);
+}
+
+.ppg-teacher-dialog-ident {
+  min-width: 0;
+}
+
+.ppg-teacher-dialog-title {
+  margin: 0;
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 20px;
+  line-height: 1.4;
+  color: var(--ppg-fg-heading);
+  overflow-wrap: anywhere;
+}
+
+.ppg-teacher-dialog-meta {
+  margin: var(--ppg-space-1) 0 0;
+}
+
+.ppg-teacher-dialog-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-family: var(--font-ppg-body);
+  font-size: 22px;
+  line-height: 1;
+  color: var(--ppg-ink);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-1);
+  cursor: pointer;
+}
+
+.ppg-teacher-dialog-close:hover {
+  border-color: var(--ppg-blue-300);
+  color: var(--ppg-blue-500);
+}
+
+.ppg-teacher-dialog-close:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-teacher-dialog-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-1);
+  padding: var(--ppg-space-3) var(--ppg-space-4) 0;
+}
+
+.ppg-teacher-dialog-body {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--ppg-space-3) var(--ppg-space-4) var(--ppg-space-4);
+}
+
+.ppg-teacher-dialog-body .ppg-board-list {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  /* The UA's <ul> start padding (40px) made the list 40px wider than the
+   * dialog body, clipping the row borders despite overflow-x: hidden. */
+  padding: 0;
+}
+
+.ppg-teacher-dialog-body .ppg-board-item {
+  box-sizing: border-box;
+  width: 100%;
+  align-items: flex-start;
+  font-size: 14px;
+}
+
+.ppg-teacher-dialog-body .ppg-board-item > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ppg-teacher-dialog-body .ppg-board-item > .ppg-status-pill {
+  flex: none;
+}
+
+/* The open/close motion is opt-in: reduced-motion users get the final state
+ * immediately. */
+@media (prefers-reduced-motion: no-preference) {
+  .ppg-teacher-card {
+    transition: transform 140ms ease, border-color 140ms ease;
+  }
+
+  .ppg-teacher-card-chevron {
+    transition: transform 140ms ease, color 140ms ease;
+  }
+
+  .ppg-teacher-dialog[open] {
+    animation: ppg-teacher-dialog-in 150ms ease-out;
+  }
+
+  .ppg-teacher-dialog[open]::backdrop {
+    animation: ppg-teacher-dialog-backdrop-in 150ms ease-out;
+  }
+}
+
+@keyframes ppg-teacher-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ppg-teacher-dialog-backdrop-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* ========================================================================
+ * TEACHER/ADMIN STUDENT MANAGEMENT (/teacher/students)
+ * A self-contained block appended at the end of the sheet so a rebase with
+ * the parallel teacher-card work stays a clean append. Every colour rides a
+ * token; the backdrop scrim is the one literal rgba this block needs (the
+ * same pattern the celebration scrim above already uses).
+ * ====================================================================== */
+
+/* The add block: two entry points side by side on wide screens, stacked
+ * below 900px so neither form ever overflows a tablet/mobile viewport. */
+.ppg-student-add-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ppg-space-3);
+  align-items: start;
+}
+
+.ppg-student-add-grid .ppg-work-form {
+  background-color: var(--ppg-cream);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-3);
+}
+
+.ppg-student-report {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+}
+
+/* The list section's heading + honest live count. */
+.ppg-students-toolbar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-students-count {
+  font-family: var(--font-ppg-body);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ppg-muted);
+  margin: 0;
+}
+
+/* The roster: one compact row per learner. The grid collapses to a stacked
+ * card at <=760px; every action stays a full-width 44px target on phones. */
+.ppg-student-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ppg-student-row {
+  box-sizing: border-box;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(140px, 0.7fr) auto;
+  align-items: center;
+  gap: var(--ppg-space-2) var(--ppg-space-3);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+}
+
+.ppg-student-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ppg-student-name {
+  font-family: var(--font-ppg-body);
+  font-weight: 800;
+  color: var(--ppg-fg-heading);
+  overflow-wrap: anywhere;
+}
+
+.ppg-student-handle {
+  font-family: var(--font-ppg-body);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ppg-muted);
+  overflow-wrap: anywhere;
+}
+
+.ppg-student-consent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ppg-student-consent .ppg-field-label {
+  margin: 0;
+}
+
+.ppg-student-consent-value {
+  font-family: var(--font-ppg-body);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ppg-fg-heading);
+  overflow-wrap: anywhere;
+}
+
+.ppg-student-consent-value[data-ppg-consent="yes"] {
+  color: var(--ppg-status-success);
+}
+
+.ppg-student-consent-value[data-ppg-consent="no"] {
+  color: var(--ppg-faint);
+}
+
+.ppg-student-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-student-actions .ppg-btn-secondary {
+  min-height: 44px;
+}
+
+.ppg-student-empty {
+  font-family: var(--font-ppg-body);
+  font-weight: 600;
+  color: var(--ppg-muted);
+  margin: 0;
+  padding: var(--ppg-space-3);
+  text-align: center;
+  border-width: var(--ppg-border-2);
+  border-style: dashed;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+}
+
+.ppg-btn-danger {
+  color: var(--ppg-status-error);
+  border-color: var(--ppg-status-error);
+  background-color: var(--ppg-bg-surface);
+}
+
+.ppg-btn-danger:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-inline-error {
+  font-family: var(--font-ppg-body);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ppg-error-deep);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ppg-student-confirm {
+  font-family: var(--font-ppg-body);
+  font-weight: 600;
+  color: var(--ppg-fg-body);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The reset result: a selectable, high-contrast one-time password. */
+.ppg-temp-password {
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ppg-fg-heading);
+  background-color: var(--ppg-yellow-tint);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-gold);
+  border-radius: var(--ppg-radius-1);
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* The shared accessible dialog: dimmed fixed scrim (no blur) + a white
+ * panel. z-index 60 matches the celebration scrim's existing level. */
+.ppg-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ppg-space-3);
+  background-color: var(--ppg-backdrop-strong);
+}
+
+.ppg-dialog-panel {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100vh - 2 * var(--ppg-space-3));
+  overflow-y: auto;
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-3);
+  border-style: solid;
+  border-color: var(--ppg-blue-300);
+  border-radius: var(--ppg-radius-3);
+  padding: var(--ppg-space-4);
+  box-shadow: var(--ppg-shadow-pixel-3);
+}
+
+.ppg-dialog-panel:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2);
+  margin-top: var(--ppg-space-2);
+}
+
+.ppg-dialog-actions .ppg-btn-secondary {
+  min-height: 44px;
+}
+
+@media (max-width: 900px) {
+  .ppg-student-add-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .ppg-student-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .ppg-student-consent {
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--ppg-space-2);
+  }
+
+  .ppg-student-actions {
+    justify-content: flex-start;
+  }
+
+  .ppg-student-actions .ppg-btn-secondary {
+    flex: 1 1 30%;
+  }
+}
+
+@media (max-width: 420px) {
+  .ppg-student-actions .ppg-btn-secondary {
+    flex: 1 1 100%;
+  }
+
+  .ppg-dialog-panel {
+    padding: var(--ppg-space-3);
+  }
+}
+

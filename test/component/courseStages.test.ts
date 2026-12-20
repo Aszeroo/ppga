@@ -1,5 +1,7 @@
 import { test, expect } from 'vitest'
 
+import { readAppCss } from '../helpers/appCss'
+
 import fs from 'node:fs'
 
 import {
@@ -112,6 +114,6 @@ test('Stage vocabulary: the primitive names locked semantics, never hides it', (
   expect(src).toContain('{href ? (')
   // Keyboard: the node's link carries the focus-ring class (globals.css).
   expect(src).toContain('ppg-stage-link')
-  const css = fs.readFileSync('app/globals.css', 'utf8')
+  const css = readAppCss()
   expect(css).toMatch(/\.ppg-stage-link:focus-visible\s*\{[^}]*outline:\s*var\(--ppg-focus-ring\)/)
 })
