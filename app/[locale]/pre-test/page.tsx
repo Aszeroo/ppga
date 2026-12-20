@@ -85,7 +85,7 @@ async function GateStatus({ state }: { state: Awaited<ReturnType<typeof readGate
 }
 
 // fallow-ignore-next-line complexity
-async function PreTestForm({ locale, state, hideForm = false }: { locale: string; state: Awaited<ReturnType<typeof readItemsViaTable>>; hideForm?: boolean }) {
+async function PreTestForm({ locale, state, hideForm = false, gateOpen = false }: { locale: string; state: Awaited<ReturnType<typeof readItemsViaTable>>; hideForm?: boolean; gateOpen?: boolean }) {
   const t = await getTranslations('pretest')
   const items = state.status === 'ok' ? state.items ?? [] : []
   return (
@@ -132,9 +132,19 @@ async function PreTestForm({ locale, state, hideForm = false }: { locale: string
         </form>
       </div>
       )}
-      <p>
-        <Link className="ppg-link" href="/content">{t('linkContent')}</Link>
-      </p>
+      {gateOpen ? (
+        <>
+          {/* Phase 0 LEARN-01: these destinations redirect back to /pre-test
+            while the gate is closed, so they only render once the gate is
+            actually open (submitted or admin override). */}
+          <p>
+            <Link className="ppg-link" href="/course">{t('linkCourse')}</Link>
+          </p>
+          <p>
+            <Link className="ppg-link" href="/content">{t('linkContent')}</Link>
+          </p>
+        </>
+      ) : null}
       <p>
         <Link className="ppg-link" href="/">{t('linkDashboard')}</Link>
       </p>
@@ -151,7 +161,12 @@ export default async function PreTestPage() {
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
       <div className="ppg-page-wrap">
         <GateStatus state={gate} />
-        <PreTestForm locale={locale} state={items} hideForm={gate.status === 'ok' && Boolean(gate.submitted)} />
+        <PreTestForm
+          locale={locale}
+          state={items}
+          hideForm={gate.status === 'ok' && Boolean(gate.submitted)}
+          gateOpen={gate.status === 'ok' && Boolean(gate.submitted || gate.override)}
+        />
       </div>
     </Suspense>
   )

@@ -311,6 +311,9 @@ export async function POST(req: NextRequest) {
       sameSite: 'lax',
       maxAge: 60 * 60 * 24 * 7,
     })
+  } else {
+    // A stale flag cookie must never outlive the DATABASE's cleared flag.
+    res.cookies.set('ppga_must_change_password', '', { path: '/', maxAge: 0 })
   }
   // Ticket #8 gate flags ride httpOnly cookies so the middleware (the #3
   // guard's pathname allowlist already carries the login/change-password
@@ -329,6 +332,8 @@ export async function POST(req: NextRequest) {
       sameSite: 'lax',
       maxAge: 60 * 60 * 24 * 7,
     })
+  } else {
+    res.cookies.set('ppga_consent', '', { path: '/', maxAge: 0 })
   }
   if (override) {
     res.cookies.set('ppga_pretest_unlocked', '1', {
@@ -338,15 +343,21 @@ export async function POST(req: NextRequest) {
       sameSite: 'lax',
       maxAge: 60 * 60 * 24 * 7,
     })
+  } else {
+    res.cookies.set('ppga_pretest_unlocked', '', { path: '/', maxAge: 0 })
   }
+  // Phase 0 LEARN-01: gate cookies share the 7-day session lifetime (the
+  // submitted cookie used to expire after 24h and re-gate a live session).
   if (submitted) {
     res.cookies.set('ppga_pretest_submitted', '1', {
       path: '/',
       httpOnly: true,
       secure: true,
       sameSite: 'lax',
-      maxAge: 60 * 60 * 24,
+      maxAge: 60 * 60 * 24 * 7,
     })
+  } else {
+    res.cookies.set('ppga_pretest_submitted', '', { path: '/', maxAge: 0 })
   }
   return res
 }

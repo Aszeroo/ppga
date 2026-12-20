@@ -313,6 +313,7 @@
     "autosaveLabel": "บันทึกอัตโนมัติ",
     "submitLabel": "ส่งคำตอบครั้งเดียว",
     "linkContent": "เนื้อหาหลักสูตร",
+    "linkCourse": "คอร์สเรียน",
     "linkDashboard": "แดชบอร์ด",
     "fallbackSuspense": "กำลังโหลด...",
     "states": {
