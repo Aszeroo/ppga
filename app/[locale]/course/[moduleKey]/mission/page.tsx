@@ -8,33 +8,24 @@ import { readChallengeReads } from '../../../../../lib/sup/challenge'
 import { buildChallengeContext, challengeCopyFrom, challengePanelView, challengeTrackSteps } from '../../../../../lib/challengeStages'
 import { Card } from '../../../../../components/Card'
 import { ChallengeTrack } from '../../../../../components/ChallengeTrack'
+import { MissionForm } from '../../../../../components/MissionForm'
+import { MissionHistory } from '../../../../../components/MissionHistory'
 import { MissionPanel } from '../../../../../components/MissionPanel'
 import { RewardCelebration } from '../../../../../components/RewardCelebration'
 import { Icon } from '../../../../../components/Icon'
 
 /**
  * Ticket #11 Knowledge Mission attempt page (#45 stage-4 framing; V3 panel
- * dress for #53): the Mission the module's Lessons END into (the
- * `ppg_read_mission` RPC — the bilingual instructions + questions/options
- * WITHOUT the answer key, gated server-side: an ungated learner, a locked
- * module or an un-passed Self-Check returns `empty`, never a hidden form),
- * the retry form (the native POST to /api/mission/submit runs the
- * `ppg_submit_mission` RPC — the DATABASE's own answer-key sum at the 70%
- * pass threshold decides pass/fail server-side; unlimited retries below the
- * threshold), the attempt history shown (the `ppg_mission_history` RPC —
- * the score history RETAINED append-only across attempts, the CALLER's own
- * rows), and the +100/Module-badge notes the ledger/award PKs speak
- * (exactly-once grants; the completion hook unlocks module N+1 server-side).
- * The #53 dress: the attempt rides the V3 option rows (the Self-Check's own
- * `.ppg-sc-opt` vocabulary — the real radio stays the whole control, the
- * letter tile the face), the ONE primary CTA per context (the form submit
- * on `.ppg-cta`), the pass/award notes as V3 form notes + the gold status
- * card (the success-tone pre-pass pill is GONE — it read like a grant it
- * never was, the #52 lesson-page precedent), and the score history in the
- * V3 table face. Every state stays server-read truth.
- * Every state (`mission.section`, `mission.states.*`, `mission.linkModule`,
- * `mission.linkMap`, `mission.fallbackSuspense`, `challenge.*`) has its own
- * copy in `messages`.
+ * dress for #53) for a chapter's Knowledge Mission: the `ppg_read_mission`
+ * RPC returns the instructions + questions/options WITHOUT the answer key,
+ * gated server-side (an ungated learner or a locked chapter returns `empty`,
+ * never a hidden form). The native POST to /api/mission/submit runs the
+ * `ppg_submit_mission` RPC (the DATABASE's own answer-key sum at the 70%
+ * threshold decides pass/fail; unlimited retries below it). `MissionForm`
+ * renders each question prompt ONCE inside fieldset/legend with three clean
+ * option rows; `MissionHistory` renders the append-only attempt history with
+ * Thai outcome labels. No raw RPC detail reaches the screen. Every state
+ * (`mission.*`, `challenge.*`) has its own Thai copy in `messages`.
  */
 export const dynamic = 'force-dynamic'
 
@@ -47,6 +38,28 @@ async function MissionAttempt({ moduleKey }: { moduleKey: string }) {
   const history = await readMissionHistoryViaRpc(moduleKey)
   const ctx = buildChallengeContext(moduleKey, await readChallengeReads(moduleKey))
   const pick = (th: string, en: string) => (locale === 'th' ? th : en)
+  // The read states speak Thai only on the page: raw English RPC/DB details
+  // stay out of the visible surface.
+  const stateCopy = (status: string) => {
+    switch (status) {
+      case 'empty': return t('states.empty')
+      case 'error': return t('states.error')
+      case 'denied': return t('states.denied')
+      case 'unauthorized': return t('states.unauthorized')
+      case 'not-configured': return t('states.notConfigured')
+      default: return null
+    }
+  }
+  const historyCopy = (status: string) => {
+    switch (status) {
+      case 'empty': return t('states.historyEmpty')
+      case 'error': return t('states.error')
+      case 'denied': return t('states.denied')
+      case 'unauthorized': return t('states.unauthorized')
+      case 'not-configured': return t('states.notConfigured')
+      default: return null
+    }
+  }
   const copy = challengeCopyFrom(tC)
   const view = challengePanelView(ctx, { status: state.status, hasContent: !!state.instructions }, copy, locale)
   const trackSteps = challengeTrackSteps(ctx, moduleKey, copy)
@@ -70,31 +83,13 @@ async function MissionAttempt({ moduleKey }: { moduleKey: string }) {
               body={pick(state.instructions.instructions_th, state.instructions.instructions_en)}
               status="available"
             />
-            <form method="POST" action="/api/mission/submit" className="ppg-mission-form" data-ppg-mission-form="mission" aria-label={t('submitLabel')}>
-              <input name="module_key" defaultValue={moduleKey} hidden={true} />
-              <div className="ppg-sc-options">
-                {state.questions
-                  ?.sort((a, b) => a.order_index - b.order_index || a.option_key.charCodeAt(0) - b.option_key.charCodeAt(0))
-                  .map((q) => {
-                    // The shipped name/value/keyboard semantics are UNCHANGED;
-                    // the #52-B finding is honoured: the label points at the
-                    // radio's REAL id (the old `answer_<i>` never matched).
-                    const optionId = `answer_${q.order_index}_${q.option_key}`
-                    return (
-                      <label key={`${q.module_key}-${q.order_index}-${q.option_key}`} className="ppg-sc-opt" htmlFor={optionId}>
-                        <input type="radio" id={optionId} className="ppg-sc-opt-radio" name={`answer_${q.order_index}`} defaultValue={q.option_key} />
-                        <span className="ppg-sc-opt-letter" aria-hidden="true">{q.option_key}</span>
-                        <span className="ppg-sc-opt-text">
-                          {pick(q.option_th, q.option_en)} {pick(q.prompt_th, q.prompt_en)}
-                        </span>
-                      </label>
-                    )
-                  })}
-              </div>
-              <div className="ppg-sc-cta-row">
-                <button type="submit" className="ppg-cta" data-ppg-cta="primary">{t('submitLabel')}</button>
-              </div>
-            </form>
+            <MissionForm
+              moduleKey={moduleKey}
+              questions={state.questions ?? []}
+              locale={locale}
+              formLabel={t('formLabel')}
+              submitLabel={t('submitLabel')}
+            />
             <p className="ppg-mission-note">{t('retryHint')}</p>
             {view.cleared
               ? (
@@ -147,41 +142,22 @@ async function MissionAttempt({ moduleKey }: { moduleKey: string }) {
 
       {history.status === 'ok' && history.attempts
         ? (
-          <section aria-label={t('historySection')}>
-            <h2 className="ppg-list-title">{t('historySection')}</h2>
-            <div className="ppg-table-wrap">
-              <table className="ppg-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('historyAttempt')}</th>
-                    <th scope="col">{t('historyScore')}</th>
-                    <th scope="col">{t('historyOutcome')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.attempts.map((a) => (
-                    <tr key={`${a.module_key}-${a.attempt_seq}`} aria-label={`${t('historyAttempt')} ${a.attempt_seq}, ${a.score_pct}% ${a.outcome}`}>
-                      <td>{a.attempt_seq}</td>
-                      <td>{a.score_pct}</td>
-                      <td>{a.outcome}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <MissionHistory
+            attempts={history.attempts}
+            labels={{
+              heading: t('historySection'),
+              attempt: t('historyAttempt'),
+              score: t('historyScore'),
+              outcome: t('historyOutcome'),
+              pass: t('outcomes.pass'),
+              fail: t('outcomes.fail'),
+            }}
+          />
         )
         : null}
 
-      {state.status === 'empty' ? <p>{t('states.empty')} {state.detail}</p> : null}
-      {state.status === 'error' ? <p>{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'denied' ? <p>{t('states.denied')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p>{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p>{t('states.notConfigured')} {state.detail}</p> : null}
-      {history.status === 'empty' ? <p>{t('states.historyEmpty')} {history.detail}</p> : null}
-      {history.status === 'error' ? <p>{t('states.error')} {history.detail}</p> : null}
-      {history.status === 'not-configured' ? <p>{t('states.notConfigured')} {history.detail}</p> : null}
-      {history.status === 'unauthorized' ? <p>{t('states.unauthorized')} {history.detail}</p> : null}
+      {stateCopy(state.status) ? <p className="ppg-state-line">{stateCopy(state.status)}</p> : null}
+      {historyCopy(history.status) ? <p className="ppg-state-line">{historyCopy(history.status)}</p> : null}
 
       <p>
         <Link href={{ pathname: '/course/[moduleKey]', params: { moduleKey } }} className="ppg-link">{t('linkModule')}</Link>

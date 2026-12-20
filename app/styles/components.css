@@ -1084,6 +1084,21 @@
   gap: var(--ppg-space-3);
 }
 
+/* Each Mission question is a native fieldset/legend: reset the browser's
+ * default fieldset chrome so the shared Self-Check question-group rhythm
+ * still applies (the legend is the prompt, read once). */
+.ppg-mission-question {
+  border-width: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.ppg-mission-question-legend {
+  width: 100%;
+  padding: 0;
+}
+
 /* The practical upload area — the gallery's `#s-submit` drop face + its
  * always-visible criteria list (`#s-mission`'s `#s-เกณฑ์` card idiom).
  * EMPTY = white/blue + 📄; VALID = mint + success border + ✅ + the real

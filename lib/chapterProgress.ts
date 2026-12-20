@@ -131,6 +131,8 @@ export function buildChapterProgress(
   missions: readonly MissionCompletionRow[],
 ): ChapterProgress[] {
   const ownAttempts = attempts.filter((a) => a.learner_id === learnerId)
+  // The database writes `complete` inside the same transaction as a Mission
+  // pass (`ppg_submit_mission`); that row IS the Mission pass state.
   const completed = new Set(
     missions
       .filter((m) => m.learner_id === learnerId && m.status === 'complete')
@@ -149,12 +151,28 @@ export function buildChapterProgress(
     })
 }
 
+/**
+ * A chapter is cleared only when BOTH the chapter gate (the 70% post-test)
+ * and the Knowledge Mission's own `complete` row exist. The Mission is part
+ * of the chapter loop (pre-test -> lessons/Mission -> post-test), so a passed
+ * post-test with a pending Mission is NOT cleared: every surface's chip and
+ * mission-status line then speak the same truth instead of showing a passed
+ * chip beside "mission not done". The database still grants the chapter
+ * unlock on the post-test alone; this view-derived state never invents a
+ * Mission completion — it just keeps the learner-facing loop coherent.
+ */
+export function chapterCleared(
+  chapter: Pick<ChapterProgress, 'post' | 'mission_complete'>,
+): boolean {
+  return chapter.post.passed && chapter.mission_complete
+}
+
 /** The learner's passed-chapter count (the CAI course progress). */
 export function chapterCourseProgress(
   chapters: readonly ChapterProgress[],
 ): { completed: number; total: number; progressPct: number } | null {
   if (chapters.length === 0) return null
-  const completed = chapters.filter((c) => c.post.passed).length
+  const completed = chapters.filter(chapterCleared).length
   return {
     completed,
     total: chapters.length,
@@ -162,10 +180,12 @@ export function chapterCourseProgress(
   }
 }
 
-/** The current chapter: the first chapter whose post-test has not passed.
- * Null means every visible chapter is cleared (the Final Test is next). */
+/** The current chapter: the first chapter not fully cleared (post-test passed
+ * AND Mission complete). Null means every visible chapter is cleared (the
+ * Final Test is next). A passed post-test whose Mission is still pending
+ * keeps its chapter current so the loop points back at that Mission. */
 export function currentChapter(chapters: readonly ChapterProgress[]): ChapterProgress | null {
-  return chapters.find((c) => !c.post.passed) ?? null
+  return chapters.find((c) => !chapterCleared(c)) ?? null
 }
 
 /** The Final Test aggregate from the first-attempt row + the retry stream. */
@@ -413,7 +433,7 @@ export function buildRosterProgress(
       student_id: learner.student_id,
       full_name: learner.full_name,
       chapters: learnerChapters,
-      cleared: learnerChapters.filter((c) => c.post.passed).length,
+      cleared: learnerChapters.filter(chapterCleared).length,
       total: learnerChapters.length,
       current: currentChapter(learnerChapters),
       final_test: buildFinalTestProgress(responses, retries, learner.id),

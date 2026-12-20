@@ -1,7 +1,7 @@
 import { Suspense } from 'react'
 
 import { getLocale, getTranslations } from 'next-intl/server'
-import { Link } from '../../lib/i18n/routing'
+import { Link, type AppHref } from '../../lib/i18n/routing'
 
 import { readGateViaTable } from '../../lib/sup/prettest'
 import { readPosttestState, readFinalTestState } from '../../lib/sup/posttest'
@@ -68,9 +68,11 @@ interface NextActionViewProps {
   action: LoopAction | null
   actionLabel: string | null
   explanation: string | null
+  /** The chapter Knowledge Mission quick link while the mission is pending. */
+  missionLink: { href: AppHref; label: string } | null
 }
 
-function HubNextActionView({ tCopy, lines, action, actionLabel, explanation }: NextActionViewProps) {
+function HubNextActionView({ tCopy, lines, action, actionLabel, explanation, missionLink }: NextActionViewProps) {
   return (
     <section aria-label={tCopy('nextAction')} data-ppg-hub="next-action" className="ppg-hub-hero">
       <div className="ppg-hero-main">
@@ -82,16 +84,25 @@ function HubNextActionView({ tCopy, lines, action, actionLabel, explanation }: N
         ))}
         {explanation ? <p className="ppg-card-text ppg-state-line">{explanation}</p> : null}
       </div>
-      {action && action.href && actionLabel ? (
-        <p className="ppg-hero-cta-row">
-          {/** The ONE primary CTA of the CAI loop — the login submit's
-           * `.ppg-cta` face as a link (the class carries the focus ring +
-           * reduced-motion rules). */}
-          <Link className="ppg-cta" data-ppg-cta="primary" href={action.href as never}>
-            {actionLabel}
-          </Link>
-        </p>
-      ) : null}
+      <div className="ppg-hero-actions">
+        {action && action.href && actionLabel ? (
+          <p className="ppg-hero-cta-row">
+            {/** The ONE primary CTA of the CAI loop — the login submit's
+             * `.ppg-cta` face as a link (the class carries the focus ring +
+             * reduced-motion rules). */}
+            <Link className="ppg-cta" data-ppg-cta="primary" href={action.href as never}>
+              {actionLabel}
+            </Link>
+          </p>
+        ) : null}
+        {missionLink ? (
+          <p className="ppg-hero-cta-row">
+            <Link className="ppg-link" data-ppg-mission-link="true" href={missionLink.href}>
+              {missionLink.label}
+            </Link>
+          </p>
+        ) : null}
+      </div>
     </section>
   )}
 
@@ -266,6 +277,7 @@ function HubStatusView({ copy, xp, badges, progress }: StatusViewProps) {
  * components only render. */
 async function LearnerHub() {
   const t = await getTranslations('home')
+  const tM = await getTranslations('mission')
   const ht = await getTranslations('header')
   const tR = await getTranslations('reward')
   const locale = await getLocale()
@@ -294,6 +306,19 @@ async function LearnerHub() {
   const action = view.nextAction
   const chapterTitle = pick(action?.chapterTitleTh ?? '', action?.chapterTitleEn ?? '')
   const actionValues = { chapter: chapterTitle, n: String(action?.chapterOrder ?? '') }
+  // The primary CTA keeps its semantics (the chapter overview while the
+  // Mission is pending); this secondary link goes straight to the chapter's
+  // Knowledge Mission on the same state the loop reads.
+  const missionLink =
+    action?.kind === 'chapter-lessons' && action.chapterKey
+      ? {
+          href: {
+            pathname: '/course/[moduleKey]/mission' as const,
+            params: { moduleKey: action.chapterKey },
+          },
+          label: tM('overviewLink'),
+        }
+      : null
   const modules = map.status === 'ok' ? map.modules ?? [] : []
   return (
     <div className="ppg-page-wrap">
@@ -305,6 +330,7 @@ async function LearnerHub() {
         action={action}
         actionLabel={action ? tRaw(action.labelKey, actionValues) : null}
         explanation={action?.explanationKey ? tRaw(action.explanationKey, actionValues) : null}
+        missionLink={missionLink}
       />
       {modules.length > 0 ? (
         <QuestPath

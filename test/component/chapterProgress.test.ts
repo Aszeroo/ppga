@@ -6,6 +6,7 @@ import {
   buildChapterProgress,
   buildFinalTestProgress,
   buildRosterProgress,
+  chapterCleared,
   chapterCourseProgress,
   currentChapter,
   deriveLoopNextAction,
@@ -253,6 +254,101 @@ test('course map: all nine chapters render with real pre/post/Mission progress',
   expect(view.stages[0]!.progress?.mission_complete).toBe(true)
   expect(view.stages[8]!.progress?.post.submitted).toBe(false)
   expect(view.total).toBe(9)
+})
+
+test('status consistency: a passed post-test without the complete Mission row is NOT cleared', () => {
+  const passedPostOnly = buildChapterProgress(
+    learner,
+    chapterMetas(2),
+    [attempt(1, 'pre', 1, 5), attempt(1, 'post', 1, 9)],
+    [],
+  )
+  // Mission completion comes from the database's own `complete` row only.
+  expect(passedPostOnly[0]!.post.passed).toBe(true)
+  expect(passedPostOnly[0]!.mission_complete).toBe(false)
+  expect(chapterCleared(passedPostOnly[0]!)).toBe(false)
+  // An `incomplete`/other status row never counts as a pass.
+  const nonComplete = buildChapterProgress(
+    learner,
+    chapterMetas(1),
+    [attempt(1, 'post', 1, 9)],
+    [{ learner_id: learner, module_key: 'chapter-01', status: 'incomplete' }],
+  )
+  expect(nonComplete[0]!.mission_complete).toBe(false)
+  expect(chapterCleared(nonComplete[0]!)).toBe(false)
+
+  // The course map's chip derives from the SAME rule, so it never shows a
+  // cleared/passed chip beside a pending mission line.
+  const modules = chapterMetas(2).map((c) => ({
+    module_key: c.chapter_key,
+    order_index: c.order_index,
+    title_th: c.title_th,
+    title_en: c.title_en,
+    summary_th: '',
+    summary_en: '',
+    lock_state: 'open' as const,
+  }))
+  const view = buildStageMapView(
+    { status: 'ok', modules },
+    { status: 'ok', uid: learner, rows: [{ module_key: 'chapter-01', learner_id: learner }] },
+    passedPostOnly,
+  )
+  expect(view.stages[0]!.state).toBe('open')
+  expect(view.cleared).toBe(0)
+
+  // The loop keeps that chapter current and points back at its lessons /
+  // Mission task instead of advancing past the pending Mission.
+  expect(currentChapter(passedPostOnly)?.chapter_key).toBe('chapter-01')
+  const action = deriveLoopNextAction({
+    gateOk: true,
+    consent: true,
+    override: false,
+    globalPretestSubmitted: true,
+    chapters: passedPostOnly,
+    finalTest: null,
+    surveyUnlocked: false,
+    surveySubmitted: false,
+  })
+  expect(action?.kind).toBe('chapter-lessons')
+  expect(action?.href).toEqual({ pathname: '/course/[moduleKey]', params: { moduleKey: 'chapter-01' } })
+  expect(chapterCourseProgress(passedPostOnly)).toEqual({ completed: 0, total: 9, progressPct: 0 })
+
+  // Adding the Mission's own complete row clears the chapter (open -> cleared).
+  const both = buildChapterProgress(
+    learner,
+    chapterMetas(2),
+    [attempt(1, 'pre', 1, 5), attempt(1, 'post', 1, 9)],
+    [completed(1)],
+  )
+  expect(chapterCleared(both[0]!)).toBe(true)
+  const clearedView = buildStageMapView(
+    { status: 'ok', modules },
+    { status: 'ok', uid: learner, rows: [{ module_key: 'chapter-01', learner_id: learner }] },
+    both,
+  )
+  expect(clearedView.stages[0]!.state).toBe('cleared')
+  expect(clearedView.cleared).toBe(1)
+  const next = deriveLoopNextAction({
+    gateOk: true,
+    consent: true,
+    override: false,
+    globalPretestSubmitted: true,
+    chapters: both,
+    finalTest: null,
+    surveyUnlocked: false,
+    surveySubmitted: false,
+  })
+  expect(next?.chapterKey).toBe('chapter-02')
+
+  // Roster `cleared` uses the same unified derivation.
+  const roster = buildRosterProgress(
+    [{ id: learner, student_id: '64110001', full_name: 'Learner One' }],
+    chapterMetas(2),
+    [attempt(1, 'pre', 1, 5), attempt(1, 'post', 1, 9)],
+    [],
+  )
+  expect(roster[0]!.cleared).toBe(0)
+  expect(roster[0]!.current?.chapter_key).toBe('chapter-01')
 })
 
 test('teacher roster: one row per learner with chapter + Final Test state', () => {
