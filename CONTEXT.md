@@ -1,6 +1,6 @@
 # PPGA — Gamified CAI Course for 21910-2006 Presentation Program
 
-A bilingual (Thai/English) gamified computer-assisted instruction (CAI) platform for vocational learners in the subject 21910-2006 Presentation Program (B.E. 2567 curriculum), structured as a nine-chapter learning game and supporting a one-group pretest–posttest research study.
+A Thai-only gamified computer-assisted instruction (CAI) platform for vocational learners in the subject 21910-2006 Presentation Program (B.E. 2567 curriculum), structured as a nine-chapter learning game and supporting a one-group pretest–posttest research study.
 
 ## Language
 

@@ -12,10 +12,6 @@ trusting anyone's eyes on rendered Thai.
 Rules (each failing value prints `key: reason: value` and the script
 exits 1):
 
-  parity            leaf key sets of en.json and th.json must match 1:1
-  identical-en      th value byte-identical to en value, contains no Thai
-                    script, and is not an allowlisted item (proper nouns /
-                    format-only strings such as "PDF" or "PowerPoint")
   mark-after-space  a Thai combining mark (U+0E31, U+0E34-U+0E3A,
                     U+0E47-U+0E4E) directly after a space or at string
                     start -- the mark has no base consonant
@@ -37,7 +33,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EN_PATH = ROOT / "messages" / "en.json"
 TH_PATH = ROOT / "messages" / "th.json"
 
 # Combining marks that must sit on a base consonant, per the corruption
@@ -67,10 +62,6 @@ def is_thai(ch):
     return 0x0E00 <= ord(ch) < 0x0E7F
 
 
-def has_thai(value):
-    return any(is_thai(c) for c in value)
-
-
 def leaf_map(obj, prefix=""):
     """Flatten one message file to `dotted.key -> string value`."""
     leaves = {}
@@ -81,16 +72,6 @@ def leaf_map(obj, prefix=""):
         else:
             leaves[dotted] = value
     return leaves
-
-
-def check_identical_en(value, en_value):
-    if value != en_value or has_thai(value):
-        return None
-    stripped = ICU_ARG.sub(" ", value)
-    words = re.findall(r"[A-Za-z]+", stripped)
-    if all(w.lower() in ALLOWED_TOKENS for w in words):
-        return None  # allowlisted proper noun / format-only / arg-only item
-    return "identical-en: value is byte-identical English with no Thai script"
 
 
 def check_marks(value):
@@ -139,24 +120,15 @@ def check_ascii_in_word(value):
 
 
 def main():
-    en = json.loads(EN_PATH.read_text(encoding="utf-8"))
     th = json.loads(TH_PATH.read_text(encoding="utf-8"))
-    en_leaves = leaf_map(en)
     th_leaves = leaf_map(th)
 
     failures = []
-    for key in sorted(en_leaves.keys() - th_leaves.keys()):
-        failures.append((key, "parity-missing-th", "<key absent from th.json>"))
-    for key in sorted(th_leaves.keys() - en_leaves.keys()):
-        failures.append((key, "parity-extra-th", "<key absent from en.json>"))
-
-    for key in sorted(en_leaves.keys() & th_leaves.keys()):
+    for key in sorted(th_leaves.keys()):
         value = th_leaves[key]
         if not isinstance(value, str):
             continue
-        checks = [check_identical_en(value, en_leaves[key])]
-        checks.extend(check_marks(value))
-        checks.extend(check_ascii_in_word(value))
+        checks = list(check_marks(value)) + list(check_ascii_in_word(value))
         for reason in checks:
             if reason:
                 failures.append((key, reason, value))

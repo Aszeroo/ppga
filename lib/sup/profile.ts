@@ -2,7 +2,6 @@ import 'server-only'
 
 import { cache } from 'react'
 
-import { createClient } from '@supabase/supabase-js'
 
 import { createSupaSessionClient } from './sessionClient'
 
@@ -62,36 +61,6 @@ async function readOwnProfileUncached(): Promise<ProfileState> {
     return { status: 'empty', detail: 'RLS denied the profile (or no rows)' }
 
   return { status: 'ok', row: data[0] as ProfileRow }
-}
-
-/**
- * Ticket #4 locale persistence: a learner (or a teacher/admin for their own
- * row) updates the `locale` column on their own profile only — Ticket #3's
- * `ppg_profiles_update` policy is the authority, the CHECK never lets a
- * learner change their role. The route carries the user's JWT (the anon key
- * is what PostgREST speaks with) so the update is RLS-gated, never service-
- * role.
- */
-export interface LocaleUpdateResult {
-  ok: boolean
-  detail?: string
-}
-
-export async function updateOwnLocale(
-  sup: ReturnType<typeof createClient>,
-  locale: 'th' | 'en',
-): Promise<LocaleUpdateResult> {
-  const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
-
-  const { error } = await sup
-    .from('ppg_profiles')
-    .update({ locale } as never)
-    .eq('id', session.session.user.id)
-
-  if (error) return { ok: false, detail: error.message }
-
-  return { ok: true, detail: 'locale stored on profile' }
 }
 
 /** Per-request memo: the layout and the page share one profile read. */

@@ -4,7 +4,6 @@ import { getLocale, getTranslations } from 'next-intl/server'
 
 import { type ReactNode } from 'react'
 
-import { LanguageSelector } from './LanguageSelector'
 import { HeaderLogoutButton } from './HeaderLogoutButton'
 import { XPHud } from './XPHud'
 import type { XpSummaryState } from '../lib/sup/xp'
@@ -158,9 +157,6 @@ export async function Shell({ role, contextTitle, standalone, activeSection, xpS
                 <XPHud summary={xpSummary} />
               </div>
             )}
-            <div className="ppg-topbar-lang">
-              <LanguageSelector />
-            </div>
             <div className="ppg-topbar-desktop-only">
               <HeaderLogoutButton label={navT('logout')} fallbackHref={`/${locale}/logout`} />
             </div>

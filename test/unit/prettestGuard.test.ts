@@ -161,7 +161,4 @@ test('i18n: the new namespaces are routed (the locale switch works everywhere)',
   const th = read('messages/th.json')
   expect(th.includes('"pretest":')).toBe(true)
   expect(th.includes('"content":')).toBe(true)
-  const en = read('messages/en.json')
-  expect(en.includes('"pretest":')).toBe(true)
-  expect(en.includes('"content":')).toBe(true)
 })

@@ -1,8 +1,6 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 
-import { getLocale } from 'next-intl/server'
-
 import { Noto_Sans_Thai, Press_Start_2P } from 'next/font/google'
 
 import './globals.css'
@@ -53,17 +51,12 @@ const ppgBody = Noto_Sans_Thai({
 export const metadata: Metadata = {
   title: 'PPGA — Gamified Presentation Program',
   description:
-    'A bilingual (Thai/English) gamified CAI course for the vocational subject 21910-2006 Presentation Program, delivered as nine chapters with PowerPoint as the primary software example.',
+    'A gamified CAI course for the vocational subject 21910-2006 Presentation Program, delivered as nine chapters with PowerPoint as the primary software example.',
 }
 
-export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
-  const locale = await getLocale()
-
+export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html
-      lang={locale === 'th' ? 'th' : 'en'}
-      className={ppgDisplay.variable}
-    >
+    <html lang="th" className={ppgDisplay.variable}>
       <body className={ppgBody.variable}>
         {children}
       </body>

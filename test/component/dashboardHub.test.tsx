@@ -350,16 +350,14 @@ test('the hub V5 framing: the ONE CTA rides the .ppg-cta face, the quest path is
   expect(src).not.toContain('fetch(')
 })
 
-test('the hub copy exists in BOTH locales (bilingual complete, no raw keys)', () => {
-  for (const locale of ['en', 'th']) {
-    const msgs = JSON.parse(fs.readFileSync(`messages/${locale}.json`, 'utf8')) as Record<string, Record<string, unknown>>
-    const home = msgs.home as Record<string, unknown>
-    const states = home.states as Record<string, unknown>
-    for (const key of ['linkReviewStatus', 'statusLabel', 'courseProgress', 'missionCurrent', 'submissionLabel', 'feedbackLabel']) {
-      expect(typeof home[key], `${locale} home.${key}`).toBe('string')
-    }
-    for (const key of ['inProgress', 'submitted', 'needsImprovement', 'approved']) {
-      expect(typeof states[key], `${locale} home.states.${key}`).toBe('string')
-    }
+test('the Thai hub copy is complete (no raw keys)', () => {
+  const msgs = JSON.parse(fs.readFileSync('messages/th.json', 'utf8')) as Record<string, Record<string, unknown>>
+  const home = msgs.home as Record<string, unknown>
+  const states = home.states as Record<string, unknown>
+  for (const key of ['linkReviewStatus', 'statusLabel', 'courseProgress', 'missionCurrent', 'submissionLabel', 'feedbackLabel']) {
+    expect(typeof home[key], `home.${key}`).toBe('string')
+  }
+  for (const key of ['inProgress', 'submitted', 'needsImprovement', 'approved']) {
+    expect(typeof states[key], `home.states.${key}`).toBe('string')
   }
 })

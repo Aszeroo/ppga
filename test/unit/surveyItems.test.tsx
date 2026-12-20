@@ -13,7 +13,7 @@ import { NextIntlClientProvider } from 'next-intl'
 import { afterEach, test, expect } from 'vitest'
 
 import { InstrumentItems, type PreTestItem } from '../../components/PreTestItems'
-import enMessages from '../../messages/en.json'
+import thMessages from '../../messages/th.json'
 
 afterEach(() => cleanup())
 
@@ -35,17 +35,17 @@ const makeItems = (count: number): PreTestItem[] =>
 
 function renderList(count = 2) {
   return render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <form action="/api/survey/submit" method="POST">
         <InstrumentItems
           items={makeItems(count)}
-          locale="en"
+          locale="th"
           answerIdPrefix="survey"
           questionTag={(n) => `Question ${n}`}
           itemProgress={(n, total) => `Question ${n}/${total}`}
           answerForQuestion={(n) => `Answer for question ${n}`}
         />
-        <input name="language" defaultValue="en" hidden={true} />
+        <input name="language" defaultValue="th" hidden={true} />
       </form>
     </NextIntlClientProvider>,
   )
@@ -102,7 +102,7 @@ test('the wrapping form posts every item_* field with its uppercase selection', 
   expect([...data.keys()].sort()).toEqual(['item_1', 'item_2', 'language'].sort())
   expect(data.get('item_1')).toBe('B')
   expect(data.get('item_2')).toBe('C')
-  expect(data.get('language')).toBe('en')
+  expect(data.get('language')).toBe('th')
 })
 
 test('the page wraps the item list in the shipped survey submit form', () => {

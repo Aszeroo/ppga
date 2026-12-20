@@ -100,9 +100,8 @@ test('nav, routing and middleware expose the teacher-only page', () => {
   expect(layout.includes("'studentAdmin'")).toBe(true)
 })
 
-test('copy is present in both locales', () => {
+test('copy is present in Thai', () => {
   const th = JSON.parse(read('messages/th.json'))
-  const en = JSON.parse(read('messages/en.json'))
   const flatten = (obj: Record<string, unknown>, prefix = ''): string[] =>
     Object.entries(obj).flatMap(([key, value]) => {
       const dotted = prefix ? `${prefix}.${key}` : key
@@ -112,9 +111,6 @@ test('copy is present in both locales', () => {
     })
 
   const thAdmin = flatten(th.studentAdmin).sort()
-  const enAdmin = flatten(en.studentAdmin).sort()
-  expect(thAdmin).toEqual(enAdmin)
   expect(thAdmin.length).toBeGreaterThan(30)
   expect(th.nav.students).toBeTruthy()
-  expect(en.nav.students).toBeTruthy()
 })

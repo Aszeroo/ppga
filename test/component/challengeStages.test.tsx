@@ -21,7 +21,7 @@ import { afterEach, test, expect } from 'vitest'
 
 afterEach(() => cleanup())
 
-import enMessages from '../../messages/en.json'
+import thMessages from '../../messages/th.json'
 
 import {
   buildChallengeContext,
@@ -190,10 +190,10 @@ test('deriveUnlockFeedback: only the DATABASE-opened next Module feeds the band'
 
 test('buildUnlockBand: the label rides the map title, the route the real module key', () => {
   const row = { module_key: 'module-02', order_index: 2, lock_state: 'open' as const, title_th: 'สไลด และ เลย아웃', title_en: 'Slides & layouts' }
-  const en = buildUnlockBand({ unlockedRow: row }, 'unlocked-copy', 'en')
-  expect(en?.title).toBe('02. Slides & layouts')
-  expect(en?.href).toEqual({ pathname: '/course/[moduleKey]', params: { moduleKey: 'module-02' } })
-  expect(buildUnlockBand({ unlockedRow: null }, 'unlocked-copy', 'en')).toBeNull()
+  const th = buildUnlockBand({ unlockedRow: row }, 'unlocked-copy', 'th')
+  expect(th?.title).toBe('02. ' + row.title_th)
+  expect(th?.href).toEqual({ pathname: '/course/[moduleKey]', params: { moduleKey: 'module-02' } })
+  expect(buildUnlockBand({ unlockedRow: null }, 'unlocked-copy', 'th')).toBeNull()
 })
 
 const cleanReads: ChallengeReadInput = {
@@ -305,18 +305,18 @@ test('challengePanelView: denial renders NO panel, a real grant clears — the s
     rewardNote: 'ledger:',
     unlockNext: 'unlocked',
   }
-  const clear = challengePanelView(ctx, { status: 'ok', hasContent: true }, copy, 'en')
+  const clear = challengePanelView(ctx, { status: 'ok', hasContent: true }, copy, 'th')
   expect(clear.panel).toBe('clear')
   expect(clear.stateCopy).toBe('copy:clear')
   expect(clear.cleared).toBe(true)
   expect(clear.reward?.amount).toBe(100)
   // a SERVER-denied read renders NO panel, however rich the ledger (never
   // a framing the availability read does not support).
-  const denied = challengePanelView(ctx, { status: 'empty', hasContent: false }, copy, 'en')
+  const denied = challengePanelView(ctx, { status: 'empty', hasContent: false }, copy, 'th')
   expect(denied.panel).toBeNull()
   // attemptable, nothing granted yet: the CHALLENGE state, no chip, no
   // cleared note — the shipped rule note stays the page's own.
-  const challenge = challengePanelView({ ...ctx, reward: null, completed: false }, { status: 'ok', hasContent: true }, copy, 'en')
+  const challenge = challengePanelView({ ...ctx, reward: null, completed: false }, { status: 'ok', hasContent: true }, copy, 'th')
   expect(challenge.panel).toBe('challenge')
   expect(challenge.reward).toBeNull()
   expect(challenge.cleared).toBe(false)
@@ -338,7 +338,7 @@ test('challengeStepHref: locked steps never link; the routes ride the module kin
 
 test('ChallengeTrack renders the stage vocabulary: cleared marks, current chip, a locked no-link step', () => {
   const { container } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <ChallengeTrack
         label="Challenge sequence"
         steps={[
@@ -402,7 +402,7 @@ test('ChallengeTrack renders the stage vocabulary: cleared marks, current chip, 
 
 test('MissionPanel frames the three states: chip + PK-marked reward + the real unlock band', () => {
   const { container, rerender } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <MissionPanel state="challenge" stateCopy="challenge-copy" heading="Knowledge Mission" panelLabel="panel">
         <p>form</p>
       </MissionPanel>
@@ -427,7 +427,7 @@ test('MissionPanel frames the three states: chip + PK-marked reward + the real u
   expect(panel.querySelector('.ppg-mission-head h2.ppg-heading-text')).toBeTruthy()
 
   rerender(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <MissionPanel
         state="clear"
         stateCopy="clear-copy"
@@ -541,7 +541,7 @@ const scPanel = (props: {
   outcome: 'correct' | 'retry'
   reward?: { amount: number; eventAttr: string; label: string } | null
 }) => render(
-  <NextIntlClientProvider locale="en" messages={enMessages}>
+  <NextIntlClientProvider locale="th" messages={thMessages}>
     <SelfCheckPanel
       lessonKey="module-01-lesson-01"
       rows={SC_ROWS}
@@ -614,7 +614,7 @@ test('SelfCheckPanel states 3 + 4: the mint CORRECT card over the REAL ledger ro
   expect(container.querySelector('.ppg-status-pill')).toBeNull()
 
   rerender(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <SelfCheckPanel
         lessonKey="module-01-lesson-01"
         rows={SC_ROWS}
@@ -661,7 +661,7 @@ const POPUP_UNLOCK: MissionUnlockInfo = {
 
 function renderPopup(props: Omit<RewardCelebrationProps, 'copy'>) {
   return render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <RewardCelebration copy={POPUP_COPY} {...props} />
     </NextIntlClientProvider>,
   )

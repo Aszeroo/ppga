@@ -15,7 +15,6 @@ import { readXpSummaryViaRpc } from '../../lib/sup/xp'
 import { hasCourseContext, isStandaloneScreen, localePathSuffix } from '../../lib/shellFrame'
 
 import { Shell } from '../../components/Shell'
-import { LocaleLangSync } from '../../components/LocaleLangSync'
 import { IdleLogout } from '../../components/IdleLogout'
 
 /**
@@ -62,7 +61,6 @@ export const dynamic = 'force-dynamic'
 /** The client components' namespaces; the rest stay server-rendered. */
 const CLIENT_MESSAGE_NAMESPACES = [
   'gallery',
-  'selector',
   'review',
   'login',
   'logout',
@@ -124,7 +122,6 @@ export default async function LocaleLayout({ children }: Readonly<{ children: Re
 
   return (
     <NextIntlClientProvider locale={locale} messages={clientMessages}>
-      <LocaleLangSync />
       <Shell role={role} contextTitle={contextTitle} standalone={standalone} activeSection={suffix} xpSummary={xpSummary}>{children}</Shell>
       {!standalone && sessioned ? <IdleLogout locale={locale} /> : null}
     </NextIntlClientProvider>

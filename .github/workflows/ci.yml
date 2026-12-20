@@ -96,7 +96,7 @@ jobs:
         run: npm run validate:content -- --mode live
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Playwright critical journey (th + en, single shard)
+      - name: Playwright critical journey (Thai, single shard)
         env:
           PPG_E2E_SKIP_DB_RESET: "true"
         run: npx playwright test --reporter=line

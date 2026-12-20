@@ -6,7 +6,6 @@ import { expect } from '@playwright/test'
 
 import { type Page } from '@playwright/test'
 
-import enMessages from '../../messages/en.json'
 import thMessages from '../../messages/th.json'
 
 /**
@@ -22,24 +21,15 @@ interface Messages {
   [key: string]: unknown
 }
 
-const messagesByLocale: Record<string, Messages> = {
-  th: thMessages as Messages,
-  en: enMessages as Messages,
-}
-
-function messagesFor(locale: string): Messages {
-  const messages = messagesByLocale[locale]
-  if (!messages) throw new Error(`no message bundle for locale ${locale}`)
-  return messages
-}
+const messages = thMessages as Messages
 
 /** Copy lookup by dotted path (the same `t` the pages call). */
-export function t(path: string[], locale: string): string {
-  let v: unknown = messagesFor(locale)
+export function t(path: string[], _locale = 'th'): string {
+  let v: unknown = messages
   for (const k of path)
     v = typeof v == 'object' && v != null ? (v as Messages)[k] : undefined
   if (typeof v == 'string') return v
-  throw new Error(`messages ${locale} path ${path.join('.')} is not a string (got ${JSON.stringify(v)})`)
+  throw new Error(`messages (${_locale}) path ${path.join('.')} is not a string (got ${JSON.stringify(v)})`)
 }
 
 /** The clean copy lookup, then the `{name}` placeholders the pages fill. */
@@ -60,11 +50,11 @@ export const RAW_KEY_LEAK = /(?:login|logout|home|course|pretest|posttest|survey
 export const accounts = {
   admin: 'admin',
   teacher: 'teacher',
-  learners: { th: '64110001', en: '64110002' } as Record<string, string>,
+  learners: { th: '64110001' } as Record<string, string>,
 }
 
 /** The seeded display names (the leaderboard rows print them). */
-export const LEARNER_NAME = { th: 'Learner One', en: 'Learner Two' } as Record<string, string>
+export const LEARNER_NAME = { th: 'Learner One' } as Record<string, string>
 
 /** The e2e roster's shared password (the provisioning seed's own temp
  * password — a LOCAL-stack dev credential, never a production secret). */
@@ -74,7 +64,6 @@ const PASSWORD = 'ppga-test-2026'
  * console's consent form posts the uuid). */
 export const LEARNER_UUID = {
   th: '64110001-0001-0001-0001-000100010001',
-  en: '64110002-0002-0002-0002-000200020002',
 } as Record<string, string>
 
 export const deckFixture = path.join(__dirname, 'fixtures', 'course-deck.pptx')
@@ -222,16 +211,15 @@ export async function expectShellNav(page: Page, locale: string, role: 'learner'
  * ABSENT — no `navigation` landmark named `shell.navLabel`, no `contentinfo`
  * footer, and no mobile menu toggle (the `#ppg-menu-toggle` `☰` button lives
  * inside the framed header's `Nav`, so it can NEVER float over a title
- * screen; the owner's preview review flagged exactly that). The design's
- * `.lang-sw` switch IS on the card (the `selector.label` nav landmark, never
- * the frame's) — the language choice works from the title screens too.
+ * screen; the owner's preview review flagged exactly that). The Thai-only
+ * build renders no language selector on the title screens.
  */
 export async function expectStandaloneScreen(page: Page, locale: string) {
   await expect(page.getByRole('heading', { level: 1, name: t(['shell', 'logo'], locale) })).toBeVisible()
   await expect(page.getByRole('navigation', { name: t(['shell', 'navLabel'], locale) })).toHaveCount(0)
   await expect(page.getByRole('contentinfo')).toHaveCount(0)
   await expect(page.locator('#ppg-menu-toggle')).toHaveCount(0)
-  await expect(page.locator('#ppga-locale-selector')).toBeVisible()
+  await expect(page.locator('#ppga-locale-selector')).toHaveCount(0)
 }
 
 /**

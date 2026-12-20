@@ -24,7 +24,6 @@ afterEach(() => cleanup())
 import { MenuWrap } from '../../components/MenuWrap'
 
 import thMessages from '../../messages/th.json'
-import enMessages from '../../messages/en.json'
 
 /**
  * Ticket #41 stage 2: the Shell/nav component seam — the issue's "RTL for the
@@ -37,40 +36,36 @@ import enMessages from '../../messages/en.json'
  * source-assertion on `components/Nav.tsx` — the same source-read the
  * design-system test's token/colour checks run.
  */
-test('MenuWrap collapse affordance carries its ARIA state + keyboard focus in both locales', () => {
-  const labelsFor = (locale: string) => ({
-    menuLabel: (locale == 'th' ? thMessages : enMessages).shell.menuLabel,
-    openLabel: (locale == 'th' ? thMessages : enMessages).shell.menuOpenLabel,
-    closeLabel: (locale == 'th' ? thMessages : enMessages).shell.menuCollapseLabel,
-  })
-
-  for (const locale of ['th', 'en'] as ('th' | 'en')[]) {
-    const messages = locale == 'th' ? thMessages : enMessages
-    const { getByRole } = render(
-      <NextIntlClientProvider locale={locale} messages={messages}>
-        <MenuWrap labels={labelsFor(locale)}>
-          <span>pixel</span>
-        </MenuWrap>
-      </NextIntlClientProvider>,
-    )
-    const toggle = getByRole('button')
-    expect(toggle.getAttribute('type')).toBe('button')
-    expect(toggle.getAttribute('aria-controls')).toBe('ppg-nav-menu')
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(toggle.getAttribute('aria-label')).toContain(labelsFor(locale).menuLabel)
-    expect(toggle.getAttribute('class')).toContain('ppg-menu-toggle')
-    cleanup()
+test('MenuWrap collapse affordance carries its ARIA state + keyboard focus', () => {
+  const labels = {
+    menuLabel: thMessages.shell.menuLabel,
+    openLabel: thMessages.shell.menuOpenLabel,
+    closeLabel: thMessages.shell.menuCollapseLabel,
   }
+  const { getByRole } = render(
+    <NextIntlClientProvider locale="th" messages={thMessages}>
+      <MenuWrap labels={labels}>
+        <span>pixel</span>
+      </MenuWrap>
+    </NextIntlClientProvider>,
+  )
+  const toggle = getByRole('button')
+  expect(toggle.getAttribute('type')).toBe('button')
+  expect(toggle.getAttribute('aria-controls')).toBe('ppg-nav-menu')
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(toggle.getAttribute('aria-label')).toContain(labels.menuLabel)
+  expect(toggle.getAttribute('class')).toContain('ppg-menu-toggle')
+  cleanup()
 })
 
 test('MenuWrap toggle announces the OPEN state by aria-expanded, never hue-shift', () => {
   const { getByRole } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <MenuWrap
         labels={{
-          menuLabel: enMessages.shell.menuLabel,
-          openLabel: enMessages.shell.menuOpenLabel,
-          closeLabel: enMessages.shell.menuCollapseLabel,
+          menuLabel: thMessages.shell.menuLabel,
+          openLabel: thMessages.shell.menuOpenLabel,
+          closeLabel: thMessages.shell.menuCollapseLabel,
         }}
       >
         <span>pixel</span>
@@ -136,7 +131,7 @@ test('shellFrame: the locale suffix, standalone screens and course context are p
   // The suffix: root -> empty, sub-path -> NO leading slash, foreign prefix -> verbatim.
   expect(localePathSuffix('/th', 'th')).toBe('')
   expect(localePathSuffix('/th/login', 'th')).toBe('login')
-  expect(localePathSuffix('/en/course/module-08/mission', 'en')).toBe('course/module-08/mission')
+  expect(localePathSuffix('/th/course/module-08/mission', 'th')).toBe('course/module-08/mission')
   expect(localePathSuffix('/protected', 'th')).toBe('/protected')
   // Standalone ONLY for the two title screens (never `login-history`-style paths).
   expect(isStandaloneScreen('login')).toBe(true)

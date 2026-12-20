@@ -125,13 +125,10 @@ test('Middleware + routing: /course is protected and the gate redirects an ungat
   expect(routing.includes("'/admin/publication'")).toBe(true)
 })
 
-test('i18n: both message files carry the course/lesson/publication copy', () => {
+test('the Thai message file carries the course/lesson/publication copy', () => {
   const th = read('messages/th.json')
-  const en = read('messages/en.json')
-  for (const f of [th, en]) {
-    expect(f.includes('"course":')).toBe(true)
-    expect(f.includes('"lesson":')).toBe(true)
-    expect(f.includes('"publication":')).toBe(true)
-    expect(f.includes('"linkCourse":')).toBe(true)
-  }
+  expect(th.includes('"course":')).toBe(true)
+  expect(th.includes('"lesson":')).toBe(true)
+  expect(th.includes('"publication":')).toBe(true)
+  expect(th.includes('"linkCourse":')).toBe(true)
 })

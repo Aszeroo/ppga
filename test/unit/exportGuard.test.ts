@@ -68,18 +68,13 @@ test('export page + middleware: the page reads via the lib, the pathname is guar
   expect(mw.includes("'/admin/export'")).toBe(true)
 })
 
-test('bilingual: admin.export.* carries the SAME keys in en and th (no locale-only copy)', () => {
+test('admin.export.* carries the Thai copy keys, all filled', () => {
   type Messages = { admin: { export: Record<string, string> } }
-  const en = JSON.parse(read('messages/en.json')) as Messages
   const th = JSON.parse(read('messages/th.json')) as Messages
-  const enExport = en.admin.export
   const thExport = th.admin.export
-  const enKeys = Object.keys(enExport).sort()
   const thKeys = Object.keys(thExport).sort()
-  expect(thKeys).toEqual(enKeys)
-  // every copy is filled in both locales (no empty string smuggles a fallback)
-  for (const k of enKeys) {
-    expect(String(enExport[k]).trim().length).toBeGreaterThan(0)
+  expect(thKeys.length).toBeGreaterThan(0)
+  for (const k of thKeys) {
     expect(String(thExport[k]).trim().length).toBeGreaterThan(0)
   }
 })

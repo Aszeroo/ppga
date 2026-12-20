@@ -83,13 +83,9 @@ test('middleware guards admin paths with the unauthorized redirect', () => {
   expect(mw.includes('login')).toBe(true)
 })
 
-test('messages carry the admin console copy in both locales', () => {
+test('the Thai messages carry the admin console copy', () => {
   const th = read('messages/th.json')
-  const en = read('messages/en.json')
   expect(th.includes('adminUsers')).toBe(true)
   expect(th.includes('adminAudit')).toBe(true)
   expect(th.includes('changeRole')).toBe(true)
-  expect(en.includes('adminUsers')).toBe(true)
-  expect(en.includes('adminAudit')).toBe(true)
-  expect(en.includes('changeRole')).toBe(true)
 })

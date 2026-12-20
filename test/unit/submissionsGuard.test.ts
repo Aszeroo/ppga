@@ -45,15 +45,12 @@ test('Depth: the reader page imports the project-root lib at 5 up (../../../../.
   expect(page.includes("from '../../../../../components/Card")).toBe(true)
 })
 
-test('Bilingual UI: the practical namespace keys ride both messages files (en + th)', () => {
-  const en = read('messages/en.json')
+test('UI copy: the practical namespace keys ride the Thai message file', () => {
   const th = read('messages/th.json')
   const keys = ['uploadLabel', 'reflectionPlaceholder', 'historySection', 'historyRound', 'historyStatus', 'historyDownload']
   for (const key of keys) {
-    expect(en.includes(key)).toBe(true)
     expect(th.includes(key)).toBe(true)
   }
-  expect(en.includes('"practical":')).toBe(true)
   expect(th.includes('"practical":')).toBe(true)
 })
 

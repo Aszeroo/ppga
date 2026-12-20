@@ -23,7 +23,6 @@ import LoginPage from '../../app/[locale]/login/page'
 import LogoutPage from '../../app/[locale]/logout/page'
 
 import thMessages from '../../messages/th.json'
-import enMessages from '../../messages/en.json'
 
 /**
  * PPGA #49 (owner preview review): the login/logout title screens in the V3
@@ -35,13 +34,10 @@ import enMessages from '../../messages/en.json'
  * submit (no form action), the same busy/message lines, and NO framed chrome
  * (no header/footer/menu toggle — the owner's screenshot bug).
  */
-const messagesFor = (locale: 'th' | 'en') => (locale === 'th' ? thMessages : enMessages)
-
-/** The login's form-contract snapshot (attribute-for-attribute; the same in
- * both locales — only the copy differs). */
-function contractOf(locale: 'th' | 'en') {
+/** The login's form-contract snapshot (attribute-for-attribute). */
+function contractOf() {
   const { container } = render(
-    <NextIntlClientProvider locale={locale} messages={messagesFor(locale)}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <LoginPage />
     </NextIntlClientProvider>,
   )
@@ -70,9 +66,8 @@ function contractOf(locale: 'th' | 'en') {
   }
 }
 
-test('login form contract is byte-identical across locales and unchanged: same ids/names/types/min/max, no form action', () => {
-  expect(contractOf('th')).toEqual(contractOf('en'))
-  expect(contractOf('th')).toEqual({
+test('login form contract is unchanged: same ids/names/types/min/max, no form action', () => {
+  expect(contractOf()).toEqual({
     formAction: null,
     formMethod: 'post',
     identifier: { name: 'identifier', type: null, required: true, min: '3', max: '50' },
@@ -81,11 +76,11 @@ test('login form contract is byte-identical across locales and unchanged: same i
   })
 })
 
-test('login renders the design card standalone: wordmark heading, welcome, two-line blurb, design labels + placeholders, the switch on the card — and NO framed chrome', () => {
-  for (const locale of ['th', 'en'] as ('th' | 'en')[]) {
-    const m = messagesFor(locale)
+test('login renders the design card standalone: wordmark heading, welcome, two-line blurb, design labels + placeholders — and NO framed chrome or language switch', () => {
+  {
+    const m = thMessages
     const { container, getByRole } = render(
-      <NextIntlClientProvider locale={locale} messages={m}>
+      <NextIntlClientProvider locale="th" messages={m}>
         <LoginPage />
       </NextIntlClientProvider>,
     )
@@ -107,11 +102,9 @@ test('login renders the design card standalone: wordmark heading, welcome, two-l
     const submit = getByRole('button', { name: m.login.submit })
     expect(submit.className).toContain('ppg-cta')
     expect(submit.className).toContain('ppg-cta-block')
-    // The language switch rides the card (the `.lang-sw` pill row, the real
-    // select, `aria-current` on the current option — state never colour-only).
-    const nav = getByRole('navigation', { name: m.selector.label })
-    expect(nav.getAttribute('class')).toContain('ppg-lang-sw')
-    expect(nav.querySelector('#ppga-locale-selector')).toBeTruthy()
+    // Thai-only: the language switch is gone from the card.
+    expect(container.querySelector('#ppga-locale-selector')).toBeNull()
+    expect(container.querySelector('.ppg-lang-sw')).toBeNull()
     // The footer note explains the flow in plain text. Linking it to the
     // dashboard bounced anonymous visitors back to this same page, so the
     // line carries no anchor at all.
@@ -128,10 +121,10 @@ test('login renders the design card standalone: wordmark heading, welcome, two-l
 })
 
 test('login accepts the internal email form: hint + autofill attributes live on the same ids', () => {
-  for (const locale of ['th', 'en'] as ('th' | 'en')[]) {
-    const m = messagesFor(locale)
+  {
+    const m = thMessages
     const { container } = render(
-      <NextIntlClientProvider locale={locale} messages={m}>
+      <NextIntlClientProvider locale="th" messages={m}>
         <LoginPage />
       </NextIntlClientProvider>,
     )
@@ -151,10 +144,10 @@ test('login accepts the internal email form: hint + autofill attributes live on 
 })
 
 test('logout rides the same standalone card idiom with the #3 mechanics intact', () => {
-  for (const locale of ['th', 'en'] as ('th' | 'en')[]) {
-    const m = messagesFor(locale)
+  {
+    const m = thMessages
     const { container, getByRole } = render(
-      <NextIntlClientProvider locale={locale} messages={m}>
+      <NextIntlClientProvider locale="th" messages={m}>
         <LogoutPage />
       </NextIntlClientProvider>,
     )
@@ -164,7 +157,8 @@ test('logout rides the same standalone card idiom with the #3 mechanics intact',
     const submit = getByRole('button', { name: m.logout.submit })
     expect(submit.getAttribute('type')).toBe('button')
     expect(submit.className).toContain('ppg-cta')
-    expect(getByRole('navigation', { name: m.selector.label }).querySelector('#ppga-locale-selector')).toBeTruthy()
+    expect(container.querySelector('#ppga-locale-selector')).toBeNull()
+    expect(container.querySelector('.ppg-lang-sw')).toBeNull()
     expect(container.querySelector('header')).toBeFalsy()
     expect(container.querySelector('footer')).toBeFalsy()
     expect(container.querySelector('.ppg-menu-toggle')).toBeFalsy()

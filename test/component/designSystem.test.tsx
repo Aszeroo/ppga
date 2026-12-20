@@ -34,7 +34,6 @@ import { StatusPill } from '../../components/StatusPill'
 import { XPBar } from '../../components/XPBar'
 
 import thMessages from '../../messages/th.json'
-import enMessages from '../../messages/en.json'
 
 /**
  * Ticket #5 design-system primitives (CI runs them in jsdom): every primitive
@@ -45,26 +44,17 @@ import enMessages from '../../messages/en.json'
  * any component) and the `--ppg-*` custom properties are the single palette.
  */
 test('Button is a real accessible button whose state is never colour-alone', () => {
-  const messagesFor = (locale: string) =>
-    locale === 'th' ? thMessages : enMessages
-  const lockedLabel = (locale: string) =>
-    `${messagesFor(locale).gallery.states.locked} — lesson`
-
-  for (const locale of ['th', 'en'] as 'th' | 'en'[]) {
-    const { getByRole } = render(
-      <NextIntlClientProvider locale={locale} messages={messagesFor(locale)}>
-        <Button label="lesson" status="locked" />
-      </NextIntlClientProvider>,
-    )
-    const button = getByRole('button')
-    expect(button.getAttribute('type')).toBe('button')
-    expect((button as HTMLButtonElement).disabled).toBeTruthy()
-    expect(button.getAttribute('data-ppg-state')).toBe('locked')
-    // The “Locked” text rides the `aria-label`: a screen-reader speaks the
-    // state, not a colour only.
-    expect(button.getAttribute('aria-label')).toContain(lockedLabel(locale))
-    cleanup()
-  }
+  const { getByRole } = render(
+    <NextIntlClientProvider locale="th" messages={thMessages}>
+      <Button label="lesson" status="locked" />
+    </NextIntlClientProvider>,
+  )
+  const button = getByRole('button')
+  expect(button.getAttribute('type')).toBe('button')
+  expect((button as HTMLButtonElement).disabled).toBeTruthy()
+  expect(button.getAttribute('data-ppg-state')).toBe('locked')
+  expect(button.getAttribute('aria-label')).toContain(`${thMessages.gallery.states.locked} — lesson`)
+  cleanup()
 })
 
 test('Badge is a focusable accessible label whose tone maps to the token', () => {
@@ -86,21 +76,21 @@ test('Badge is a focusable accessible label whose tone maps to the token', () =>
 
 test('StatusPill is a live-status region whose state rides the aria-label text', () => {
   const { getByRole } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <StatusPill label="lesson" tone="locked" />
     </NextIntlClientProvider>,
   )
   const pill = getByRole('status')
   expect(pill.getAttribute('data-ppg-tone')).toBe('locked')
   expect(pill.getAttribute('aria-label')).toContain(
-    `${enMessages.gallery.tones.locked} — lesson`,
+    `${thMessages.gallery.tones.locked} — lesson`,
   )
   cleanup()
 })
 
 test('ProgressBar is a real progressbar whose number is the aria value', () => {
   const { getByRole } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <ProgressBar value={68} />
     </NextIntlClientProvider>,
   )
@@ -109,14 +99,14 @@ test('ProgressBar is a real progressbar whose number is the aria value', () => {
   expect(bar.getAttribute('aria-valuemin')).toBe('0')
   expect(bar.getAttribute('aria-valuemax')).toBe('100')
   expect(bar.getAttribute('aria-valuetext')).toContain(
-    `${enMessages.gallery.progress.value} 68/100`,
+    `${thMessages.gallery.progress.value} 68/100`,
   )
   cleanup()
 })
 
 test('XPBar is a real progressbar whose XP numeral rides the swap-pointed family', () => {
   const { getByRole } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <XPBar xp={138} />
     </NextIntlClientProvider>,
   )
@@ -130,14 +120,14 @@ test('XPBar is a real progressbar whose XP numeral rides the swap-pointed family
 
 test('Card is focusable and names its heading in the aria-label', () => {
   const { getByRole } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <Card heading="Pastel card" body="A slide lives on this surface." />
     </NextIntlClientProvider>,
   )
   // A focusable `section` is a `region` role in jsdom.
   const card = getByRole('region')
   expect(card.getAttribute('aria-label')).toContain(
-    `${enMessages.gallery.states.available} — Pastel card`,
+    `${thMessages.gallery.states.available} — Pastel card`,
   )
   expect(card.getAttribute('tabIndex')).toBe('0')
   cleanup()
@@ -145,7 +135,7 @@ test('Card is focusable and names its heading in the aria-label', () => {
 
 test('BadgeCard is a focusable earned/locked badge card whose state rides the data-ppg-state + the aria-label text', () => {
   const { getByRole } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <BadgeCard heading="First Steps" body="Criteria shown" status="locked" icon="star" />
     </NextIntlClientProvider>,
   )
@@ -157,7 +147,7 @@ test('BadgeCard is a focusable earned/locked badge card whose state rides the da
   expect(card.getAttribute('class')).toContain('ppg-badge-card')
   expect(card.getAttribute('data-ppg-state')).toBe('locked')
   expect(card.getAttribute('aria-label')).toContain(
-    `${enMessages.gallery.states.locked} — First Steps`,
+    `${thMessages.gallery.states.locked} — First Steps`,
   )
   expect(card.getAttribute('tabIndex')).toBe('0')
   const icon = card.querySelector('.ppg-badge-icon')
@@ -179,7 +169,7 @@ test('BadgeCard is a focusable earned/locked badge card whose state rides the da
 
 test('LockedState announces the locked state by text + aria-disabled, never hue-shift', () => {
   const { getByRole } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <LockedState label="lesson">
         <span>pixel</span>
       </LockedState>
@@ -189,14 +179,14 @@ test('LockedState announces the locked state by text + aria-disabled, never hue-
   expect(locked.getAttribute('aria-disabled')).toBe('true')
   expect(locked.getAttribute('data-ppg-state')).toBe('locked')
   expect(locked.getAttribute('aria-label')).toContain(
-    `${enMessages.gallery.states.locked} — lesson`,
+    `${thMessages.gallery.states.locked} — lesson`,
   )
   cleanup()
 })
 
 test('AvailableState is focusable and names the available state by text', () => {
   const { getByRole } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <AvailableState label="lesson">
         <span>pixel</span>
       </AvailableState>
@@ -204,7 +194,7 @@ test('AvailableState is focusable and names the available state by text', () => 
   )
   const available = getByRole('generic', { name: /— lesson/ })
   expect(available.getAttribute('aria-label')).toContain(
-    `${enMessages.gallery.states.available} — lesson`,
+    `${thMessages.gallery.states.available} — lesson`,
   )
   expect(available.getAttribute('data-ppg-state')).toBe('available')
   expect(available.getAttribute('tabIndex')).toBe('0')
@@ -268,7 +258,7 @@ test('No ad-hoc colour anywhere: every component colour resolves a token', async
 
 test('StageMap renders the ordered stage road: cleared marks, the current node, a semantically locked no-link stage', () => {
   const { container } = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <NextIntlClientProvider locale="th" messages={thMessages}>
       <StageMap
         mapLabel="Course map"
         stages={[

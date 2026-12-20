@@ -7,13 +7,11 @@ import { defineConfig } from '@playwright/test'
  * app (`next start`) + the REAL database (`supabase start` + `db reset`),
  * never a mocked outcome.
  *
- * Projects carry BOTH languages: `th` and `en` run the SAME journey spec —
- * the same helper steps under a different locale/learner per project
- * (th → Learner One `64110001`, en → Learner Two `64110002`), so the
- * journey is green in CI in both languages, one shard, no per-pixel
- * snapshots (CI time stays sane: a single worker — the journey mutates the
- * SHARED live database, so it must run alone; the reset in `globalSetup`
- * gives every run a known baseline, hermetic across re-runs).
+ * The app is Thai-only: one `th` project drives the journey as Learner One
+ * (`64110001`), one shard, no per-pixel snapshots (CI time stays sane: a
+ * single worker — the journey mutates the SHARED live database, so it must
+ * run alone; the reset in `globalSetup` gives every run a known baseline,
+ * hermetic across re-runs).
  *
  * The webServer REUSES the started app: CI (`ci.yml`) runs
  * `npm run build` + then let this `webServer` launch `npm run start` (the
@@ -31,10 +29,6 @@ export default defineConfig({
     {
       name: 'th',
       use: { locale: 'th', learner: '64110001' },
-    },
-    {
-      name: 'en',
-      use: { locale: 'en', learner: '64110002' },
     },
   ],
   use: {
