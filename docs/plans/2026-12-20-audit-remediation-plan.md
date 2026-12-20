@@ -34,6 +34,8 @@ and production application through the documented migration path.
 | D5 | Demo accounts (`64110001`, `64110002`) in the production roster: label as test accounts or move them out of class views? | TEACH-04 |
 | D6 | Vercel plan/region: upgrade to place functions in `sin1` beside Supabase, or accept `iad1` latency and document it? | INFRA-01 |
 | D7 | Content sign-off: owner/advisor approval for fixing chapters 4-9 defects, Thai terminology, and slide alt text. | CONTENT-01, CONTENT-02 |
+| D8 | Mini-game reward policy: separate game score plus capped XP, badges only, or score only; daily cap; whether to add a separate Arcade best-score board. | GAME-02, GAME-04, GAME-06 |
+| D9 | Mini-game MVP scope: start with 3 reusable templates and 3 chapters, and which games are must-have before extending to all 9. | GAME-01, GAME-04, GAME-05 |
 
 ## Phase 0 — Critical security and journey blockers
 
@@ -391,9 +393,173 @@ Priority: P2. Effort: S/M.
 Work: document migration order and backup before each production change; update
 runbook for region/cookies/RLS; verify `/api/health` after deploy; run a restore drill
 once per term; add lightweight post-deploy checks for key routes, role doors, count/
-XP invariants, and error-rate/log review; record owner sign-offs for D1-D7.
+XP invariants, and error-rate/log review; record owner sign-offs for D1-D9.
 Done when: each remediation PR has a production verification checklist and rollback
 note, and the runbook reflects the new behavior.
+
+## Phase 3 — Learning arcade: mini-games (new feature proposal)
+
+Owner request: add fun mini-games that teach chapter content and award game scores.
+This section turns the idea into a scoped proposal; no game has been designed or built.
+
+Sequencing: game discovery and paper prototyping (GAME-01) can run in parallel with
+Phase 0/1, but do not ship games to production until the Phase 0 security and
+data-integrity blockers are fixed. Mini-games stay optional and non-gating, and they
+never change Pre-Test, Post-Test, Final Test, Survey, chapter unlocks, or research
+exports.
+
+### Design principles
+
+- One clear skill per game, tied to one or two lesson objectives in its chapter.
+- A round runs 60–120 seconds with 5–7 items or stages, then a clear result screen.
+- Feedback explains why an answer is right or wrong, not only the score.
+- Practice mode has no timer; challenge mode adds a gentle timer or streak bonus.
+- Players can replay, beat their personal best, and earn stars; low scores are not
+  shown publicly.
+- Server-authoritative scoring: answer keys stay on the server, never in the browser.
+- Mobile, keyboard, touch, reduced-motion, and Thai-only copy are first-class.
+- Content stays small and maintainable through reusable templates and owner-reviewed
+  seed migrations.
+
+### Four reusable game templates
+
+1. **Order Up** — arrange cards in the correct sequence (drag, tap, or move buttons).
+   Good for story structure, storyboard panels, and animation timing.
+2. **Slide Doctor** — find the mistake on a mock slide and choose the best fix.
+   Good for text, layout, image, chart, diagram, and table troubleshooting.
+3. **Quick Match** — match a task to a tool, ribbon tab, shortcut, chart type, or
+   SmartArt category, or click a hotspot on a mock ribbon. Timer is optional.
+4. **Scenario Branch** — short workplace scenario with two or three decisions and
+   feedback after each choice. Good for delivery setup, handouts, export formats, and
+   digital-business applications.
+
+### Chapter game concepts (draft menu for owner selection)
+
+| Chapter | Game concept | Template | What the player practices |
+|---|---|---|---|
+| 1 | Slide Storyline: order an opening, problem, evidence, solution, and close; then spot a weak opening | Order Up | presentation purpose, audience, structure |
+| 2 | Storyboard Builder: arrange six storyboard panels and match each panel to its purpose | Order Up / Quick Match | storyboard sequence and planning |
+| 3 | Ribbon Rush: click the correct tab, tool, or shortcut for a task (F5, Slide Sorter, Insert Picture, Slide Master) | Quick Match | presentation-program commands |
+| 4 | Text Doctor: find overloaded text, weak contrast, poor alignment, or wrong list style and apply the best fix | Slide Doctor | text formatting, bullets, numbering, spacing |
+| 5 | Object Fixer: choose crop, Corrections, Picture Layout, Shape Fill, Shape Outline, or arrange order for a scenario | Slide Doctor / Quick Match | pictures, shapes, object editing |
+| 6 | Chart Match: pick pie, line, bar, column, or scatter for a data story; fix a missing title, legend, or data label | Quick Match | chart selection and chart elements |
+| 7 | Diagram Detective: match a SmartArt category (List, Process, Cycle, Hierarchy, Relationship, Matrix, Pyramid) to a scenario; solve a table merge/split/header puzzle | Quick Match / Slide Doctor | SmartArt and tables |
+| 8 | Timing Director: order transitions and animations, choose entrance/emphasis/exit, and build a trigger sequence | Order Up | transitions, animation, timing, triggers |
+| 9 | Presentation Day: choose setup, handout, export format (PDF or link), rehearsal, and delivery mode for a digital-business case | Scenario Branch | presentation setup and digital-business delivery |
+
+Optional mixed "boss review" after chapter 9: a short mixed-chapter round for Final
+Test preparation. It remains practice only and has no research consequence.
+
+### Recommended MVP
+
+Start with three games that reuse three templates and cover visual, recognizable
+topics: Text Doctor (chapter 4), Chart Match (chapter 6), and Timing Director
+(chapter 8). If the owner prefers an easier first build, use Ribbon Rush (chapter 3)
+or Slide Storyline (chapter 1) instead of one of them. Build and playtest these three
+before committing to all nine chapters. Three games are enough to answer the real
+question: whether learners enjoy the loop and whether the games reinforce the lessons.
+
+### Scoring, rewards, and XP integration
+
+Keep game scores separate from assessment and research scores.
+
+- Round score: 0–1000 from accuracy (for example 70%), completion (20%), and
+  streak/speed (10%; speed is disabled in practice mode). Show stars (1–3) and a
+  personal best per game.
+- Reward policy needs owner decision D8. Recommended default: a small fixed XP grant
+  on the first clear of each game (for example +10 XP), a daily cap (for example
+  50 XP), and no XP on replay. Replays may improve the game score only.
+- Alternative: game score and optional badges only, no XP, if the owner wants the
+  existing XP economy untouched. Either way, rewards must be idempotent and written
+  through a server RPC, not from the client.
+- Optional Arcade best-score board or weekly class challenge must stay separate from
+  the existing XP leaderboard unless the owner approves otherwise.
+- Games never modify research tables or research exports. Add a test proving game
+  activity cannot change Pre-Test/Post-Test/Final Test/Survey rows or existing XP
+  unless the configured reward rule explicitly grants it.
+
+### Placement in the app
+
+- Chapter overview: a clear "play a review game for this chapter" card or section.
+- Lesson summary: an optional link to practice the lesson in a game.
+- Learner dashboard: a "daily challenge" or "arcade" card; add a nav item only if
+  the owner approves.
+- Result screen: score, stars, explanation for each item, replay, and back to lesson.
+  State plainly that the game is practice and is not counted in exams or research.
+- Teacher view (later): a simple game participation/accuracy summary for spotting
+  weak topics; it is not a grading tool. Admin: publish/unpublish games, configure
+  reward caps, and view basic usage.
+
+### Draft data and security model
+
+- Tables: `ppg_games` (catalog, chapter mapping, template, config, publication),
+  `ppg_game_items` (prompts/options/keys, server-only), `ppg_game_attempts`
+  (learner, game, mode, server-computed score, accuracy, stars, timestamps), and
+  optional `ppg_game_rewards` or ledger events.
+- RLS: learners read published games and their own attempts; learners cannot insert
+  or update scores directly. A security-definer RPC validates answers, computes the
+  score, enforces rate limits and daily XP caps, and writes the attempt/reward in one
+  transaction.
+- Answer keys never reach the browser before an answer is submitted. Use randomized
+  item order where practical and log unusual score patterns for review.
+- Content can be seeded as migrations per ADR-0003 or owner-reviewed JSON, with Thai
+  copy reviewed by the owner before publication.
+
+### Game tasks
+
+### 30. GAME-01 — Design workshop, prototype, and learner playtest
+Priority: P2. Effort: S/M. Depends: D8, D9.
+Work: choose three MVP games from the menu, decide scoring/XP policy, build a paper
+or Figma prototype, playtest with 5–10 learners for fun and understanding, and write
+the final game spec with acceptance criteria.
+Done when: the owner signs off the MVP three games, reward caps, and success measures.
+
+### 31. GAME-02 — Game catalog, attempt/reward data model, and RLS
+Priority: P2. Effort: M.
+Work: migrations for catalog, items, attempts, and rewards; server scoring RPC; RLS
+policies; idempotent daily caps; tests for answer-key non-disclosure, no client score
+writes, replay without extra XP, and zero impact on research tables.
+Done when: local security and scoring tests pass and the migration is ready for a
+backed-up production apply.
+
+### 32. GAME-03 — Reusable game engine and three templates
+Priority: P2. Effort: M.
+Work: shared client shell (intro, round, optional timer, feedback, result, replay)
+plus Order Up, Slide Doctor, and Quick Match; keyboard/touch/reduced-motion support;
+Thai copy and accessible announcements.
+Done when: template tests, keyboard tests, and axe checks pass.
+
+### 33. GAME-04 — Build MVP three games and add entry points
+Priority: P2. Effort: M.
+Work: build the three chosen games, seed their content, add chapter overview and
+dashboard links, result card, personal best, and reward rules; owner content review.
+Done when: learners can play all three games end-to-end, replay, and see correct
+feedback without extra XP on replay.
+
+### 34. GAME-05 — Complete the chapter roster and optional boss review
+Priority: P2. Effort: M/L.
+Work: build remaining chapter games, add Scenario Branch if approved, and add the
+mixed boss round; ensure every game maps to chapter objectives and difficulty levels.
+Done when: every approved chapter has a reviewed game and content owner signs off.
+
+### 35. GAME-06 — Optional arcade board and teacher class summary
+Priority: P3. Effort: S/M. Depends: D8.
+Work: decide whether to add a separate best-score board; add an optional read-only
+teacher participation/accuracy summary; use privacy-safe names/scores.
+Done when: owner approves any board or report and it stays separate from XP/research.
+
+### 36. GAME-07 — Game accessibility, anti-cheat, and QA
+Priority: P2. Effort: M.
+Work: screen-reader/keyboard tests, mobile 320–390 checks, focus/feedback
+announcements, rate-limit and score-tamper tests, answer-key non-disclosure, XP
+invariant checks (`64110001` must stay at 2300), and route/link crawl tests.
+Done when: games pass axe, keyboard, manual accessibility, and adversarial API tests.
+
+### 37. GAME-08 — Class pilot and rollout decision
+Priority: P3. Effort: S/M.
+Work: run a controlled pilot, collect completion/fun/learning feedback, fix rough
+edges, and decide whether to expand rewards, leaderboard, or all nine chapters.
+Done when: the owner reviews pilot results and approves the rollout scope.
 
 ## Recommended additions by role
 
@@ -406,6 +572,9 @@ note, and the runbook reflects the new behavior.
 - Thai error/not-found states with a back-to-course action; gallery retry state;
   mobile step-index auto-scroll and larger touch targets.
 - Decide and communicate retroactive reading-claim policy.
+- Arcade mini-games (new feature): optional chapter review games with a relaxed
+  practice mode, personal best/stars, short feedback, and a clear note that games are
+  practice only and never count in exams or research.
 
 ### Teacher
 - Search, filter, sort, and lazy-loaded detail tables in `/teacher/progress`.
@@ -417,6 +586,8 @@ note, and the runbook reflects the new behavior.
   where appropriate.
 - Replace stale review queue card; align profile copy and role badge names; fix
   closed-survey state and remove debug text.
+- Optional read-only class game summary (completion/accuracy by chapter) for spotting
+  weak topics; never a grading or research measure.
 
 ### Admin
 - Server-side admin role gate and clean Thai 403/denial with no privileged forms in
@@ -430,6 +601,8 @@ note, and the runbook reflects the new behavior.
 - Audit console with mobile card/scroll layout, Thai action labels, Bangkok timestamps,
   filters/pagination; health page with clean status and explicit access policy;
   audited unset for override; CSP/security headers and API status consistency.
+- Mini-game catalog publish/unpublish, reward cap configuration, and basic usage view;
+  keep game data separate from research exports.
 
 ### Cross-cutting engineering
 - Use migrations and backups for every database change; never hand-edit production
@@ -451,7 +624,11 @@ note, and the runbook reflects the new behavior.
 7. `content/chapters-copy-slides` — tasks 20, 23, 26 (with D7 owner review).
 8. `perf/assets-region` — tasks 24-25 (after D6).
 9. `test/regression-observability` — tasks 28-29.
+10. `feat/game-arcade-foundation` — tasks 30-32 (design can start in parallel; ship
+    after Phase 0/1, owner decisions D8/D9).
+11. `feat/arcade-mvp-games` — tasks 33, 35-36 for the three-game MVP.
+12. `feat/arcade-full-curriculum` — tasks 34, 37 after the class pilot is approved.
 
-Do not start Phase 0 or any production migration until the owner confirms D1-D7 and
+Do not start Phase 0 or any production migration until the owner confirms D1-D9 and
 authorizes the backup + migration window. Verify every change in an isolated worktree,
 through CI, and with the production read-only checklist before merge.
