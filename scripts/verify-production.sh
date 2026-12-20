@@ -40,17 +40,17 @@ case "$health" in
     fail "unexpected health payload: $(echo "$health" | head -c 200)" ;;
 esac
 
-hr; echo "2) $BASE/th — anonymous redirect + build generation"
-root_code="$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$BASE/th" 2>/dev/null)"
-root_loc="$(curl -sS -m 20 -D - -o /dev/null "$BASE/th" 2>/dev/null | grep -i '^location:' | tr -d '\r' | head -1)"
+hr; echo "2) $BASE/ — anonymous redirect + build generation"
+root_code="$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$BASE/" 2>/dev/null)"
+root_loc="$(curl -sS -m 20 -D - -o /dev/null "$BASE/" 2>/dev/null | grep -i '^location:' | tr -d '\r' | head -1)"
 case "$root_code" in
-  307|308) pass "anonymous /th redirects to the login screen (${root_loc:-no Location})" ;;
-  200)    warn "anonymous /th served 200 — expected a redirect to /th/login" ;;
-  *)      fail "/th HTTP ${root_code:-no response}" ;;
+  307|308) pass "anonymous / redirects to the login screen (${root_loc:-no Location})" ;;
+  200)    warn "anonymous / served 200 — expected a redirect to /login" ;;
+  *)      fail "/ HTTP ${root_code:-no response}" ;;
 esac
-page="$(fetch "$BASE/th/login")"
+page="$(fetch "$BASE/login")"
 if [ -z "$page" ]; then
-  fail "no response from $BASE/th/login"
+  fail "no response from $BASE/login"
 else
   if echo "$page" | grep -qE 'press_start_2p|noto_sans_thai|class="[^"]*\bppg-'; then
     pass "V3 build markers present (ppg- tokens / V3 font modules)"
@@ -66,9 +66,11 @@ else
   fi
 fi
 
-hr; echo "3) $BASE/en — locale reachability"
-en="$(curl -sS -L -m 20 -o /dev/null -w '%{http_code}' "$BASE/en" 2>/dev/null)"
-if [ "$en" = "200" ]; then pass "/en reaches the login screen (200 after the anonymous redirect)"; else fail "/en HTTP ${en:-no response}"; fi
+hr; echo "3) legacy /th and /en prefixes redirect to prefixless Thai routes"
+for prefix in th en; do
+  code="$(curl -sS -L -m 20 -o /dev/null -w '%{http_code}' "$BASE/$prefix/login" 2>/dev/null)"
+  if [ "$code" = "200" ]; then pass "/$prefix/login reaches the login screen (200 after redirect)"; else fail "/$prefix/login HTTP ${code:-no response}"; fi
+done
 
 hr; echo "4) Supabase project host DNS"
 if [ -z "$REF" ]; then

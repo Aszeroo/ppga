@@ -68,10 +68,10 @@ curl -s https://ppga.vercel.app/api/health
 
 Then eyeball the rendered pages:
 
-- `https://ppga.vercel.app/th` — styled app shell (legacy `/en/...` links redirect to `/th/...`) (header, HUD,
+- `https://ppga.vercel.app/` — styled app shell (legacy `/th/...` and `/en/...` links redirect to the prefixless route) (header, HUD,
   locale selector), **not** raw unstyled HTML (raw HTML = the `NEXT_PUBLIC_*`
   bake-time problem, §6.3), and not the degraded "no session" fallback.
-- `https://ppga.vercel.app/th/health` — renders the ok state (it runs the same
+- `https://ppga.vercel.app/health` — renders the ok state (it runs the same
   `ppg_health` probe server-side).
 - If a build change is being verified, confirm the build generation: V3 pages
   reference `ppg-` design classes and the `press_start_2p`/`noto_sans_thai`
@@ -233,7 +233,7 @@ External input required (owner credentials); ordered, with expected results:
 5. Bucket + policies check — §4.
 6. `vercel redeploy <full-deployment-id>` (env vars snapshotted; §5).
 7. `scripts/verify-production.sh <ref>` → expect `{"status":"ok", ...}`,
-   styled `/th` + `/en`, NXDOMAIN gone.
+   styled prefixless Thai routes, NXDOMAIN gone.
 8. Real submission round-trip — §4's functional proof.
 9. V3 on the live URL only after PR #57 merges to `main` (§5); until then
    production serves the main-era build by design.

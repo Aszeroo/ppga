@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { getLocale, getTranslations } from 'next-intl/server'
+import { getTranslations } from 'next-intl/server'
 
 import { type ReactNode } from 'react'
 
@@ -90,7 +90,6 @@ const TITLE_DECO = [
 export async function Shell({ role, contextTitle, standalone, activeSection, xpSummary, children }: ShellProps) {
   const t = await getTranslations('shell')
   const navT = await getTranslations('nav')
-  const locale = await getLocale()
 
   /**
    * PPGA #49 (owner preview review): the standalone title screens are the
@@ -138,7 +137,7 @@ export async function Shell({ role, contextTitle, standalone, activeSection, xpS
 
       <Nav role={role} activeSection={activeSection} tools={(
           <div className="ppg-drawer-account">
-            <HeaderLogoutButton label={navT('logout')} fallbackHref={`/${locale}/logout`} />
+            <HeaderLogoutButton label={navT('logout')} fallbackHref="/logout" />
           </div>
         )}
       />
@@ -158,7 +157,7 @@ export async function Shell({ role, contextTitle, standalone, activeSection, xpS
               </div>
             )}
             <div className="ppg-topbar-desktop-only">
-              <HeaderLogoutButton label={navT('logout')} fallbackHref={`/${locale}/logout`} />
+              <HeaderLogoutButton label={navT('logout')} fallbackHref="/logout" />
             </div>
           </div>
         </header>

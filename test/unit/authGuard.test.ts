@@ -43,7 +43,7 @@ test('middleware guards role routes with an unauthorized redirect', () => {
   expect(mw.includes('protectedRoutes')).toBe(true)
   expect(mw.includes('ppga_session')).toBe(true)
   expect(mw.includes('NextResponse.redirect')).toBe(true)
-  expect(mw.includes('NextResponse.redirect(new URL(`/${locale}/login`, req.url))')).toBe(true)
+  expect(mw.includes("NextResponse.redirect(new URL('/login', req.url))")).toBe(true)
 })
 
 test('no self-registration path exists anywhere in the app or the API', () => {
