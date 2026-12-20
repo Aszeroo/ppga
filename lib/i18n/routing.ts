@@ -4,14 +4,14 @@ import { defineRouting } from 'next-intl/routing'
 import { locales, type Locale } from './locales'
 
 /**
- * Thai-only routing: the single locale keeps the `/th` prefix so existing
- * links stay valid. The middleware redirects legacy `/en/...` links to the
- * Thai route; there is no language switcher or locale persistence.
+ * Thai-only routing: public URLs carry no locale prefix (`/login`, `/course`).
+ * The middleware rewrites them internally to the `/th` route segment; legacy
+ * `/th/...` and `/en/...` links redirect to the prefixless route.
  */
 export const routing = defineRouting({
   locales,
   defaultLocale: 'th' as Locale,
-  localePrefix: { mode: 'always' },
+  localePrefix: { mode: 'never' },
   pathnames: {
     '/': '/',
     '/login': '/login',

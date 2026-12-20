@@ -7,15 +7,15 @@
  * frame questions; each answer is a total function of those two strings.
  */
 
-/** The pathname AFTER the locale prefix (the guard already resolved the
- * prefix): the root carries a bare `` (empty), a sub-path carries NO leading
- * slash (`login`, `course/module-08`). A pathname that does not start with
- * the active locale prefix rides through UNCHANGED (defensive: the guard
- * always locales the path before the layout renders). */
+/** The pathname suffix used by the Shell: public URLs have no locale prefix
+ * (`/login` -> `login`, `/` -> empty), while any legacy/internal `/th/...`
+ * path is also stripped to its suffix. */
 export function localePathSuffix(pathname: string, locale: string): string {
-  if (pathname.startsWith(`/${locale}/`)) return pathname.slice(locale.length + 2)
-  if (pathname === `/${locale}`) return ''
-  return pathname
+  const prefix = `/${locale}`
+  let rest = pathname
+  if (rest === prefix || rest === `${prefix}/`) rest = ''
+  else if (rest.startsWith(`${prefix}/`)) rest = rest.slice(prefix.length + 1)
+  return rest.replace(/^\/+/, '')
 }
 
 /** Login/logout ride the STANDALONE 8-bit title/start screens OUTSIDE the

@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
     return new NextResponse(null, {
       status: 303,
       headers: {
-        Location: `/th/course/${parsed.data.chapter_key}/chapter-test/${parsed.data.phase}`,
+        Location: `/course/${parsed.data.chapter_key}/chapter-test/${parsed.data.phase}`,
       },
     })
   }

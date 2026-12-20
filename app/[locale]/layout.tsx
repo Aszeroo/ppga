@@ -123,7 +123,7 @@ export default async function LocaleLayout({ children }: Readonly<{ children: Re
   return (
     <NextIntlClientProvider locale={locale} messages={clientMessages}>
       <Shell role={role} contextTitle={contextTitle} standalone={standalone} activeSection={suffix} xpSummary={xpSummary}>{children}</Shell>
-      {!standalone && sessioned ? <IdleLogout locale={locale} /> : null}
+      {!standalone && sessioned ? <IdleLogout /> : null}
     </NextIntlClientProvider>
   )
 }

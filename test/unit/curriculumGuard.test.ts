@@ -117,7 +117,7 @@ test('Middleware + routing: /course is protected and the gate redirects an ungat
   const mw = read('middleware.ts')
   expect(mw.includes("'/course'")).toBe(true)
   expect(mw.includes("'/admin/publication'")).toBe(true)
-  expect(mw.includes('pathname.startsWith(`/')).toBe(true)
+  expect(mw.includes('protectedRoutes.some')).toBe(true)
   const routing = read('lib/i18n/routing.ts')
   expect(routing.includes("'/course': '/course")).toBe(true)
   expect(routing.includes("'/course/[moduleKey]'")).toBe(true)

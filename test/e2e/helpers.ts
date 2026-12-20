@@ -76,11 +76,11 @@ export const deckFixture = path.join(__dirname, 'fixtures', 'course-deck.pptx')
  * response body, which the navigation itself makes unreadable (the platform's
  * shipped pattern; the finding is REPORTED here, never rewritten). */
 export async function signIn(page: Page, locale: string, identifier: string, expectedSuffix: string) {
-  await page.goto(`/${locale}/login`)
+  await page.goto('/login')
   await page.locator('#identifier').fill(identifier)
   await page.locator('#password').fill(PASSWORD)
 
-  const want = `/${locale}${expectedSuffix}`.replace(/\/+$/, '') || `/${locale}`
+  const want = (expectedSuffix || '/').replace(/\/+$/, '') || '/'
   await page.getByRole('button', { name: t(['login', 'submit'], locale) }).click()
   await page.waitForURL((url) => url.pathname === want || url.pathname === `${want}/`, { timeout: 30000 })
 }
@@ -89,7 +89,7 @@ export async function signIn(page: Page, locale: string, identifier: string, exp
  * response waiter is attached BEFORE the click (the `submitForm` pattern) —
  * a fast logout could otherwise land its response before the wait starts. */
 export async function signOut(page: Page, locale: string) {
-  await page.goto(`/${locale}/logout`)
+  await page.goto('/logout')
   const response = page.waitForResponse((r) => r.url().includes('/api/auth/logout') && r.ok())
   await page.getByRole('button', { name: t(['logout', 'submit'], locale) }).click()
   await response

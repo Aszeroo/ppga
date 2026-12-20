@@ -166,7 +166,7 @@ async function LessonView({ moduleKey, lessonKey }: { moduleKey: string; lessonK
       <div className="ppg-lesson-footer">
         {slides.status === 'ok' && slides.slides && slides.slides.length > 0
           ? (
-            <a className="ppg-link" href={`/${locale}/course/${moduleKey}#slides`}>
+            <a className="ppg-link" href={`/course/${moduleKey}#slides`}>
               {tSlides('lessonLink')}
             </a>
           )

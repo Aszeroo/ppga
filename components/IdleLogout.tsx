@@ -23,7 +23,7 @@ const IDLE_MS = 30 * 60 * 1000
 /** The presence signals that re-arm the 30-minute countdown. */
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as const
 
-export function IdleLogout({ locale }: { locale: string }) {
+export function IdleLogout() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined = undefined
 
@@ -39,7 +39,7 @@ export function IdleLogout({ locale }: { locale: string }) {
       })
         .catch(() => undefined)
         .finally(() => {
-          window.location.href = `/${locale}/login`
+          window.location.href = '/login'
         })
     }
 
@@ -58,7 +58,7 @@ export function IdleLogout({ locale }: { locale: string }) {
         window.removeEventListener(event, arm)
       }
     }
-  }, [locale])
+  }, [])
 
   return null
 }

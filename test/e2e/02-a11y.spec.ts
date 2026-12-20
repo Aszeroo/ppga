@@ -104,7 +104,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
       const learner = accounts.learners[locale]
 
       if (path !== '/login') await signIn(page, locale, learner, '')
-      await page.goto(`/${locale}${path}`)
+      await page.goto(`${path}`)
       const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
       expectAxeV3Clean(results)
     })
@@ -115,7 +115,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
       const locale = testInfo.project.use.locale as string
 
       await signIn(page, locale, identifier, '')
-      await page.goto(`/${locale}${path}`)
+      await page.goto(`${path}`)
       const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
       expectAxeV3Clean(results)
     })
@@ -129,7 +129,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
 
     // Keyboard: Tab from the document lands on a focusable control — never
     // the body, never a mouse-only affordance.
-    await page.goto(`/${locale}`)
+    await page.goto('/')
     await page.keyboard.press('Tab')
     await page.keyboard.press('Tab')
     const focusTag = await page.evaluate(() => document.activeElement?.tagName ?? '')
@@ -155,7 +155,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
     // Reduced motion: the shipped stylesheet carries the query that drops
     // animations under `prefers-reduced-motion: reduce` — read off the LIVE
     // document's style sheets, not asserted from a CSS text.
-    await page.goto(`/${locale}/health`)
+    await page.goto(`/health`)
     const cssHasReducedMotion = await page.evaluate(() => {
       for (const sheet of Array.from(document.styleSheets)) {
         try {
@@ -240,7 +240,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
     const locale = testInfo.project.use.locale as string
 
     await signIn(page, locale, accounts.learners[locale], '')
-    await page.goto(`/${locale}`)
+    await page.goto('/')
 
     const paths = await navPaths(page)
     expect(paths).toHaveLength(5)
@@ -252,12 +252,12 @@ test.describe('PPGA #18 accessibility sweep', () => {
 
     // Destination: Tab to the Course link (wrapping the document if needed),
     // Enter follows it — the keyboard user lands exactly where the link says.
-    const coursePath = `/${locale}/course`
+    const coursePath = `/course`
     const stop = await tabUntil(page, (s) => s.path === coursePath)
     expect(stop).toBeTruthy()
     expect(hasVisibleRing(stop!)).toBe(true)
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(new RegExp(`/${locale}/course$`))
+    await expect(page).toHaveURL(new RegExp(`/course$`))
   })
 
   test('a11y keyboard: the collapsed 360px menu opens by keyboard; every item visible focus; Enter reaches a destination', async ({ page }, testInfo) => {
@@ -265,7 +265,7 @@ test.describe('PPGA #18 accessibility sweep', () => {
 
     await signIn(page, locale, accounts.learners[locale], '')
     await page.setViewportSize({ width: 360, height: 640 })
-    await page.goto(`/${locale}`)
+    await page.goto('/')
 
     const paths = await navPaths(page)
     expect(paths).toHaveLength(5)
@@ -291,12 +291,12 @@ test.describe('PPGA #18 accessibility sweep', () => {
     }
 
     // And a destination is reached from INSIDE the opened menu.
-    const coursePath = `/${locale}/course`
+    const coursePath = `/course`
     const stop = await tabUntil(page, (s) => s.path === coursePath)
     expect(stop).toBeTruthy()
     expect(hasVisibleRing(stop!)).toBe(true)
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(new RegExp(`/${locale}/course$`))
+    await expect(page).toHaveURL(new RegExp(`/course$`))
   })
 
   test('a11y reduced-motion: the HUD XP fill + the stage progress fill drop their motion under reduce', async ({ page }, testInfo) => {
@@ -309,12 +309,12 @@ test.describe('PPGA #18 accessibility sweep', () => {
     // fills (inline stepped `width` transitions) — under the emulated media
     // the COMPUTED duration must read 0s on the live document (the Shell
     // HUD's bar on the dashboard, the stage map's progress on /course).
-    await page.goto(`/${locale}`)
+    await page.goto('/')
     const xpFill = page.locator('.ppg-xp-fill').first()
     await expect(xpFill).toBeAttached()
     expect(await xpFill.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe('0s')
 
-    await page.goto(`/${locale}/course`)
+    await page.goto(`/course`)
     const barFill = page.locator('.ppg-progress-fill').first()
     await expect(barFill).toBeAttached()
     expect(await barFill.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe('0s')

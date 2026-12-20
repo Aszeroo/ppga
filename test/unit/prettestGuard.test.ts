@@ -133,8 +133,8 @@ test('middleware: the gate redirects speak the cookie flags (never a hidden UI)'
   expect(mw.includes('/content')).toBe(true)
   // The no-consent gate must let the explanation page through: the dashboard
   // CTA points there, so gating it back to the hub would keep the dead end.
-  expect(mw).toContain('!pathname.startsWith(`/${locale}/content`)')
-  expect(mw).toContain("pathname !== '/content'")
+  expect(mw).toContain("!pathname.startsWith('/content')")
+  expect(mw).toContain("pathname !== '/'")
 })
 
 test('pages: the PreTest/Content pages read the gate via the server-only lib', () => {

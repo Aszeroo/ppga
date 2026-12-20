@@ -132,7 +132,9 @@ test('shellFrame: the locale suffix, standalone screens and course context are p
   expect(localePathSuffix('/th', 'th')).toBe('')
   expect(localePathSuffix('/th/login', 'th')).toBe('login')
   expect(localePathSuffix('/th/course/module-08/mission', 'th')).toBe('course/module-08/mission')
-  expect(localePathSuffix('/protected', 'th')).toBe('/protected')
+  expect(localePathSuffix('/login', 'th')).toBe('login')
+  expect(localePathSuffix('/', 'th')).toBe('')
+  expect(localePathSuffix('/protected', 'th')).toBe('protected')
   // Standalone ONLY for the two title screens (never `login-history`-style paths).
   expect(isStandaloneScreen('login')).toBe(true)
   expect(isStandaloneScreen('logout')).toBe(true)

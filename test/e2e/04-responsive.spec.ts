@@ -55,7 +55,7 @@ test.describe('PPGA #18 responsive sweep', () => {
         '/course/chapter-01/chapter-test/pre',
         '/course/chapter-01/mission',
       ]) {
-        await page.goto(`/${locale}${path}`)
+        await page.goto(`${path}`)
         const scroll = await page.evaluate(() => ({
           scrollW: document.documentElement.scrollWidth,
           clientW: document.documentElement.clientWidth,
@@ -65,13 +65,13 @@ test.describe('PPGA #18 responsive sweep', () => {
       }
 
       // Thai-only: the language selector is gone at every width.
-      await page.goto(`/${locale}/course`)
+      await page.goto(`/course`)
       await expect(page.locator('#ppga-locale-selector')).toHaveCount(0)
 
       // PPGA #41 stage 2: the learner's status (the HUD's `header.progress`
       // copy) is preserved at every width (story #9: the learner never loses
       // bearings when the nav collapses).
-      await page.goto(`/${locale}`)
+      await page.goto('/')
       await expect(page.locator('body')).toContainText(t(['header', 'progress'], locale))
 
       // PPGA #51: the V3 tablet breakpoint moves to 1000px (the design

@@ -76,8 +76,8 @@ test.describe('PPGA #99 CAI critical journey', () => {
     const chapterPostWrong = wrongAnswersFromKey(chapterPostKey, chapterCount)
 
     // 0. The anonymous caller reaches the standalone login title screen.
-    await page.goto(`/${locale}/profile`)
-    await expect(page).toHaveURL(RegExp(`/${locale}/login$`))
+    await page.goto(`/profile`)
+    await expect(page).toHaveURL(RegExp(`/login$`))
     await expect(page.locator('body')).toContainText(t(['login', 'submit'], locale))
     await rawLeakCheck(page)
     await expectStandaloneScreen(page, locale)
@@ -88,8 +88,8 @@ test.describe('PPGA #99 CAI critical journey', () => {
     await expect(page.locator('body')).toContainText(t(['home', 'states', 'noConsent'], locale))
     await expect(primaryCta(page)).toHaveText(t(['home', 'loop', 'consentCta'], locale))
     await expectShellNav(page, locale, 'learner')
-    await page.goto(`/${locale}/pre-test`)
-    await expect(page).toHaveURL(RegExp(`/${locale}/?$`))
+    await page.goto(`/pre-test`)
+    await expect(page).toHaveURL(RegExp('/$'))
 
     // 2. The Admin records the paper consent offline (the shipped console;
     // its own JWT is the gate's authority, a separate browser context keeps
@@ -97,7 +97,7 @@ test.describe('PPGA #99 CAI critical journey', () => {
     const adminCtx = await page.context().browser()!.newContext()
     const admin = await adminCtx.newPage()
     await signIn(admin, locale, accounts.admin, '')
-    await admin.goto(`/${locale}/admin/users`)
+    await admin.goto(`/admin/users`)
     await expectShellNav(admin, locale, 'admin')
     await admin.locator('#admin_consent_target_id').fill(uuid)
     await admin.locator('#admin_consent_flag').selectOption('true')
@@ -130,15 +130,15 @@ test.describe('PPGA #99 CAI critical journey', () => {
 
     // 5. The dashboard's ONE next action is the chapter-01 pre-test: the CAI
     // loop's entry point, linked from the server's own reads.
-    await page.goto(`/${locale}`)
+    await page.goto('/')
     await expect(primaryCta(page)).toHaveAttribute(
       'href',
-      RegExp(`/${locale}/course/chapter-01/chapter-test/pre$`),
+      RegExp(`/course/chapter-01/chapter-test/pre$`),
     )
 
     // 6. The Course map: nine chapters in order, chapter-01 open, 02-09
     // locked. No practical, upload or review destination anywhere.
-    await page.goto(`/${locale}/course`)
+    await page.goto(`/course`)
     await expect(page.locator('[data-ppg-stage-module]')).toHaveCount(9)
     expect(
       await page.locator('[data-ppg-stage-module]').evaluateAll((nodes) =>
@@ -153,14 +153,14 @@ test.describe('PPGA #99 CAI critical journey', () => {
     await expect(page.locator('[data-ppg-stage-module][data-ppg-stage-state="cleared"]')).toHaveCount(0)
     await expect(page.locator('[data-ppg-stage-direction="next"] a')).toHaveAttribute(
       'href',
-      RegExp(`/${locale}/course/chapter-01$`),
+      RegExp(`/course/chapter-01$`),
     )
     await expect(page.locator('a[href*="practical"], a[href*="upload"], a[href*="review"]')).toHaveCount(0)
     await expect(page.locator('input[type="file"]')).toHaveCount(0)
     await rawLeakCheck(page)
 
     // 7. The chapter-01 pre-test: ten items, one attempt (diagnostic, no XP).
-    await page.goto(`/${locale}/course/chapter-01/chapter-test/pre`)
+    await page.goto(`/course/chapter-01/chapter-test/pre`)
     await expect(page.getByRole('heading', { name: t(['chapterTest', 'preTitle'], locale) })).toBeVisible()
     await fillInstrument(page, 'chapter', chapterCount, chapterPreAnswers, 'radio')
     await submitChapterTest(page, 'pre')
@@ -179,7 +179,7 @@ test.describe('PPGA #99 CAI critical journey', () => {
     const lessonKeys = ['chapter-01-lesson-01', 'chapter-01-lesson-02', 'chapter-01-lesson-03']
     for (const [index, lessonKey] of lessonKeys.entries()) {
       const checkKeys = lessonCheckAnswerKey(lessonKey)
-      await page.goto(`/${locale}/course/chapter-01/${lessonKey}`)
+      await page.goto(`/course/chapter-01/${lessonKey}`)
       await expect(page.locator('[data-ppg-lesson]')).toBeVisible()
       let stepIndex = 0
       for (let guard = 0; guard < 12; guard++) {
@@ -213,7 +213,7 @@ test.describe('PPGA #99 CAI critical journey', () => {
     const missionKey = missionAnswerKey('chapter-01')
     const missionCount = Object.keys(missionKey).length
     expect(missionCount).toBeGreaterThanOrEqual(5)
-    await page.goto(`/${locale}/course/chapter-01/mission`)
+    await page.goto(`/course/chapter-01/mission`)
     await expect(page.locator('body')).toContainText(t(['mission', 'instructionsHeading'], locale))
     await expect(page.locator('[data-ppg-mission-panel="challenge"]')).toBeVisible()
     for (let n = 1; n <= missionCount; n++)
@@ -221,18 +221,18 @@ test.describe('PPGA #99 CAI critical journey', () => {
     const mission = await submitForm(page, '[data-ppg-mission-form=mission]', '/api/mission/submit', true)
     expect(mission.outcome).toBe('pass')
     expect(mission.xpGranted).toBe(100)
-    await page.goto(`/${locale}`)
+    await page.goto('/')
     await expectXpLine(page, 100, 100)
     // Mission complete → the post-test is the next action.
     await expect(primaryCta(page)).toHaveAttribute(
       'href',
-      RegExp(`/${locale}/course/chapter-01/chapter-test/post$`),
+      RegExp(`/course/chapter-01/chapter-test/post$`),
     )
 
     // 10. GATE, FAIL DIRECTION: all-wrong post-test scores 0/10, stays below
     // 70%, and chapter-02 stays LOCKED. The receipt keeps the first score and
     // the form stays (retries are allowed).
-    await page.goto(`/${locale}/course/chapter-01/chapter-test/post`)
+    await page.goto(`/course/chapter-01/chapter-test/post`)
     await fillInstrument(page, 'chapter', chapterCount, chapterPostWrong, 'radio')
     await submitChapterTest(page, 'post')
     const failReceipt = page.locator('.ppg-instr-receipt')
@@ -244,22 +244,22 @@ test.describe('PPGA #99 CAI critical journey', () => {
     await expect(failReceipt).toContainText(t(['chapterTest', 'notPassed'], locale))
     await expect(page.locator('form[data-ppg-chapter-test="post"]')).toBeVisible()
 
-    await page.goto(`/${locale}/course`)
+    await page.goto(`/course`)
     await expect(stageOf(page, 'chapter-01')).toHaveAttribute('data-ppg-stage-state', 'open')
     await expect(stageOf(page, 'chapter-02')).toHaveAttribute('data-ppg-stage-state', 'locked')
     await expect(page.locator('[data-ppg-stage-module][data-ppg-stage-state="locked"]')).toHaveCount(8)
     await expect(page.locator('[data-ppg-stage-module][data-ppg-stage-state="cleared"]')).toHaveCount(0)
     // The dashboard still points at chapter-01's post-test.
-    await page.goto(`/${locale}`)
+    await page.goto('/')
     await expect(primaryCta(page)).toHaveAttribute(
       'href',
-      RegExp(`/${locale}/course/chapter-01/chapter-test/post$`),
+      RegExp(`/course/chapter-01/chapter-test/post$`),
     )
 
     // 11. GATE, PASS DIRECTION: the retry answers the whole key. The receipt
     // names the preserved first score and the 10/10 best; chapter-02 unlocks,
     // chapter-01 clears, and the fixed +200 XP + both chapter badges land.
-    await page.goto(`/${locale}/course/chapter-01/chapter-test/post`)
+    await page.goto(`/course/chapter-01/chapter-test/post`)
     await fillInstrument(page, 'chapter', chapterCount, chapterPostAnswers, 'radio')
     await submitChapterTest(page, 'post')
     const passReceipt = page.locator('.ppg-instr-receipt')
@@ -275,23 +275,23 @@ test.describe('PPGA #99 CAI critical journey', () => {
       `${t(['chapterTest', 'nextUnlocked'], locale)} (chapter-02)`,
     )
 
-    await page.goto(`/${locale}/course`)
+    await page.goto(`/course`)
     await expect(stageOf(page, 'chapter-01')).toHaveAttribute('data-ppg-stage-state', 'cleared')
     await expect(stageOf(page, 'chapter-02')).toHaveAttribute('data-ppg-stage-state', 'open')
     await expect(page.locator('[data-ppg-stage-module][data-ppg-stage-state="locked"]')).toHaveCount(7)
     await expect(page.locator('[data-ppg-stage-module][data-ppg-stage-state="cleared"]')).toHaveCount(1)
     await expect(page.locator('[data-ppg-stage-direction="next"] a')).toHaveAttribute(
       'href',
-      RegExp(`/${locale}/course/chapter-02$`),
+      RegExp(`/course/chapter-02$`),
     )
-    await page.goto(`/${locale}`)
+    await page.goto('/')
     await expectXpLine(page, 300, 100)
     await expectBadge(page, locale, 'first_chapter_cleared')
     await expectBadge(page, locale, 'perfect_chapter_posttest')
     // The loop moved on: chapter-02's pre-test is the next action.
     await expect(primaryCta(page)).toHaveAttribute(
       'href',
-      RegExp(`/${locale}/course/chapter-02/chapter-test/pre$`),
+      RegExp(`/course/chapter-02/chapter-test/pre$`),
     )
 
     // 12. TEST FIXTURE (comment above `seedChapterUnlocksFixture`): the loop
@@ -301,14 +301,14 @@ test.describe('PPGA #99 CAI critical journey', () => {
       'chapter-02', 'chapter-03', 'chapter-04', 'chapter-05', 'chapter-06',
       'chapter-07', 'chapter-08', 'chapter-09', 'chapter-10',
     ])
-    await page.goto(`/${locale}/course`)
+    await page.goto(`/course`)
     await expect(page.locator('[data-ppg-stage-module][data-ppg-stage-state="cleared"]')).toHaveCount(1)
     await expect(page.locator('[data-ppg-stage-module][data-ppg-stage-state="open"]')).toHaveCount(8)
     await expect(page.locator('[data-ppg-stage-module][data-ppg-stage-state="locked"]')).toHaveCount(0)
 
     // 13. The 50-item Final Test: all correct → 50/50, +400 XP and the
     // final_test_complete badge exactly once.
-    await page.goto(`/${locale}/post-test`)
+    await page.goto(`/post-test`)
     await expect(page.locator('body')).toContainText(t(['posttest', 'states', 'unlocked'], locale))
     await expect(page.locator('input[name="item_1"]').first()).toBeVisible()
     await expect(page.locator('input[name="item_50"]').first()).toBeVisible()
@@ -317,32 +317,32 @@ test.describe('PPGA #99 CAI critical journey', () => {
     await fillInstrument(page, 'posttest', 50, finalKey, 'instrument-radio')
     const finalAttempt = await submitForm(page, '[data-ppg-posttest-form=posttest]', '/api/posttest/submit', true)
     expect(finalAttempt.score).toBe(50)
-    await page.goto(`/${locale}`)
+    await page.goto('/')
     await expectXpLine(page, 700, 100)
     await expectBadge(page, locale, 'final_test_complete')
 
     // 14. A WRONG retry appends an attempt and does NOT overwrite the research
     // measure: the first score stays 50, the best stays 50, and the reward is
     // not granted twice (XP stays 700, one badge row).
-    await page.goto(`/${locale}/post-test`)
+    await page.goto(`/post-test`)
     await fillInstrument(page, 'posttest', 50, wrongAnswersFromKey(finalKey), 'instrument-radio')
     const retryAttempt = await submitForm(page, '[data-ppg-posttest-form=posttest]', '/api/posttest/submit', true)
     expect(retryAttempt.score).toBe(0)
-    await page.goto(`/${locale}/post-test`)
+    await page.goto(`/post-test`)
     const finalReceipt = page.locator('.ppg-instr-receipt')
     await expect(finalReceipt).toContainText(`${t(['posttest', 'firstScoreLabel'], locale)}: 50`)
     await expect(finalReceipt).toContainText(`${t(['posttest', 'bestScoreLabel'], locale)}: 50`)
     await expect(finalReceipt).toContainText(`${t(['posttest', 'attemptsLabel'], locale)}: 2`)
-    await page.goto(`/${locale}`)
+    await page.goto('/')
     await expectXpLine(page, 700, 100)
     await expectBadge(page, locale, 'final_test_complete')
-    await page.goto(`/${locale}/course`)
+    await page.goto(`/course`)
     const finalTestCard = page.locator('[data-ppg-final-test-state="present"]')
     await expect(finalTestCard).toContainText(t(['course', 'finalTest', 'completed'], locale))
 
     // 15. The leaderboard is XP-only: the caller's real row shows their own
     // 700 XP and no rubric/score material ever reaches it.
-    await page.goto(`/${locale}/leaderboard`)
+    await page.goto(`/leaderboard`)
     const ownRow = page.locator('.ppg-pod', { hasText: learnerName })
     await expect(ownRow).toHaveCount(1)
     await expect(ownRow).toContainText(`700 ${t(['leaderboard', 'xp'], locale)}`)
@@ -350,42 +350,42 @@ test.describe('PPGA #99 CAI critical journey', () => {
 
     // 16. The Satisfaction Survey follows the Final Test, then the loop is
     // DONE: no primary CTA remains.
-    await page.goto(`/${locale}/survey`)
+    await page.goto(`/survey`)
     await expect(page.locator('body')).toContainText(t(['survey', 'states', 'unlocked'], locale))
     // The survey now renders one required radiogroup per item (the same
     // control system as the Pre-Test and Final Test); the seeded survey
     // version still has two items.
     await fillInstrument(page, 'survey', 2, { item_1: 'B', item_2: 'C' })
     await submitForm(page, '[data-ppg-survey-form=survey]', '/api/survey/submit', true)
-    await page.goto(`/${locale}/survey`)
+    await page.goto(`/survey`)
     await expect(page.locator('.ppg-instr-receipt')).toBeVisible()
-    await page.goto(`/${locale}`)
+    await page.goto('/')
     // The survey has landed, so no survey CTA remains. (The seeded chapters
     // 2-9 were never passed, so the loop legitimately still points at
     // chapter-02's pre-test — the fixture is an unlock record only.)
     await expect(page.locator('[data-ppg-cta="primary"][href$="/survey"]')).toHaveCount(0)
     await expect(primaryCta(page)).toHaveAttribute(
       'href',
-      RegExp(`/${locale}/course/chapter-02/chapter-test/pre$`),
+      RegExp(`/course/chapter-02/chapter-test/pre$`),
     )
     await rawLeakCheck(page)
 
     // 17. NO practical/upload/review entry point anywhere, and the archived
     // legacy module/lesson URLs render unavailable to the learner.
-    await page.goto(`/${locale}/course`)
+    await page.goto(`/course`)
     await expect(page.locator('a[href*="practical"], a[href*="upload"], a[href*="review"]')).toHaveCount(0)
-    await page.goto(`/${locale}`)
+    await page.goto('/')
     await expect(page.locator('a[href*="practical"], a[href*="upload"], a[href*="review"]')).toHaveCount(0)
-    await page.goto(`/${locale}/course/module-01`)
+    await page.goto(`/course/module-01`)
     await expect(page.locator('body')).toContainText(t(['lesson', 'states', 'empty'], locale))
     await expect(page.locator('a[href*="module-01-lesson"]')).toHaveCount(0)
-    await page.goto(`/${locale}/course/module-01/module-01-lesson-01`)
+    await page.goto(`/course/module-01/module-01-lesson-01`)
     await expect(page.locator('body')).toContainText(t(['lesson', 'states', 'empty'], locale))
-    await page.goto(`/${locale}/course/module-08/practical`)
+    await page.goto(`/course/module-08/practical`)
     await expect(page.locator('[data-ppg-unavailable="true"]')).toBeVisible()
     await expect(page.locator('body')).toContainText(t(['practical', 'unavailableTitle'], locale))
     await expect(page.locator('input[type="file"]')).toHaveCount(0)
-    await page.goto(`/${locale}/course/module-08/review`)
+    await page.goto(`/course/module-08/review`)
     await expect(page.locator('[data-ppg-unavailable="true"]')).toBeVisible()
     await expect(page.locator('body')).toContainText(t(['review', 'unavailableTitle'], locale))
     await rawLeakCheck(page)
