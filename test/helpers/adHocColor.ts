@@ -3,21 +3,102 @@
  *
  * Flags every ad-hoc colour form a design-system test cares about: hex
  * (#rgb/#rgba/#rrggbb/#rrggbbaa), rgb()/rgba()/hsl()/hsla()/modern colour
- * functions, and named CSS colours used as values. Token references
- * (`var(--ppg-*)`) and identifiers containing hyphen/word chars are ignored;
- * TS/TSX named colours are only read from string literals so prose in JSX or
- * comments never trips the scan.
+ * functions (including color-mix/light-dark/device-cmyk/contrast-color), and
+ * the full CSS named-colour set used as values (including named colours inside
+ * `var()` fallbacks). Token references (`var(--ppg-*)`) and identifiers
+ * containing hyphen/word chars are ignored; TS/TSX named colours are only read
+ * from string literals so prose in JSX or comments never trips the scan.
  */
 
 const HEX = /(?<![&A-Za-z0-9_])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b/g
-const COLOR_FUNCTION = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\s*\(/gi
-const NAMED = /(?:^|[^A-Za-z0-9_-])(?:black|white|red|green|blue|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta|navy|teal|maroon|olive|lime|aqua|fuchsia|silver|gold)(?![A-Za-z0-9_-])/gi
+const COLOR_FUNCTION =
+  /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|light-dark|device-cmyk|contrast-color|color)\s*\(/gi
 const STRING_LITERAL = /(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g
+
+/** CSS Color Module Level 4 named colours (148). `transparent` and
+ * `currentColor` are keywords, not fixed colours, so they stay allowed. */
+const NAMED_COLOR_LIST = `
+  aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond
+  blue blueviolet brown burlywood cadetblue chartreuse chocolate coral
+  cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray
+  darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid
+  darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey
+  darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue
+  firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod
+  gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki
+  lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
+  lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon
+  lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue
+  lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue
+  mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen
+  mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin
+  navajowhite navy oldlace olive olivedrab orange orangered orchid
+  palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru
+  pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown
+  salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray
+  slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet
+  wheat white whitesmoke yellow yellowgreen
+`
+  .trim()
+  .split(/\s+/)
+  .sort((a, b) => b.length - a.length)
+
+const NAMED = new RegExp(
+  `(?:^|[^A-Za-z0-9_-])(?:${NAMED_COLOR_LIST.join('|')})(?![A-Za-z0-9_-])`,
+  'gi',
+)
 
 function stripComments(source: string, kind: 'ts' | 'css'): string {
   const withoutBlock = source.replace(/\/\*[\s\S]*?\*\//g, '')
   if (kind === 'css') return withoutBlock
   return withoutBlock.replace(/(^|[^:\\])\/\/.*$/gm, '$1')
+}
+
+/**
+ * Remove `var(--token)` references but keep any fallback expression so a
+ * named colour hidden in `var(--ppg-ink, coral)` or a nested fallback is still
+ * scanned. Nested `var()` calls are unwrapped recursively.
+ */
+function unwrapVarFallbacks(source: string): string {
+  let out = ''
+  let i = 0
+  while (i < source.length) {
+    const start = source.indexOf('var(', i)
+    if (start === -1) {
+      out += source.slice(i)
+      break
+    }
+    out += source.slice(i, start)
+    let depth = 0
+    let comma = -1
+    let end = -1
+    for (let j = start + 3; j < source.length; j++) {
+      const ch = source[j]
+      if (ch === '(') depth++
+      else if (ch === ')') {
+        depth--
+        if (depth === 0) {
+          end = j
+          break
+        }
+      } else if (ch === ',' && depth === 1 && comma === -1) {
+        comma = j
+      }
+    }
+    if (end === -1) {
+      // Malformed/unclosed var(): keep the remainder, no fallback to unwrap.
+      out += source.slice(start)
+      break
+    }
+    if (comma !== -1) {
+      const fallback = source.slice(comma + 1, end)
+      out += ` ${unwrapVarFallbacks(fallback)} `
+    } else {
+      out += ' '
+    }
+    i = end + 1
+  }
+  return out
 }
 
 function pushMatches(findings: Set<string>, source: string, pattern: RegExp, trim = false) {
@@ -31,7 +112,7 @@ export function findAdHocColors(source: string, kind: 'ts' | 'css'): string[] {
   const findings = new Set<string>()
   pushMatches(findings, clean, HEX)
   pushMatches(findings, clean, COLOR_FUNCTION)
-  const withoutVars = clean.replace(/var\([^)]*\)/g, '')
+  const withoutVars = unwrapVarFallbacks(clean)
   if (kind === 'css') {
     pushMatches(findings, withoutVars, NAMED, true)
   } else {

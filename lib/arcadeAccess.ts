@@ -18,11 +18,13 @@ export interface ArcadeGateLike {
 export type ArcadeRole = string | null | undefined
 
 /** The dashboard arcade hub is visible only to a learner whose gate is open:
- * the gate read answered `ok` AND the learner submitted the Pre-Test or has
- * an audited override. */
+ * the gate read answered `ok`, the learner has consented, AND the learner
+ * submitted the Pre-Test or has an audited override — the same
+ * `consent AND (submitted OR override)` rule as `ppg_learner_gated`. */
 export function canShowArcadeHub(gate: ArcadeGateLike | null | undefined, role: ArcadeRole): boolean {
   if (role !== 'learner') return false
   if (!gate || gate.status !== 'ok') return false
+  if (!gate.consent) return false
   return Boolean(gate.submitted || gate.override)
 }
 

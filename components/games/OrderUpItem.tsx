@@ -77,6 +77,7 @@ export function OrderUpItem({ item, value, onChange, disabled, idPrefix }: GameT
       <p id={hintId} className="ppg-game-hint">{t('orderHint')}</p>
       <ol
         className="ppg-game-order-list"
+        role="list"
         aria-labelledby={promptId}
         aria-describedby={hintId}
         data-ppg-order-list="true"

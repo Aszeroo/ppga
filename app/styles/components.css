@@ -2213,6 +2213,18 @@
   gap: var(--ppg-space-2) var(--ppg-space-3);
 }
 
+/* Back-to-chapter / back-to-map / unavailable links inside the game route
+ * and player keep a 44px touch target (game-scoped, not the global link). */
+.ppg-game-player .ppg-link,
+.ppg-page-wrap[data-ppg-game-unavailable] .ppg-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  box-sizing: border-box;
+  padding: var(--ppg-space-1) var(--ppg-space-2);
+}
+
 .ppg-game-btn {
   display: inline-flex;
   align-items: center;

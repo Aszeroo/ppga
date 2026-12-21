@@ -36,7 +36,7 @@ export function ArcadeHubSection({
     <section aria-label={copy.heading} className="ppg-hub-games" data-ppg-hub="games">
       <h2 className="ppg-heading ppg-heading-text ppg-hub-status-title">{copy.heading}</h2>
       <p className="ppg-card-text">{copy.intro}</p>
-      <ul className="ppg-game-list">
+      <ul className="ppg-game-list" role="list">
         {games.map((game) => (
           <li key={game.game_key} className="ppg-game-list-item">
             <Link

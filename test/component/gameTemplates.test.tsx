@@ -172,6 +172,7 @@ test('OrderUpItem exposes ordered cards with accessible move buttons, disabled e
   const { container, getByRole } = render(wrap(<OrderHarness initial="c,a,b" />))
 
   const list = container.querySelector('ol[data-ppg-order-list]')
+  expect(list?.getAttribute('role')).toBe('list')
   expect(list?.getAttribute('aria-labelledby')).toBe('order-1-prompt')
   expect(list?.getAttribute('aria-describedby')).toBe('order-1-hint')
   expect(container.querySelector('#order-1-hint')?.textContent).toBe(tGames.orderHint)

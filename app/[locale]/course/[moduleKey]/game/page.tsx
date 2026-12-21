@@ -36,16 +36,26 @@ async function GameUnavailable({ bodyKey, moduleKey }: { bodyKey: string; module
         <h1 className="ppg-heading ppg-heading-text">{t('unavailableTitle')}</h1>
       </header>
       <p className="ppg-card-text">{t(bodyKey as never)}</p>
+      {bodyKey === 'unavailableUnauthorizedBody' ? (
+        <p>
+          <Link className="ppg-link" href="/login" data-ppg-game-signin="true">
+            {t('unavailableSignIn')}
+          </Link>
+        </p>
+      ) : null}
       <p>
         <Link
           className="ppg-link"
           href={{ pathname: '/course/[moduleKey]' as const, params: { moduleKey } }}
+          data-ppg-game-unavailable-back="true"
         >
           {t('unavailableBack')}
         </Link>
       </p>
       <p>
-        <Link className="ppg-link" href="/course">{t('backToMap')}</Link>
+        <Link className="ppg-link" href="/course" data-ppg-game-map-back="true">
+          {t('backToMap')}
+        </Link>
       </p>
     </section>
   )

@@ -19,6 +19,7 @@ import { SlideDoctorItem } from './SlideDoctorItem'
 import { QuickMatchItem } from './QuickMatchItem'
 import { OrderUpItem } from './OrderUpItem'
 import {
+  gameFeedbackCoversItems,
   isGameSubmitOkPayload,
   readGameChoiceOptions,
   readGameOrderCards,
@@ -117,7 +118,7 @@ function ReviewAnswer({
     const keys = parseOrderAnswer(answer)
     if (keys.length === 0) return <span>{emptyLabel}</span>
     return (
-      <ol className="ppg-game-review-order">
+      <ol className="ppg-game-review-order" role="list">
         {keys.map((key, index) => (
           <li key={`${key}-${index}`}>{cardMap.get(key) ?? unknownLabel}</li>
         ))}
@@ -221,6 +222,16 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     setAnswers((prev) => ({ ...prev, [String(orderIndex)]: answer }))
   }
 
+  const failSubmit = (errorKey: string) => {
+    // Clear the polite live region so it never stays stuck on "submitting";
+    // the visible role="alert" error box announces the failure, and a retry
+    // re-announces the submitting state as a fresh change.
+    setResult(null)
+    setError(errorKey)
+    setLiveText('')
+    setPhase('round')
+  }
+
   const handleSubmit = async () => {
     if (submittingRef.current || phase === 'submitting') return
     if (!allAnswered) return
@@ -243,29 +254,26 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       })
       const payload: unknown = await response.json().catch(() => null)
       if (response.ok) {
-        if (isGameSubmitOkPayload(payload)) {
+        if (isGameSubmitOkPayload(payload) && gameFeedbackCoversItems(payload.feedback, items)) {
           setResult(payload)
           setError(null)
           setPhase('result')
           setLiveText(tRaw('resultLive', { score: payload.score, stars: payload.stars }))
           return
         }
-        // A 2xx with a malformed/partial result is never rendered: fall to
-        // the generic Thai error path with retry.
-        setResult(null)
-        setError('generic')
-        setPhase('round')
+        // A 2xx with a malformed/partial result (or feedback that does not
+        // cover every item) is never rendered: fall to the generic Thai error
+        // path with retry.
+        failSubmit('generic')
         return
       }
       const detail =
         payload && typeof payload === 'object' && 'detail' in payload
           ? (payload as { detail?: unknown }).detail
           : null
-      setError(gameSubmitErrorKey(response.status, detail))
-      setPhase('round')
+      failSubmit(gameSubmitErrorKey(response.status, detail))
     } catch {
-      setError('network')
-      setPhase('round')
+      failSubmit('network')
     } finally {
       submittingRef.current = false
     }
@@ -394,7 +402,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           ) : null}
         </div>
         <h3 className="ppg-list-title">{t('reviewHeading')}</h3>
-        <ol className="ppg-game-review-list">
+        <ol className="ppg-game-review-list" role="list">
           {feedback.map((entry, position) => {
             const item = itemsByOrder.get(entry.order_index)
             const submittedAnswer = answers[String(entry.order_index)]

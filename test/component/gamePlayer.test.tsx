@@ -139,11 +139,11 @@ function submitOk(overrides: Partial<GameSubmitOk> = {}): GameSubmitOk {
   return {
     ok: true,
     score: 867,
-    accuracy: 0.8333,
+    accuracy: 0.5,
     stars: 2,
-    correct_count: 5,
-    total_items: 6,
-    longest_streak: 5,
+    correct_count: 1,
+    total_items: 2,
+    longest_streak: 1,
     passed: true,
     feedback: [
       { order_index: 1, correct: true, correct_answer: 'b', explanation_th: 'Because B is right' },
@@ -153,6 +153,27 @@ function submitOk(overrides: Partial<GameSubmitOk> = {}): GameSubmitOk {
     reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
     ...overrides,
   }
+}
+
+function oneItemFeedback(correctAnswer = 'b', correct = true): GameSubmitOk['feedback'] {
+  return [
+    { order_index: 1, correct, correct_answer: correctAnswer, explanation_th: 'Explanation for item 1' },
+  ]
+}
+
+function oneItemSubmit(overrides: Partial<GameSubmitOk> = {}): GameSubmitOk {
+  return submitOk({
+    score: 1000,
+    accuracy: 1,
+    stars: 3,
+    correct_count: 1,
+    total_items: 1,
+    longest_streak: 1,
+    feedback: oneItemFeedback(),
+    best: { score: 1000, stars: 3, is_personal_best: true },
+    reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+    ...overrides,
+  })
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -287,13 +308,14 @@ test('Slide Doctor round: navigate between items, keep answers, submit the serve
   expect(container.querySelector('[data-ppg-stars="2"]')?.getAttribute('aria-label')).toBe(
     fill(tGames.starsLabel, { count: '2' }),
   )
-  expect(container.textContent).toContain(fill(tGames.correctCount, { correct: '5', total: '6' }))
+  expect(container.textContent).toContain(fill(tGames.correctCount, { correct: '1', total: '2' }))
   expect(container.querySelector('[data-ppg-game-new-best]')?.textContent).toBe(tGames.newBest)
   expect(container.querySelector('[data-ppg-game-reward]')?.getAttribute('data-ppg-game-reward')).toBe('first_clear')
   expect(container.textContent).toContain(fill(tGames.rewardFirstClear, { xp: '10', cap: '50' }))
   expect(container.textContent).toContain(fill(tGames.dailyProgress, { daily: '10', cap: '50' }))
 
   // Per-item review maps option keys back to the option text and keeps explanations.
+  expect(container.querySelector('ol.ppg-game-review-list')?.getAttribute('role')).toBe('list')
   const reviews = container.querySelectorAll('[data-ppg-review-item]')
   expect(reviews).toHaveLength(2)
   expect(reviews[0].getAttribute('data-ppg-review-correct')).toBe('true')
@@ -414,6 +436,7 @@ test('Order Up reorders with accessible move buttons, announces movement and sub
   // Review shows the ordered card text, not the raw keys.
   const reviewLists = container.querySelectorAll('.ppg-game-review-order')
   expect(reviewLists).toHaveLength(2)
+  expect(Array.from(reviewLists).every((list) => list.getAttribute('role') === 'list')).toBe(true)
   expect(Array.from(reviewLists[0].querySelectorAll('li')).map((li) => li.textContent)).toEqual([
     'Card A',
     'Card B',
@@ -459,18 +482,22 @@ test('double submit is blocked while the request is in flight', async () => {
   resolveFetch({
     ok: true,
     status: 200,
-    json: async () => submitOk({ score: 600, stars: 1, correct_count: 1, total_items: 1 }),
+    json: async () => oneItemSubmit({ score: 600, stars: 1 }),
   })
   await waitFor(() => {
     expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
   })
 })
 
-test('error copy is mapped from status/detail, never rendered raw, and retry resubmits', async () => {
+test('error copy is mapped from status/detail, never rendered raw, live region clears and retry resubmits', async () => {
+  let resolveSecond: (value: unknown) => void = () => undefined
+  const secondPending = new Promise((resolve) => {
+    resolveSecond = resolve
+  })
   const fetchMock = vi
     .fn()
     .mockReturnValueOnce(jsonResponse({ ok: false, detail: 'gate_closed' }, 403))
-    .mockReturnValueOnce(jsonResponse(submitOk({ score: 600, stars: 1, correct_count: 1, total_items: 1, feedback: [] })))
+    .mockReturnValueOnce(secondPending)
   vi.stubGlobal('fetch', fetchMock)
   const { container, getByRole } = renderPlayer(quickStart())
   fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
@@ -485,17 +512,31 @@ test('error copy is mapped from status/detail, never rendered raw, and retry res
   expect(alert.textContent).toContain(tGames.errors.gateClosed)
   expect(alert.textContent).not.toContain('gate_closed')
   expect(document.activeElement).toBe(alert)
+  // The polite live region no longer sits on the stale "submitting" text.
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe('')
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).not.toBe(tGames.submitting)
 
   const retry = container.querySelector<HTMLButtonElement>('[data-ppg-game-retry]')!
   expect(retry.textContent).toBe(tGames.retry)
   fireEvent.click(retry)
+  // Retrying announces the submitting state again as a fresh live-region change.
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(tGames.submitting)
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  resolveSecond({
+    ok: true,
+    status: 200,
+    json: async () => oneItemSubmit({ score: 600, stars: 1 }),
+  })
   await waitFor(() => {
     expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
   })
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
+    fill(tGames.resultLive as string, { score: '600', stars: '1' }),
+  )
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
-test('network failure maps to the Thai network copy with a retry control', async () => {
+test('network failure maps to the Thai network copy, clears the live region and offers retry', async () => {
   const fetchMock = vi.fn().mockRejectedValueOnce(new Error('socket hang up'))
   vi.stubGlobal('fetch', fetchMock)
   const { container, getByRole } = renderPlayer(quickStart())
@@ -508,6 +549,7 @@ test('network failure maps to the Thai network copy with a retry control', async
   })
   expect(getByRole('alert').textContent).toContain(tGames.errors.network)
   expect(getByRole('alert').textContent).not.toContain('socket hang up')
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe('')
   expect(container.querySelector('[data-ppg-game-retry]')).toBeTruthy()
 })
 
@@ -581,7 +623,7 @@ test('reward reasons, daily progress and result bands render from the server res
           stars: entry.stars,
           correct_count: 1,
           total_items: 1,
-          feedback: [],
+          feedback: oneItemFeedback(),
           best: { score: entry.score, stars: entry.stars, is_personal_best: false },
           reward: { xp_awarded: entry.xp, daily_xp: entry.daily, daily_cap: 50, reason: entry.reason },
         }),
@@ -611,10 +653,16 @@ test('replay resets answers, index and duration and starts a fresh round in plac
   const fetchMock = vi
     .fn()
     .mockReturnValueOnce(
-      jsonResponse(submitOk({ score: 600, stars: 1, correct_count: 1, total_items: 1, feedback: [] })),
+      jsonResponse(oneItemSubmit({ score: 600, stars: 1 })),
     )
     .mockReturnValueOnce(
-      jsonResponse(submitOk({ score: 900, stars: 3, correct_count: 1, total_items: 1, feedback: [] })),
+      jsonResponse(
+        oneItemSubmit({
+          score: 900,
+          stars: 3,
+          best: { score: 900, stars: 3, is_personal_best: true },
+        }),
+      ),
     )
   vi.stubGlobal('fetch', fetchMock)
   const { container, getByRole } = renderPlayer(quickStart())
@@ -729,20 +777,70 @@ test('initialGameAnswers guards non-arrays and skips unplayable items', () => {
   expect(initialGameAnswers(orderStart().items, 'quick_match')).toEqual({})
 })
 
-test('a malformed success payload falls to the generic Thai error path', async () => {
+test('a malformed success payload falls to the generic Thai error path and clears the live region', async () => {
+  const base = oneItemSubmit()
+  const without = (key: keyof GameSubmitOk) => {
+    const payload: Record<string, unknown> = { ...base }
+    delete payload[key]
+    return payload
+  }
+  const feedbackBase = base.feedback[0]
   const malformed: unknown[] = [
-    { ...submitOk(), stars: 0 },
-    (() => {
-      const payload: Record<string, unknown> = { ...submitOk() }
-      delete payload.accuracy
-      return payload
-    })(),
+    without('score'),
+    without('accuracy'),
+    without('stars'),
+    without('correct_count'),
+    without('total_items'),
+    without('longest_streak'),
+    without('passed'),
+    without('feedback'),
+    without('best'),
+    without('reward'),
+    { ...base, ok: false },
+    { ...base, score: -1 },
+    { ...base, score: 1001 },
+    { ...base, score: 900.5 },
+    { ...base, accuracy: 1.2 },
+    { ...base, accuracy: -0.1 },
+    { ...base, stars: 0 },
+    { ...base, stars: 4 },
+    { ...base, stars: 2.5 },
+    { ...base, total_items: 0 },
+    { ...base, total_items: 51 },
+    { ...base, total_items: 2 }, // feedback length no longer matches
+    { ...base, correct_count: 2 },
+    { ...base, correct_count: 0.5 },
+    { ...base, longest_streak: 2 },
+    { ...base, longest_streak: 1.5 },
+    { ...base, passed: 'yes' },
+    { ...base, feedback: 'not-an-array' },
+    { ...base, feedback: [{ ...feedbackBase, correct: 'yes' }] },
+    { ...base, feedback: [{ ...feedbackBase, correct_answer: '' }] },
+    { ...base, feedback: [{ ...feedbackBase, correct_answer: '   ' }] },
+    { ...base, feedback: [{ ...feedbackBase, explanation_th: '' }] },
+    { ...base, feedback: [{ ...feedbackBase, explanation_th: '   ' }] },
+    { ...base, feedback: [{ ...feedbackBase, order_index: 0 }] },
+    { ...base, feedback: [{ ...feedbackBase, order_index: 51 }] },
+    { ...base, feedback: [{ ...feedbackBase, order_index: 1.5 }] },
     {
-      ...submitOk(),
-      feedback: [{ order_index: 1, correct: 'yes', correct_answer: 'b', explanation_th: 'x' }],
+      ...base,
+      total_items: 2,
+      feedback: [feedbackBase, { ...feedbackBase }],
     },
-    { ...submitOk(), reward: { ...submitOk().reward, reason: 'mystery' } },
-    { ...submitOk(), best: { score: 800, stars: 2 } },
+    { ...base, best: { score: 800, stars: 2 } },
+    { ...base, best: { score: 1001, stars: 2, is_personal_best: false } },
+    { ...base, best: { score: -1, stars: 2, is_personal_best: false } },
+    { ...base, best: { score: 800.5, stars: 2, is_personal_best: false } },
+    { ...base, best: { score: 800, stars: 0, is_personal_best: false } },
+    { ...base, best: { score: 800, stars: 4, is_personal_best: false } },
+    { ...base, best: { score: 800, stars: 2.5, is_personal_best: false } },
+    { ...base, reward: { ...base.reward, reason: 'mystery' } },
+    { ...base, reward: { ...base.reward, xp_awarded: -1 } },
+    { ...base, reward: { ...base.reward, xp_awarded: 100001 } },
+    { ...base, reward: { ...base.reward, xp_awarded: 1.5 } },
+    { ...base, reward: { ...base.reward, daily_xp: -1 } },
+    { ...base, reward: { ...base.reward, daily_cap: 100001 } },
+    { ...base, reward: { ...base.reward, daily_cap: 2.5 } },
   ]
   for (const payload of malformed) {
     cleanup()
@@ -754,16 +852,36 @@ test('a malformed success payload falls to the generic Thai error path', async (
     fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
     await waitFor(() => {
       const errorBox = container.querySelector('[data-ppg-game-error]')
-      expect(errorBox?.getAttribute('data-ppg-game-error')).toBe('generic')
+      expect(errorBox?.getAttribute('data-ppg-game-error'), JSON.stringify(payload)).toBe('generic')
       expect(document.activeElement).toBe(errorBox)
     })
     expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
     expect(container.querySelector('[data-ppg-game-result]')).toBeNull()
     const alert = getByRole('alert')
     expect(alert.textContent).toContain(tGames.errors.generic)
+    expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe('')
     expect(container.querySelector('[data-ppg-game-retry]')).toBeTruthy()
     vi.unstubAllGlobals()
   }
+})
+
+test('feedback that does not cover the round items falls to the generic Thai error path', async () => {
+  const mismatchedItem = oneItemSubmit({
+    feedback: [{ order_index: 2, correct: true, correct_answer: 'b', explanation_th: 'Wrong item' }],
+  })
+  const fetchMock = vi.fn().mockReturnValueOnce(jsonResponse(mismatchedItem, 200))
+  vi.stubGlobal('fetch', fetchMock)
+  const { container, getByRole } = renderPlayer(quickStart())
+  fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
+  fireEvent.click(getByRole('radio', { name: /Column chart/ }))
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+  await waitFor(() => {
+    expect(container.querySelector('[data-ppg-game-error]')?.getAttribute('data-ppg-game-error')).toBe('generic')
+  })
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
+  expect(container.querySelector('[data-ppg-game-result]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe('')
+  expect(container.querySelector('[data-ppg-game-retry]')).toBeTruthy()
 })
 
 test('a non-JSON 500 response maps to the generic Thai error path', async () => {
@@ -790,13 +908,18 @@ test('a non-JSON 500 response maps to the generic Thai error path', async () => 
   expect(alert.textContent).toContain(tGames.errors.generic)
   expect(alert.textContent).not.toContain('unexpected token')
   expect(container.querySelector('[data-ppg-game-result]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe('')
   expect(container.querySelector('[data-ppg-game-retry]')).toBeTruthy()
 })
 
 test('rerendering with a different game_key resets phase, answers and result', async () => {
   const fetchMock = vi.fn().mockReturnValueOnce(
     jsonResponse(
-      submitOk({ score: 600, stars: 1, correct_count: 1, total_items: 1, feedback: [] }),
+      submitOk({
+        score: 600,
+        stars: 1,
+        best: { score: 600, stars: 1, is_personal_best: false },
+      }),
     ),
   )
   vi.stubGlobal('fetch', fetchMock)

@@ -74,6 +74,82 @@ interface CrawlRoute {
   allowRetiredTerms?: boolean
 }
 
+/** Extract the JSON array value that follows `"<key>":` in the decoded Next
+ * flight stream (balanced brackets, string-aware). Returns the first array
+ * whose entries look like game start items. */
+function extractJsonArrayAfterKey(source: string, key: string): unknown[] | null {
+  const marker = `"${key}":[`
+  let from = 0
+  let first: unknown[] | null = null
+  while (from < source.length) {
+    const markerIndex = source.indexOf(marker, from)
+    if (markerIndex === -1) break
+    const start = markerIndex + marker.length - 1
+    let depth = 0
+    let inString = false
+    let escaped = false
+    let end = -1
+    for (let i = start; i < source.length; i++) {
+      const ch = source[i]
+      if (inString) {
+        if (escaped) escaped = false
+        else if (ch === '\\') escaped = true
+        else if (ch === '"') inString = false
+        continue
+      }
+      if (ch === '"') inString = true
+      else if (ch === '[') depth++
+      else if (ch === ']') {
+        depth--
+        if (depth === 0) {
+          end = i
+          break
+        }
+      }
+    }
+    if (end === -1) break
+    try {
+      const parsed: unknown = JSON.parse(source.slice(start, end + 1))
+      if (Array.isArray(parsed)) {
+        if (!first) first = parsed
+        if (
+          parsed.some(
+            (entry) =>
+              !!entry &&
+              typeof entry === 'object' &&
+              'prompt_th' in entry &&
+              'order_index' in entry,
+          )
+        ) {
+          return parsed
+        }
+      }
+    } catch {
+      // Not JSON; keep looking for the next occurrence.
+    }
+    from = markerIndex + marker.length
+  }
+  return first
+}
+
+/** Decode the Next.js RSC flight stream from the page's inline push chunks. */
+async function readNextFlight(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const chunks: string[] = []
+    for (const script of Array.from(document.scripts)) {
+      const text = script.textContent ?? ''
+      if (!text.startsWith('self.__next_f.push(')) continue
+      try {
+        const args: unknown = JSON.parse(text.slice(text.indexOf('(') + 1, text.lastIndexOf(')')))
+        if (Array.isArray(args) && typeof args[1] === 'string') chunks.push(args[1])
+      } catch {
+        // Ignore non-JSON chunks.
+      }
+    }
+    return chunks.join('')
+  })
+}
+
 async function expectCrawlPage(page: Page, route: CrawlRoute): Promise<void> {
   const response = await page.goto(route.path)
   expect(response, `no response for ${route.path}`).toBeTruthy()
@@ -187,13 +263,47 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
     for (const route of routes) await expectCrawlPage(page, route)
 
     // The arcade start payload never ships answer keys or explanations to
-    // the browser: the intro page HTML/flight data stays client-safe.
+    // the browser: the intro page HTML/flight data stays client-safe. Check
+    // the unquoted key names (so escaped JSON keys cannot slip through) and
+    // decode the RSC flight to assert the exact allowed start item shape.
     await page.goto('/course/chapter-04/game')
     await expect(page.locator('[data-ppg-game-phase="intro"]')).toBeVisible()
+    const forbiddenKeys = [
+      'check_answer_key',
+      'explanation_th',
+      'correct_answer',
+      'answer_key',
+      'is_correct',
+    ]
     const gameHtml = await page.content()
-    expect(gameHtml).not.toContain('check_answer_key')
-    expect(gameHtml).not.toContain('explanation_th')
-    expect(gameHtml).not.toContain('"correct_answer"')
+    for (const key of forbiddenKeys) {
+      expect(gameHtml, `game HTML leaks ${key}`).not.toContain(key)
+    }
+    const flight = await readNextFlight(page)
+    expect(flight.length, 'Next flight stream decoded').toBeGreaterThan(100)
+    for (const key of forbiddenKeys) {
+      expect(flight, `game flight payload leaks ${key}`).not.toContain(key)
+    }
+    const startItems = extractJsonArrayAfterKey(flight, 'items')
+    expect(startItems, 'start payload items present in flight data').toBeTruthy()
+    expect(startItems!.length).toBeGreaterThan(0)
+    for (const rawItem of startItems!) {
+      const item = rawItem as Record<string, unknown>
+      // ppg_game_start projects ONLY order_index, prompt_th and payload.
+      expect(Object.keys(item).sort()).toEqual(['order_index', 'payload', 'prompt_th'])
+      expect(Number.isInteger(item.order_index)).toBe(true)
+      expect(item.order_index as number).toBeGreaterThanOrEqual(1)
+      expect(item.order_index as number).toBeLessThanOrEqual(50)
+      expect(typeof item.prompt_th).toBe('string')
+      const payload = item.payload as Record<string, unknown>
+      // chapter-04-text-doctor is slide_doctor: slide + options only.
+      expect(Object.keys(payload).sort()).toEqual(['options', 'slide'])
+      const slide = payload.slide as Record<string, unknown>
+      expect(Object.keys(slide).sort()).toEqual(['lines', 'title_th'])
+      for (const option of payload.options as Record<string, unknown>[]) {
+        expect(Object.keys(option).sort()).toEqual(['key', 'text_th'])
+      }
+    }
 
     // Chapter vs lesson metadata must be distinct, Thai, and route-specific.
     await page.goto('/course/chapter-01')

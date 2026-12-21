@@ -16,6 +16,10 @@ export default defineConfig({
     // `node:fs` works under jsdom too.
     environment: 'jsdom',
     globals: false,
+    // Docker/psql seam tests can exceed the 5s default under parallel load;
+    // keep unit/component tests fast while giving slow seams room to finish.
+    testTimeout: 20000,
+    hookTimeout: 20000,
     // The navigation wrappers (next-intl's createNavigation) must be
     // transformed, not externalized, so Vite's alias for `next/navigation`
     // applies inside their imports.

@@ -50,6 +50,13 @@ test('the game route page validates the chapter, reads catalog + start, renders 
   expect(page).toContain('unavailableBack')
   expect(page).toContain("pathname: '/course/[moduleKey]'")
   expect(page).toContain('data-ppg-game-page={start.game.game_key}')
+  // Unauthorized surface also offers a direct sign-in link plus both back links.
+  expect(page).toContain("bodyKey === 'unavailableUnauthorizedBody'")
+  expect(page).toContain('data-ppg-game-signin="true"')
+  expect(page).toContain('href="/login"')
+  expect(page).toContain("t('unavailableSignIn')")
+  expect(page).toContain('data-ppg-game-unavailable-back="true"')
+  expect(page).toContain('data-ppg-game-map-back="true"')
   // Raw backend detail is only compared for state mapping, never rendered.
   expect(page).not.toMatch(/\{\s*(?:start|catalog)\.detail\s*\}/)
   expect(page).not.toContain('detail={')
@@ -183,6 +190,7 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'unavailableBody',
     'unavailableGateBody',
     'unavailableUnauthorizedBody',
+    'unavailableSignIn',
     'unavailableNotFoundBody',
     'unavailableNotConfiguredBody',
     'unavailableBack',
@@ -227,6 +235,13 @@ test('the games namespace is in the client message subset and carries Thai copy 
   // gateClosed no longer repeats the word before: one occurrence only.
   const duplicateWord = errors.gateClosed.match(/\u0e01\u0e48\u0e2d\u0e19/g) ?? []
   expect(duplicateWord).toHaveLength(1)
+  // Copy polish: the gate body states the precondition once, and the
+  // dashboard intro reads as a complete sentence ("is a practice exercise").
+  const gateBefore = String(games.unavailableGateBody).match(/\u0e01\u0e48\u0e2d\u0e19/g) ?? []
+  expect(gateBefore).toHaveLength(1)
+  expect(String(games.dashboardIntro)).toContain(
+    '\u0e40\u0e1b\u0e47\u0e19\u0e41\u0e1a\u0e1a\u0e1d\u0e36\u0e01\u0e2b\u0e31\u0e14\u0e40\u0e17\u0e48\u0e32\u0e19\u0e31\u0e49\u0e19',
+  )
   // Distinct empty-game copy (not the per-item unavailable line).
   expect(games.emptyGame).not.toBe(games.itemUnavailable)
   const pages = thMessages.metadata.pages as Record<string, { title: string; description: string }>
@@ -308,6 +323,9 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toMatch(/\.ppg-game-option\s*\{[^}]*min-height:\s*44px/)
   expect(block).toMatch(/\.ppg-game-btn\s*\{[^}]*min-height:\s*44px/)
   expect(block).toMatch(/\.ppg-game-order-btn\s*\{[^}]*min-height:\s*44px/)
+  expect(block).toMatch(
+    /\.ppg-game-player \.ppg-link,\s*\.ppg-page-wrap\[data-ppg-game-unavailable\] \.ppg-link\s*\{[^}]*min-height:\s*44px/,
+  )
   expect(block).toContain(':focus-visible')
   expect(block).toContain('prefers-reduced-motion')
   expect(block).toContain('@media (forced-colors: active)')
