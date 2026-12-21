@@ -2,15 +2,12 @@
 
 Date: 2026-12-21. Target: `https://ppga.vercel.app`.
 Plan: [`production-test-plan.md`](production-test-plan.md).
-Phase 2 branch baseline: `phase-2-integration` PR #160 (final head hash refreshed after round-2 fixes).
+Phase 2 release: PR #160 squash-merged as `main@443a70f` (2026-12-21).
 
-**Rollout status: Phase 2 is not deployed yet.** Production is still
-`main@d09f90b` with 52 applied migrations, head
-`20261223000200_lesson_read_completion_gate.sql`. The pending 53rd migration
-`20261224000100_badge_copy_cai.sql` has not been applied in production.
-Production results for the Phase 2 rollout are pending; record them below after
-the `docs/operations/runbook.md` rollout sequence and
-`docs/operations/release-checklist.md` are completed.
+**Rollout status: Phase 2 is live.** Production runs `main@443a70f` with 53
+applied migrations, head `20261224000100_badge_copy_cai.sql`. The rollout
+followed `docs/operations/runbook.md` and
+`docs/operations/release-checklist.md`; the recorded results are below.
 
 ## Superseded 2026-11-17 pass
 
@@ -25,13 +22,14 @@ locale-switching results are superseded by this plan.
 These are pre-rollout results on the Phase 2 branch, not production results.
 
 - **Unit and component tests:** 100 test files, 648 tests passing (includes QA
-  round-2 fixes).
+  round-2 fixes and the closeout seam/lint cleanup).
 - **E2E:** Phase 2 re-run passed 34 tests, including
   `test/e2e/06-route-crawl.spec.ts` and `test/e2e/07-perf-budget.spec.ts`.
-- **Seam suite:** `npm run test:seam` has 162 pass and 2 skip; the full
-  `vitest run` (`npm run test`) still has 6 known pre-existing stale seam
-  failures (`test/seam/lessonSteps.test.ts` 5, `test/seam/archivedAccess.test.ts`
-  1) and no new failures attributed to Phase 2.
+- **Seam suite and full test run:** the two stale seam files were repaired to
+  match the current CAI seed and `npm run test:seam` now runs the full
+  `test/seam` suite. On a freshly reset local database the complete
+  `npx vitest run --maxWorkers=4` passes: **128 files, 820 passed, 2 skipped,
+  0 failed**.
 - **Production build:** build succeeded; output includes the static metadata
   routes `/icon.svg`, `/manifest.webmanifest`, `/robots.txt`, and
   `/sitemap.xml`.
@@ -53,7 +51,7 @@ These are pre-rollout results on the Phase 2 branch, not production results.
   covered by component tests. Production slide headers and transforms are
   operations state, not verified here.
 
-## Production state observed before rollout
+## Production state observed before rollout (historical)
 
 - **Production commit:** `main@d09f90b`.
 - **Production migrations:** 52 applied. `20261224000100_badge_copy_cai.sql`
@@ -70,25 +68,58 @@ These are pre-rollout results on the Phase 2 branch, not production results.
   `preferredRegion = 'sin1'` is ignored. No region optimization is claimed
   while D6 is pending.
 
-## Phase 2 production rollout results (fill after deploy)
+## Phase 2 production rollout results (2026-12-21)
 
-Record deployment commit, timestamp, owner, backup snapshot path, and every
-result. Do not copy cookies, tokens, or raw upstream error text.
-
-- [ ] Automated probe: `scripts/verify-production.sh <ref>` result:
-- [ ] Migration state: 53 applied, head `20261224000100_badge_copy_cai`; drift
-      check result:
-- [ ] Security headers on `/login` and `/api/health`:
-- [ ] Anonymous `/` redirects 307 to `/login`; legacy `/th` and `/en` redirect
-      307 to prefixless Thai routes (`/login` and `/`):
-- [ ] Static metadata 200 and no `/th` or `/en` links; `/foo.txt` 404:
-- [ ] Cross-site export 403 `origin_not_allowed`:
-- [ ] Role doors (anonymous, learner, teacher, admin):
-- [ ] XP invariant `64110001` = 2300; `lesson_read` rows unchanged:
-- [ ] Profile role counts match preflight:
-- [ ] Attendance baseline matches preflight:
-- [ ] Key route smoke (learner pre-test to course, lesson, mission, post-test):
-- [ ] Vercel and Supabase log review:
-- [ ] Slide delivery check (or recorded current `private, no-cache` state):
-- [ ] Region header and TTFB (date, 3-run median, expected `iad1`):
-- [ ] Owner sign-off recorded in `docs/operations/decisions-signoff.md`:
+- **Deployment:** PR #160 squash-merged as `main@443a70f`; Vercel production
+  promoted and the new CSP header was observed on `https://ppga.vercel.app/login`
+  within about 30 seconds. Owner authorized the backup/apply step and the
+  merge/deploy step separately.
+- **Pre-rollout backup:** `~/ppga-backups/auto/2026-12-21T06-45-10-621Z`
+  (41 files including manifest, 37 tables, 52 migrations; directory mode 700,
+  files mode 600; SHA-256 and byte sizes verified OK).
+- **Automated probe:** `bash scripts/verify-production.sh ywbpefrcepgvkgchruhk`
+  -> `Automated checks: all pass` (health payload/CSP/headers/no-store/no
+  `x-powered-by`, anonymous and legacy redirects, static metadata, `/foo.txt`
+  404, cross-site exports, protected-route redirects, Supabase DNS; the only
+  warning is the expected `iad1` region notice).
+- **Migration state:** 53 applied; head `20261224000100_badge_copy_cai.sql`;
+  53/53 repository-versus-remote migration versions match. Badge Thai copy
+  updated for the legacy keys while `badge_key`/`award_event`/XP semantics stay
+  unchanged (19 keys / 19 rows / 6 award events). Applied via the Management API
+  in one transaction with the `schema_migrations` history row (HTTP 201).
+- **Security headers:** present on `/login`, `/api/health`, redirects, and
+  middleware JSON responses: CSP with `frame-ancestors 'none'`, nosniff,
+  X-Frame-Options DENY, Referrer-Policy, Permissions-Policy; no `x-powered-by`;
+  `/api/health` has `Cache-Control: no-store`, authenticated API JSON has
+  `private, no-store`.
+- **Routing and guard probes:** anonymous `/` -> 307 `/login`; `/course`,
+  `/teacher/attendance`, `/Admin/users`, `/health` -> 307 `/login`; legacy
+  `/th/login` and `/en/login` -> 307 `/login`; `/th` and `/en` -> 307 `/`;
+  `/API/health` -> 308 `/api/health` with security headers and `private, no-store`.
+- **Static metadata and 404:** `/icon.svg`, `/robots.txt`, `/sitemap.xml`,
+  `/manifest.webmanifest` return 200 with Thai-only prefixless content;
+  `/foo.txt` returns 404 with the Thai `lang="th"` shell and
+  `data-ppg-not-found`.
+- **Export guard:** cross-site requests to `/api/export/research`,
+  `/api/export/pdf`, and `/api/export/preview` return 403
+  `origin_not_allowed` with `private, no-store` before auth/RPC; same-origin or
+  headerless requests proceed to the normal auth gate.
+- **Role doors:** anonymous protected routes redirect to `/login`; role doors
+  (learner/teacher/admin) were verified in the local E2E/crawl suite. A signed-in
+  production smoke (pre-test -> course -> lesson -> mission -> post-test) was not
+  recorded in this automated pass and remains an owner-side checklist item.
+- **Database invariants after deploy:** `64110001` total XP **2300** with
+  `lesson_read_rows = 0`; profiles 1 admin / 29 learners / 3 teachers (33);
+  attendance sessions 0 / records 0 / attendance XP 0; `ppg_health.ok = true`.
+- **Slide delivery:** unchanged from before rollout: `ppg-lesson-slides` is
+  public, objects still serve `Cache-Control: private, no-cache`, and Supabase
+  image transforms return 403 (not enabled). Re-upload via
+  `scripts/upload-lesson-slides.mjs` is pending; slide alt text is generic
+  pending D7.
+- **Region and TTFB:** `x-vercel-id: sin1::iad1` (Hobby ignores
+  `preferredRegion = 'sin1'`); one `/login` probe at verification time measured
+  TTFB about 0.42s. D6 remains pending and no region optimization is claimed;
+  record a 3-run median in the owner-side checklist when D6 is decided.
+- **Owner sign-off:** still pending in `docs/operations/decisions-signoff.md`;
+  Vercel/Supabase dashboard log review and signed-in smoke remain owner-side
+  checklist items.

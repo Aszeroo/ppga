@@ -1,9 +1,9 @@
 # Production test plan: Thai-only prefixless Phase 2 release
 
 Date: 2026-12-21. Target: `https://ppga.vercel.app`.
-Status: Phase 2 is **not deployed yet**. Production remains `main@d09f90b`
-with 52 applied migrations until the rollout sequence in
-`docs/operations/runbook.md` runs. Pre-rollout local and CI results are in
+Status: Phase 2 is **live** on `main@443a70f` with 53 applied migrations
+(rolled out 2026-12-21; PR #160 merged). This document was the pre-rollout
+test plan; recorded local, CI, and production rollout results are in
 `docs/testing/production-test-results.md`. This plan replaces the 2026-11-17
 bilingual plan for the current Thai-only, prefixless contract.
 
@@ -32,8 +32,9 @@ surfaces. Use test data only.
 | Item | Value |
 |---|---|
 | Production before rollout | `main@d09f90b`, 52 migrations, head `20261223000200_lesson_read_completion_gate.sql` |
-| Phase 2 branch baseline | `phase-2-integration` PR #160 (final head refreshed after round-2 fixes) |
-| Pending production migration | `20261224000100_badge_copy_cai.sql` (53rd migration) |
+| Production after Phase 2 rollout | `main@443a70f`, 53 migrations, head `20261224000100_badge_copy_cai.sql` |
+| Phase 2 branch | PR #160 merged as `main@443a70f` (QA round 2 passed, CI green) |
+| Pending production migration | None (`20261224000100_badge_copy_cai.sql` applied and verified in the rollout) |
 | Production locale | Single Thai locale; public URLs prefixless |
 | Previous 2026-11-17 pass | Bilingual `/th` and `/en` contract; superseded and not comparable to this release |
 | Region observation | Expected `x-vercel-id` ending in `::iad1`; `preferredRegion = 'sin1'` ignored on Hobby |

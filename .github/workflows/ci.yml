@@ -100,9 +100,7 @@ jobs:
       # Real-database seam coverage: RLS, Phase 0 security, attendance,
       # content integrity, reviews, provisioning and the CAI flows. These
       # tests detect the live local stack and skip in the unit `test` job;
-      # here they actually run after the fresh reset. Two pre-existing stale
-      # files (lessonSteps, archivedAccess) stay excluded until repaired —
-      # see docs/testing/ci-pipeline.md.
+      # here the full `test/seam` suite actually runs after the fresh reset.
       - name: Real-DB seam tests (RLS, security, attendance, content)
         run: npm run test:seam
       - run: npm run build

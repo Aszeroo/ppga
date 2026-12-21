@@ -39,7 +39,7 @@ export function IdleLogout() {
       })
         .catch(() => undefined)
         .finally(() => {
-          window.location.href = '/login'
+          window.location.replace('/login')
         })
     }
 
