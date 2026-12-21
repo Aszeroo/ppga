@@ -112,6 +112,8 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 44px;
+  box-sizing: border-box;
   padding: 10px 12px;
   border: 2px solid transparent;
   border-radius: 8px;
@@ -960,6 +962,66 @@ a.ppg-quest-link:hover {
 
   .ppg-nav .ppg-menu-wrap.ppg-nav-open .ppg-drawer-tools .ppg-logout-chip {
     color: var(--ppg-ink);
+  }
+}
+
+/* Touch targets: footer links on lesson/course pages and the shell footer
+ * keep the same 44px hit area as the primary controls. */
+.ppg-lesson-footer .ppg-link,
+.ppg-shell-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+/* Print: hide the app chrome, sidebar and interactive controls; keep the
+ * lesson card and the current slide readable on paper. */
+@media print {
+  .ppg-rail,
+  .ppg-topbar,
+  .ppg-nav,
+  .ppg-menu-wrap,
+  .ppg-menu-toggle,
+  .ppg-skip-link,
+  .ppg-shell-footer,
+  .ppg-step-index,
+  .ppg-step-readall,
+  .ppg-lesson-nav,
+  .ppg-lesson-footer,
+  .ppg-sc-cta-row,
+  .ppg-read-claim,
+  .ppg-slide-controls,
+  .ppg-slide-thumbs-wrap,
+  .ppg-slide-thumbs-hint {
+    display: none !important;
+  }
+
+  .ppg-app,
+  .ppg-app-body {
+    background: none;
+    min-height: 0;
+    margin-inline-start: 0;
+  }
+
+  .ppg-page-wrap {
+    max-width: none;
+    padding: 0;
+  }
+
+  .ppg-lesson-layout,
+  .ppg-slide-gallery-layout {
+    display: block;
+  }
+
+  .ppg-card,
+  .ppg-slide-viewer {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  .ppg-slide-viewer {
+    max-width: 100%;
   }
 }
 

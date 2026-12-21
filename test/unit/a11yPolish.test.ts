@@ -1,0 +1,93 @@
+import { test, expect } from 'vitest'
+import fs from 'node:fs'
+
+import { readAppCss } from '../helpers/appCss'
+
+const read = (file: string) => fs.readFileSync(file, 'utf8')
+
+test('gallery CSS: dead viewer focus rule is gone, thumbnail region fades & focus, reduced motion covered', () => {
+  const css = readAppCss()
+  expect(css).not.toContain('.ppg-slide-viewer:focus-visible')
+  expect(css).toContain('.ppg-slide-thumbs-wrap:focus-visible')
+  expect(css).toContain('.ppg-slide-thumbs-wrap::-webkit-scrollbar-thumb')
+  expect(css).toContain('scrollbar-width: thin')
+  expect(css).toContain('.ppg-slide-thumbs-hint')
+  expect(css).toContain('.ppg-slide-error')
+  expect(css).toContain('.ppg-slide-retry')
+  expect(css).toMatch(/\.ppg-slide-step,\s*\.ppg-slide-retry,\s*\.ppg-slide-thumb\s*\{\s*transition: none;/)
+})
+
+test('touch targets: nav pills, rubric score tiles, read-all summary and footer links reach 44px', () => {
+  const css = readAppCss()
+  const block = (selector: string) => {
+    const start = css.indexOf(selector)
+    expect(start, `missing ${selector}`).toBeGreaterThan(-1)
+    return css.slice(start, css.indexOf('}', start) + 1)
+  }
+  expect(block('.ppg-nav-pill {')).toContain('min-height: 44px')
+  expect(block('.ppg-rubric-score {')).toContain('min-height: 44px')
+  expect(block('.ppg-rubric-score {')).toContain('min-width: 44px')
+  expect(block('.ppg-step-readall summary {')).toContain('min-height: 44px')
+  expect(css).toMatch(/\.ppg-lesson-footer \.ppg-link,\s*\.ppg-shell-footer a\s*\{[^}]*min-height: 44px/)
+})
+
+test('print styles hide shell chrome, sidebar and controls while keeping lesson and slide content', () => {
+  const css = readAppCss()
+  const printStart = css.indexOf('@media print')
+  expect(printStart).toBeGreaterThan(-1)
+  const printBlock = css.slice(printStart)
+  for (const hidden of [
+    '.ppg-rail',
+    '.ppg-topbar',
+    '.ppg-nav',
+    '.ppg-step-index',
+    '.ppg-slide-controls',
+    '.ppg-slide-thumbs-wrap',
+    '.ppg-lesson-nav',
+    '.ppg-sc-cta-row',
+  ]) {
+    expect(printBlock).toContain(hidden)
+  }
+  expect(printBlock).toContain('display: none !important')
+  expect(printBlock).toContain('.ppg-slide-viewer')
+  expect(printBlock).toContain('.ppg-lesson-layout')
+})
+
+test('teacher review rubric uses Thai labels/descriptors and meaningful score names', () => {
+  const page = read('app/[locale]/teacher/review/[submissionId]/page.tsx')
+  expect(page).toContain('criterion.label_th')
+  expect(page).toContain('d.descriptor_th')
+  expect(page).toContain('aria-labelledby={labelId}')
+  expect(page).toContain('aria-label={scoreName}')
+  expect(page).not.toMatch(/\{criterion\.label_en\}/)
+  expect(page).not.toMatch(/\{d\.descriptor_en\}/)
+  expect(page).toContain('label_th || criterion.label_en')
+})
+
+test('SlideGallery has no raw hex colours and uses a labelled focusable thumbnail region', () => {
+  const src = read('components/SlideGallery.tsx')
+  expect(src).not.toMatch(/#[0-9a-fA-F]{6}/)
+  expect(src).toContain('role="region"')
+  expect(src).toContain('tabIndex={0}')
+  expect(src).toContain("t('scrollHint')")
+  expect(src).toContain("t('loadError')")
+  expect(src).toContain("t('retry')")
+  expect(src).toContain("t('empty')")
+})
+
+test('operator upload script targets the public bucket with long cacheControl and protects repo content', () => {
+  const script = read('scripts/upload-lesson-slides.mjs')
+  expect(script).toContain("const BUCKET = 'ppg-lesson-slides'")
+  expect(script).toContain("const DEFAULT_CACHE_CONTROL = '31536000'")
+  expect(script).toContain('cacheControl: options.cacheControl')
+  expect(script).toContain('upsert: options.upsert')
+  expect(script).toContain('isInside(repoRootReal, resolved)')
+  expect(script).toContain('OWNER_CONTENT_FOLDER')
+  expect(script).toContain("--dry-run")
+  expect(script).toContain("--thumb-dir")
+  expect(script).toContain("--width")
+  expect(script).not.toContain('writeFile')
+  const checker = read('scripts/check-slide-delivery.mjs')
+  expect(checker).toContain("const BUCKET = 'ppg-lesson-slides'")
+  expect(checker).toContain('max-age=')
+})

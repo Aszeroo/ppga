@@ -111,13 +111,18 @@ export function SelfCheckPanel({
         <input name="lesson_key" defaultValue={lessonKey} hidden={true} />
         {groupRows(rows).map((group) => (
           <div className="ppg-sc-question-group" key={group.orderIndex}>
-            <p className="ppg-sc-question">
+            <p id={`selfcheck_prompt_${group.orderIndex}`} className="ppg-sc-question">
               <span className="ppg-xp-numeral ppg-stage-numeral" aria-hidden="true">
                 {String(group.orderIndex).padStart(2, '0')}
               </span>{' '}
               {group.stem}
             </p>
-            <div className="ppg-sc-options">
+            <div
+              className="ppg-sc-options"
+              role="radiogroup"
+              aria-labelledby={`selfcheck_prompt_${group.orderIndex}`}
+              aria-required="true"
+            >
               {group.options.map((row) => (
                 <label
                   className="ppg-sc-opt"
@@ -130,6 +135,7 @@ export function SelfCheckPanel({
                     id={`answer_${row.orderIndex}_${row.optionKey}`}
                     name={`answer_${row.orderIndex}`}
                     defaultValue={row.optionKey}
+                    required
                   />
                   <span className="ppg-sc-opt-letter" aria-hidden="true">{row.optionKey.toUpperCase()}</span>
                   <span className="ppg-sc-opt-text">{row.option}</span>

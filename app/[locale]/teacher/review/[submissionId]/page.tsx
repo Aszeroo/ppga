@@ -85,35 +85,46 @@ export async function ReviewForm({
             <fieldset className="ppg-work-form">
               <legend className="ppg-list-title">{t('rubricHeading')}</legend>
               {(criteria.criteria ?? []).map((criterion: RubricCriteria) => {
-                const descriptors = (criteria.descriptors ?? []).filter(
-                  (d: RubricDescriptor) => d.criterion_key === criterion.criterion_key,
-                )
+                const label = criterion.label_th || criterion.label_en
+                const labelId = `rubric_criterion_${criterion.criterion_key}`
+                const descriptors = (criteria.descriptors ?? [])
+                  .filter((d: RubricDescriptor) => d.criterion_key === criterion.criterion_key)
+                  .slice()
+                  .sort((a: RubricDescriptor, b: RubricDescriptor) => a.score_band - b.score_band)
                 return (
                   <div
                     key={criterion.criterion_key}
                     className="ppg-rubric-crit"
                   >
                     <div className="ppg-rubric-crit-label">
-                      <span>{criterion.ordinal}. {criterion.label_en}</span>
+                      <span id={labelId}>{criterion.ordinal}. {label}</span>
                       <span>1-5</span>
                     </div>
                     <ul className="ppg-rubric-descriptors">
-                      {descriptors
-                        .slice()
-                        .sort((a: RubricDescriptor, b: RubricDescriptor) => a.score_band - b.score_band)
-                        .map((d: RubricDescriptor) => (
-                          <li key={`${d.criterion_key}-${d.score_band}`}>
-                            <strong>{d.score_band}</strong>: {d.descriptor_en} / {d.descriptor_th}
-                          </li>
-                        ))}
-                    </ul>
-                    <div role="radiogroup" aria-label={criterion.label_en} className="ppg-rubric-scores">
-                      {[1, 2, 3, 4, 5].map((score) => (
-                        <label key={score} className="ppg-rubric-score">
-                          <input type="radio" name={`score_${criterion.criterion_key}`} value={score} required />
-                          <span>{score}</span>
-                        </label>
+                      {descriptors.map((d: RubricDescriptor) => (
+                        <li key={`${d.criterion_key}-${d.score_band}`}>
+                          <strong>{d.score_band}</strong>: {d.descriptor_th || d.descriptor_en}
+                        </li>
                       ))}
+                    </ul>
+                    <div role="radiogroup" aria-labelledby={labelId} className="ppg-rubric-scores">
+                      {[1, 2, 3, 4, 5].map((score) => {
+                        const band = descriptors.find((d: RubricDescriptor) => d.score_band === score)
+                        const descriptor = band ? (band.descriptor_th || band.descriptor_en) : ''
+                        const scoreName = descriptor ? `${label}: ${score} (${descriptor})` : `${label}: ${score}`
+                        return (
+                          <label key={score} className="ppg-rubric-score">
+                            <input
+                              type="radio"
+                              name={`score_${criterion.criterion_key}`}
+                              value={score}
+                              required
+                              aria-label={scoreName}
+                            />
+                            <span>{score}</span>
+                          </label>
+                        )
+                      })}
                     </div>
                   </div>
                 )

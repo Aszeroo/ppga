@@ -375,6 +375,10 @@ body {
 
 .ppg-nav-pill {
   font-family: var(--font-ppg-body);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
   padding: 8px 13px;
   white-space: nowrap;
   border-radius: 8px;
