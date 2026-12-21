@@ -2,12 +2,15 @@ import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
 import { jwtSubjectFromAccessToken } from '../sessionIdentity'
-
-import type {
-  ChapterAttemptRow,
-  MissionCompletionRow,
-  FinalTestResponseRow,
-  FinalTestRetryRow,
+import { staffGate } from './studentAdmin'
+import {
+  buildChapterProgress,
+  type ChapterAttemptRow,
+  type ChapterMeta,
+  type MissionCompletionRow,
+  type FinalTestResponseRow,
+  type FinalTestRetryRow,
+  type PhaseProgress,
 } from '../chapterProgress'
 
 /**
@@ -52,6 +55,8 @@ export interface ChapterProgressReadOptions {
   /** The teacher/admin roster view needs the learner list + the Final Test
    * attempt stream (a learner's own state comes from `ppg_final_test_state`). */
   roster?: boolean
+  /** The lazy per-learner dialog detail needs the chapter metadata only. */
+  modules?: boolean
 }
 
 /**
@@ -82,11 +87,12 @@ export async function readChapterProgressData(
     missionsQuery = missionsQuery.eq('learner_id', opts.learnerId)
   }
 
+  const needsModules = opts.roster === true || opts.modules === true
   // One round-trip wave: every query is independent of the others.
   const [attempts, missions, modules, learners, responses, retries] = await Promise.all([
     attemptsQuery,
     missionsQuery,
-    opts.roster
+    needsModules
       ? sup
         .from('ppg_modules')
         .select('module_key, order_index, title_th, title_en, course_key')
@@ -123,12 +129,100 @@ export async function readChapterProgressData(
     missions: (missions.data ?? []) as MissionCompletionRow[],
   }
 
-  if (opts.roster) {
+  if (needsModules) {
     result.modules = (modules?.data ?? []) as ChapterMetaRow[]
+  }
+  if (opts.roster) {
     result.learners = (learners?.data ?? []) as LearnerProfileRow[]
     result.responses = (responses?.data ?? []) as FinalTestResponseRow[]
     result.retries = (retries?.data ?? []) as FinalTestRetryRow[]
   }
 
   return result
+}
+
+export interface LearnerChapterDetailPhase {
+  submitted: boolean
+  best_score: number | null
+  item_count: number
+  passed: boolean
+}
+
+export interface LearnerChapterDetailChapter {
+  chapter_key: string
+  order_index: number
+  title_th: string
+  title_en: string
+  pre: LearnerChapterDetailPhase
+  post: LearnerChapterDetailPhase
+  mission_complete: boolean
+}
+
+export interface LearnerChapterProgressDetail {
+  status: 'ok' | 'error' | 'not-found' | 'not-configured' | 'denied' | 'unauthorized'
+  detail?: string
+  chapters?: LearnerChapterDetailChapter[]
+}
+
+function phaseDetail(phase: PhaseProgress): LearnerChapterDetailPhase {
+  return {
+    submitted: phase.submitted,
+    best_score: phase.best_score,
+    item_count: phase.item_count,
+    passed: phase.passed,
+  }
+}
+
+/**
+ * TEACH-01: the per-learner chapter detail the dialog fetches only on open.
+ * Staff-only (profile role gate through the session JWT), and the target must
+ * be a learner. No detail table rides the initial /teacher/progress HTML.
+ */
+export async function readLearnerChapterProgress(
+  learnerId: string,
+): Promise<LearnerChapterProgressDetail> {
+  const gate = await staffGate()
+  if (gate.kind !== 'ok') {
+    return { status: gate.kind === 'not-configured' ? 'not-configured' : gate.kind }
+  }
+  const sup = await createSupaSessionClient()
+  if (!sup) return { status: 'not-configured' }
+
+  const { data: target, error: targetError } = await sup
+    .from('ppg_profiles')
+    .select('id')
+    .eq('id', learnerId)
+    .eq('role', 'learner')
+    .limit(1)
+  if (targetError) return { status: 'error', detail: targetError.message }
+  if (!target || target.length === 0) return { status: 'not-found' }
+
+  const data = await readChapterProgressData({ learnerId, modules: true })
+  if (data.status !== 'ok') return { status: data.status, detail: data.detail }
+
+  const chaptersMeta: ChapterMeta[] = (data.modules ?? []).map((module) => ({
+    chapter_key: module.module_key,
+    order_index: module.order_index,
+    title_th: module.title_th,
+    title_en: module.title_en,
+    open: true,
+  }))
+  const chapters = buildChapterProgress(
+    learnerId,
+    chaptersMeta,
+    data.attempts ?? [],
+    data.missions ?? [],
+  )
+  return {
+    status: 'ok',
+    chapters: chapters.map((chapter) => ({
+      chapter_key: chapter.chapter_key,
+      order_index: chapter.order_index,
+      title_th: chapter.title_th,
+      title_en: chapter.title_en,
+      pre: phaseDetail(chapter.pre),
+      post: phaseDetail(chapter.post),
+      mission_complete: chapter.mission_complete,
+    })),
+  }
 }

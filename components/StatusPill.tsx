@@ -9,8 +9,9 @@ import { useTranslations } from 'next-intl'
  * status. The 4 tokens map colour; the pill is always the pill's *own*
  * `aria-label` text + the `role="status"` so the alert is announced too —
  * state never rides the hue alone (`app/globals.css`'s `.ppg-state-locked`
- * stripe + the `“Locked”` prefix). A focusable `tabIndex` reaches the pill
- * by keyboard.
+ * stripe + the `“Locked”` prefix). It is a non-interactive status label, so
+ * it carries NO `tabIndex`: a dialog with nine pills must not add nine stops
+ * to the keyboard walk.
  *
  * Tokens only: the `--ppg-status-{success|warning|error|locked}` colour,
  * the pastel-blue face, the pixel border. The heading-role family
@@ -49,7 +50,6 @@ export function StatusPill({ label, tone }: StatusPillProps) {
       data-ppg-tone={tone}
       role="status"
       aria-label={`${t(`tones.${tone}`)} — ${label}`}
-      tabIndex={0}
       style={style}
     >
       {label}
