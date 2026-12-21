@@ -207,7 +207,7 @@ test(
         ${asRole('learner', seededIds.learner)}
         SELECT 'lessons='||ppg_module_lessons('chapter-01')::text;
         SELECT 'steps='||ppg_lesson_steps('chapter-01-lesson-01')::text;
-        SELECT 'mini='||ppg_grade_mini_check('chapter-01-lesson-01', 4, 'c')::text;
+        SELECT 'mini='||ppg_grade_mini_check('chapter-01-lesson-01', 5, 'c')::text;
         SELECT 'mission='||coalesce(ppg_read_mission('chapter-01')::text, '<null>');
         SELECT 'submit='||ppg_submit_mission('chapter-01', '{}'::jsonb)::text;
       ROLLBACK;`,

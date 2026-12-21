@@ -32,12 +32,7 @@ Runs after `typecheck` and `test` succeed. The job starts a local Supabase stack
 
 ## Real-database seam tests
 
-`npm run test:seam` runs Vitest over `test/seam` with two files excluded:
-
-- `test/seam/lessonSteps.test.ts` (5 pre-existing stale failures)
-- `test/seam/archivedAccess.test.ts` (1 pre-existing stale failure)
-
-Every other seam file passes against the local stack and runs in CI, covering RLS and role denial, Phase 0 security and session authority, attendance validation and duplicate rows, content integrity, reviews, provisioning, exports, and the CAI flows. The exclusion list lives in the `test:seam` script in `package.json`. Drop the matching `--exclude` flags when those two files are repaired.
+`npm run test:seam` runs the full Vitest suite over `test/seam` against the local stack, covering RLS and role denial, Phase 0 security and session authority, attendance validation and duplicate rows, content integrity, reviews, provisioning, exports, and the CAI flows (including the chapter mini-check/lesson-step and archived-access seams). The `lessonSteps` and `archivedAccess` seam files were repaired to match the current CAI seed and are included again.
 
 Locally the same command runs against the developer's local Supabase stack when it is up:
 

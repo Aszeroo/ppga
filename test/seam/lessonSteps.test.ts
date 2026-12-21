@@ -62,7 +62,7 @@ test(
         SELECT 'direct_options='||count(*) FROM ppg_lesson_step_options;
       ROLLBACK;`,
     )
-    expect(out.includes('len=5')).toBe(true)
+    expect(out.includes('len=6')).toBe(true)
     expect(out.includes('has_key=false')).toBe(true)
     expect(out.includes('has_explanation=false')).toBe(true)
     expect(out.includes('direct_steps=0')).toBe(true)
@@ -78,9 +78,9 @@ test(
       `BEGIN;
         ${gateOpen(learner)}
         ${asRole('learner', learner)}
-        SELECT 'right='||ppg_grade_mini_check('chapter-01-lesson-01', 4, 'c')::text;
-        SELECT 'wrong='||ppg_grade_mini_check('chapter-01-lesson-01', 4, 'a')::text;
-        SELECT 'has_key='||(ppg_grade_mini_check('chapter-01-lesson-01', 4, 'c')::text LIKE '%check_answer_key%');
+        SELECT 'right='||ppg_grade_mini_check('chapter-01-lesson-01', 5, 'c')::text;
+        SELECT 'wrong='||ppg_grade_mini_check('chapter-01-lesson-01', 5, 'a')::text;
+        SELECT 'has_key='||(ppg_grade_mini_check('chapter-01-lesson-01', 5, 'c')::text LIKE '%check_answer_key%');
       ROLLBACK;`,
     )
     expect(out.includes('"correct": true')).toBe(true)
@@ -94,25 +94,32 @@ test(
   'Formative only: a mini-check writes no XP ledger row, no Self-Check event, and no chapter unlock',
   { skip: !hasLocalStack },
   () => {
+    const count = (key: string) => Number(out.match(new RegExp(`${key}=(\\d+)`))?.[1] ?? -1)
     const out = sql(
       `BEGIN;
         ${gateOpen(learner)}
         ${asRole('learner', learner)}
-        SELECT ppg_grade_mini_check('chapter-01-lesson-01', 4, 'c');
-        SELECT ppg_grade_mini_check('chapter-01-lesson-01', 4, 'a');
-        SELECT 'xp='||count(*) FROM ppg_xp_ledger WHERE learner_id = auth.uid();
-        SELECT 'events='||count(*) FROM ppg_self_check_events WHERE learner_id = auth.uid();
-        SELECT 'unlocks='||count(*) FROM ppg_chapter_unlocks WHERE learner_id = auth.uid();
+        SELECT 'before_xp='||count(*) FROM ppg_xp_ledger WHERE learner_id = auth.uid();
+        SELECT 'before_events='||count(*) FROM ppg_self_check_events WHERE learner_id = auth.uid();
+        SELECT 'before_unlocks='||count(*) FROM ppg_chapter_unlocks WHERE learner_id = auth.uid();
+        SELECT ppg_grade_mini_check('chapter-01-lesson-01', 5, 'c');
+        SELECT ppg_grade_mini_check('chapter-01-lesson-01', 5, 'a');
+        SELECT 'after_xp='||count(*) FROM ppg_xp_ledger WHERE learner_id = auth.uid();
+        SELECT 'after_events='||count(*) FROM ppg_self_check_events WHERE learner_id = auth.uid();
+        SELECT 'after_unlocks='||count(*) FROM ppg_chapter_unlocks WHERE learner_id = auth.uid();
       ROLLBACK;`,
     )
-    expect(out.includes('xp=0')).toBe(true)
-    expect(out.includes('events=0')).toBe(true)
-    expect(out.includes('unlocks=0')).toBe(true)
+    // The seeded completed learner starts with real XP/unlock history, so the
+    // formative check is proven by zero DELTA rows, not zero total rows.
+    expect(count('before_xp')).toBeGreaterThanOrEqual(0)
+    expect(count('after_xp')).toBe(count('before_xp'))
+    expect(count('after_events')).toBe(count('before_events'))
+    expect(count('after_unlocks')).toBe(count('before_unlocks'))
   },
 )
 
 test(
-  'Seeded pilot: three published Chapter 1 lessons, five steps each, one 3-option check per lesson, bilingual copy',
+  'Seeded pilot: three published Chapter 1 lessons, CAI steps, one 3-option check per lesson, bilingual copy',
   { skip: !hasLocalStack },
   () => {
     const out = sql(`
@@ -150,7 +157,7 @@ test(
            OR btrim(body_th) = '' OR btrim(body_en) = '');
       SELECT 'legacy='||ppg_lesson_steps('module-01-lesson-01')::text;`)
     expect(out.includes('lessons=3')).toBe(true)
-    expect(out.includes('steps=15')).toBe(true)
+    expect(out.includes('steps=20')).toBe(true)
     expect(out.includes('checks=3')).toBe(true)
     expect(out.includes('bad_options=0')).toBe(true)
     expect(out.includes('bad_key=0')).toBe(true)
@@ -170,7 +177,7 @@ test(
          WHERE id = '${learner}';
         ${asRole('learner', learner)}
         SELECT 'ungated='||ppg_lesson_steps('chapter-01-lesson-01')::text;
-        SELECT ppg_grade_mini_check('chapter-01-lesson-01', 4, 'c');
+        SELECT ppg_grade_mini_check('chapter-01-lesson-01', 5, 'c');
       ROLLBACK;`,
     )
     expect(out.includes('ungated=[]')).toBe(true)
@@ -185,7 +192,7 @@ test(
     const out = sql(`
       BEGIN;
       DELETE FROM ppg_lesson_step_options
-       WHERE lesson_key = 'chapter-01-lesson-01' AND step_order_index = 4 AND option_key = 'c';
+       WHERE lesson_key = 'chapter-01-lesson-01' AND step_order_index = 5 AND option_key = 'c';
       COMMIT;`)
     expect(out.includes('malformed_step')).toBe(true)
   },

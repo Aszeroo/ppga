@@ -18,15 +18,17 @@ import { IdleLogout } from '../../components/IdleLogout'
 const IDLE_MS = 30 * 60 * 1000
 
 let fetchMock: ReturnType<typeof vi.fn>
+let replaceMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   vi.useFakeTimers()
   fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) })
+  replaceMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
   Object.defineProperty(window, 'location', {
     configurable: true,
     writable: true,
-    value: { href: '/' },
+    value: { href: '/', replace: replaceMock },
   })
 })
 
@@ -46,7 +48,7 @@ test('a mounted session idles 30 minutes: the confirm-logout POST lands, the bro
   expect(url).toBe('/api/auth/logout')
   expect(init.method).toBe('POST')
   expect(JSON.parse(String(init.body))).toEqual({ confirm: true })
-  expect(window.location.href).toBe('/login')
+  expect(replaceMock).toHaveBeenCalledWith('/login')
 })
 
 test('activity re-arms the countdown: 29 min idle + a keystroke + 29 min idle never logs out', async () => {
@@ -61,7 +63,7 @@ test('activity re-arms the countdown: 29 min idle + a keystroke + 29 min idle ne
   // 30 FULL minutes after the keystroke the countdown speaks.
   await vi.advanceTimersByTimeAsync(60_000)
   expect(fetchMock).toHaveBeenCalledTimes(1)
-  expect(window.location.href).toBe('/login')
+  expect(replaceMock).toHaveBeenCalledWith('/login')
 })
 
 test('unmount clears the timer and the listeners: no logout fetch after the component is gone', async () => {

@@ -41,19 +41,19 @@ repo's documented gates.
 | Content validation (content migrations or copy changes) | `npm run validate:content -- --strict` (or `npm run validate:content -- --mode live --strict` with local Supabase) | |
 | Production build | `npm run build` | |
 | Unit and component tests | `npm run test` (or targeted Vitest run) | |
-| Seam tests (local Supabase with `SUP_*` env) | `npm run test:seam` with local stack; record stale failures from full `npm run test` separately | |
+| Seam tests (local Supabase with `SUP_*` env) | `npm run test:seam` with a freshly reset local stack (full seam suite) | |
 | E2E critical journey | `supabase start`, write local `.env.local`, `supabase db reset`, `npm run build`, `npx playwright test --reporter=line` | |
 | Local runtime spot checks | security headers, no `x-powered-by`, cross-site export 403, no prefetch RSC wave on `/course`, Thai 404, `/api/health` | |
 | Secret hygiene | `git status --short`; no `.env*` staged, no secret values in diff or logs | |
 
-Known baseline note (2026-12-21, Phase 2 PR #160): unit/component suite has 100
-test files and 648 tests passing; e2e re-run passed 34 tests, including
-`06-route-crawl` and `07-perf-budget`; `npm run test:seam` has 162 pass and 2
-skip; the production build succeeded; PR #160 CI is green. Full `vitest run`
-(`npm run test`) still has 6 pre-existing stale seam failures
-(`test/seam/lessonSteps.test.ts` 5, `test/seam/archivedAccess.test.ts` 1);
-record any new failure by file and test. Include build output showing the static
-metadata routes (`/icon.svg`, `/manifest.webmanifest`, `/robots.txt`,
+Known baseline note (2026-12-21, Phase 2 PR #160 / closeout): unit/component
+suite has 100 test files and 648 tests passing; e2e passed 34 tests, including
+`06-route-crawl` and `07-perf-budget`; the full `npx vitest run --maxWorkers=4`
+on a freshly reset local stack passes 128 files / 820 tests with 2 skipped and 0
+failed (the two previously stale seam files were repaired and are included in
+`npm run test:seam`); lint is clean; the production build succeeded; PR #160 CI
+is green. Record any new failure by file and test. Include build output showing
+the static metadata routes (`/icon.svg`, `/manifest.webmanifest`, `/robots.txt`,
 `/sitemap.xml`) when a release touches them.
 
 ## Backup, migrations, and invariants
@@ -77,8 +77,9 @@ metadata routes (`/icon.svg`, `/manifest.webmanifest`, `/robots.txt`,
 | | | | |
 | | | | |
 
-- [ ] Pre-apply count and head recorded (production before: 52 migrations,
-      head `20261223000200_lesson_read_completion_gate.sql` as of 2026-12-21)
+- [ ] Pre-apply count and head recorded (production before Phase 2: 52
+      migrations, head `20261223000200_lesson_read_completion_gate.sql`; after
+      the Phase 2 rollout: 53, head `20261224000100_badge_copy_cai.sql`)
 - [ ] Migration SQL applied through the Management API in one transaction,
       wrapped `BEGIN` ... `INSERT INTO supabase_migrations.schema_migrations
       (version, name)` ... `COMMIT`

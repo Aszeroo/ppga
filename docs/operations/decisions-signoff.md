@@ -1,10 +1,11 @@
 # Owner decisions D1-D9: status and sign-off
 
 Status reflects the code, migrations, and copy in this repository as of
-2026-12-21 (Phase 2 PR #160, branch `phase-2-integration`; final head hash
-refreshed at rollout; Phase 2 is not deployed yet). A decision is not approved
-until the owner records a name, role, decision, and date. Placeholders below
-are intentionally blank; do not fill them on the owner's behalf.
+2026-12-21 (Phase 2 live on `main@443a70f`, PR #160 merged; rollout backup
+`~/ppga-backups/auto/2026-12-21T06-45-10-621Z`; 53 migrations applied). A
+decision is not approved until the owner records a name, role, decision, and
+date. Placeholders below are intentionally blank; do not fill them on the
+owner's behalf.
 
 Status values used here: **Implemented (verified in code)**, **Partially
 implemented**, **Pending owner**, **Pending Phase 3**.

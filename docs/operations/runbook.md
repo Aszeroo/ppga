@@ -17,11 +17,11 @@ or a redirect from a file outside the repo (`vercel env add NAME production <
 | Item | State |
 |---|---|
 | Production URL | `https://ppga.vercel.app` |
-| Production commit | `main@d09f90b` |
-| Production migrations | 52 applied, head `20261223000200_lesson_read_completion_gate.sql` |
+| Production commit | `main@443a70f` |
+| Production migrations | 53 applied, head `20261224000100_badge_copy_cai.sql` |
 | Repo migration head | 53 files, ending `20261224000100_badge_copy_cai.sql` |
-| Pending migration | `20261224000100_badge_copy_cai.sql` is **not applied in production** until the Phase 2 rollout |
-| Phase 2 status | **Not deployed**; PR #160 (branch `phase-2-integration`; final head hash and test counts refreshed at rollout) |
+| Pending migration | None; `20261224000100_badge_copy_cai.sql` was applied and verified during the Phase 2 rollout (2026-12-21) |
+| Phase 2 status | **Live** at `main@443a70f` (PR #160 squash-merged 2026-12-21; pre-rollout backup `~/ppga-backups/auto/2026-12-21T06-45-10-621Z`; `verify-production.sh` all automated checks pass) |
 | App shape | Thai-only, prefixless public URLs, V3 design, single `th` locale |
 | Function region | `iad1` on the current Hobby plan; `preferredRegion = 'sin1'` is ignored (see D6 in `docs/operations/decisions-signoff.md`) |
 | Supabase project ref | Read from the Vercel Production scope or the Supabase dashboard. A remembered ref is not authoritative; the ref from #48 did not resolve on 2026-10-19. |
@@ -187,11 +187,9 @@ Then eyeball signed-in pages after a deployment:
 - Repository head: **53** files under `supabase/migrations/`, starting at
   `20260925000000_health_table.sql` and ending at
   `20261224000100_badge_copy_cai.sql`.
-- Production today (`main@d09f90b`): **52** applied migrations, ending at
-  `20261223000200_lesson_read_completion_gate.sql`.
-- The badge copy migration `20261224000100_badge_copy_cai.sql` is pending
-  production application until the Phase 2 rollout. Do not report it as live
-  before it is applied and verified.
+- Production today (`main@443a70f`): **53** applied migrations, ending at
+  `20261224000100_badge_copy_cai.sql` (applied and verified 2026-12-21 during
+  the Phase 2 rollout; 53/53 repo-versus-remote versions match).
 - Applied migrations are immutable (ADR-0003); content or copy corrections are
   new migrations, not edits to old files or hand-edits in the SQL console.
 
