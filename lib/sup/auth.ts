@@ -20,26 +20,30 @@ export interface AuthResult {
   redirect?: string
 }
 
+const CREDENTIAL_AUTH_MARKERS = /invalid_credentials|invalid_grant|invalid login credentials/
+const AUTH_HTTP_TIMEOUT_MS = 5000
+
+function hasCredentialAuthMarker(text: string): boolean {
+  return CREDENTIAL_AUTH_MARKERS.test(text.toLowerCase())
+}
+
 /**
  * SEC-06: classify a supabase-js `signInWithPassword` failure. Only a real
- * credential refusal (Auth HTTP 400/401/422 or a known credential error code)
- * counts toward the login lockout and speaks `invalid_credentials`. Network
- * failures (no status), 5xx/429 and unknown upstream failures are service
- * availability problems and must not be reported as wrong credentials.
+ * credential refusal counts toward the login lockout and speaks
+ * `invalid_credentials`. The HTTP status alone is NOT enough: a gateway 401
+ * ("Unauthorized" / bad apikey) or a generic 422 validation error is an
+ * upstream/service failure, not wrong credentials. Require an explicit
+ * credential error code/message, and accept it only on the credential
+ * statuses (400/401/422) or when the transport supplied no status.
  */
 export function isCredentialAuthFailure(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
   const e = error as { status?: unknown; code?: unknown; message?: unknown }
   const status = typeof e.status === 'number' ? e.status : null
-  if (status === 400 || status === 401 || status === 422) return true
-  const code = typeof e.code === 'string' ? e.code.toLowerCase() : ''
-  if (code === 'invalid_credentials' || code === 'invalid_grant') return true
-  const message = typeof e.message === 'string' ? e.message.toLowerCase() : ''
-  return (
-    message.includes('invalid_credentials') ||
-    message.includes('invalid_grant') ||
-    message.includes('invalid login credentials')
-  )
+  const code = typeof e.code === 'string' ? e.code : ''
+  const message = typeof e.message === 'string' ? e.message : ''
+  if (!hasCredentialAuthMarker(code) && !hasCredentialAuthMarker(message)) return false
+  return status === null || status === 400 || status === 401 || status === 422
 }
 
 /** Collect the lowercase error tokens from a GoTrue error body (JSON when
@@ -70,7 +74,7 @@ function classifyPasswordUpdateFailure(rawBody: string): string {
     return 'weak_password'
   }
   if (/reauthentication_needed|reauthentication|reauth/.test(tokens)) {
-    return 'current_password_invalid'
+    return 'reauthentication_needed'
   }
   return 'update_failed'
 }
@@ -108,15 +112,20 @@ export async function changePasswordViaSupaHttp(
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: anonKey },
       body: JSON.stringify({ email, password: currentPassword }),
+      signal: AbortSignal.timeout(AUTH_HTTP_TIMEOUT_MS),
     })
   } catch (e) {
     console.error('[auth] password verify network failure:', e instanceof Error ? e.message : 'unreachable')
     return { ok: false, detail: 'verify_failed' }
   }
   if (!verify.ok) {
-    if (verify.status === 400 || verify.status === 401)
-      return { ok: false, detail: 'current_password_invalid' }
     const verifyBody = await verify.text().catch(() => '')
+    if (
+      (verify.status === 400 || verify.status === 401 || verify.status === 422) &&
+      hasCredentialAuthMarker(authErrorTokens(verifyBody))
+    ) {
+      return { ok: false, detail: 'current_password_invalid' }
+    }
     console.error('[auth] password verify failed:', verify.status, verifyBody.slice(0, 200))
     return { ok: false, detail: 'verify_failed' }
   }
@@ -135,6 +144,7 @@ export async function changePasswordViaSupaHttp(
         // Belt-and-braces for projects that DO enable the setting.
         current_password: currentPassword,
       }),
+      signal: AbortSignal.timeout(AUTH_HTTP_TIMEOUT_MS),
     })
   } catch (e) {
     console.error('[auth] password update network failure:', e instanceof Error ? e.message : 'unreachable')
@@ -144,7 +154,7 @@ export async function changePasswordViaSupaHttp(
   if (resp.ok) {
     return { ok: true, detail: 'password updated', redirect: '/profile' }
   }
-  const body = await resp.text()
+  const body = await resp.text().catch(() => '')
   console.error('[auth] password update failed:', resp.status, body.slice(0, 200))
   return { ok: false, detail: classifyPasswordUpdateFailure(body) }
 }
@@ -176,6 +186,7 @@ export async function signOutViaSupaHttp(accessToken: string): Promise<AuthResul
         Authorization: `Bearer ${accessToken}`,
       },
       body: JSON.stringify({ scope: 'global' }),
+      signal: AbortSignal.timeout(AUTH_HTTP_TIMEOUT_MS),
     })
   } catch (e) {
     console.error('[auth] logout revoke network failure:', e instanceof Error ? e.message : 'unreachable')
@@ -185,7 +196,7 @@ export async function signOutViaSupaHttp(accessToken: string): Promise<AuthResul
   if (resp.ok || resp.status === 204) {
     return { ok: true, detail: 'signed out', redirect: '/' }
   }
-  const body = await resp.text()
+  const body = await resp.text().catch(() => '')
   console.error('[auth] logout revoke failed:', resp.status, body.slice(0, 200))
   return { ok: false, detail: 'revoke_failed' }
 }
@@ -244,6 +255,7 @@ async function doRefreshSessionViaSupaHttp(refreshToken: string): Promise<Sessio
         ...(anonKey ? { apikey: anonKey, Authorization: `Bearer ${anonKey}` } : {}),
       },
       body: JSON.stringify({ refresh_token: refreshToken }),
+      signal: AbortSignal.timeout(AUTH_HTTP_TIMEOUT_MS),
     })
   } catch (e) {
     console.error('[auth] session refresh failed:', e instanceof Error ? e.message : 'unreachable')
@@ -251,7 +263,7 @@ async function doRefreshSessionViaSupaHttp(refreshToken: string): Promise<Sessio
   }
 
   if (!resp.ok) {
-    const body = await resp.text()
+    const body = await resp.text().catch(() => '')
     console.error('[auth] session refresh refused:', resp.status, body.slice(0, 200))
     // invalid_grant / a refused signature window — these statuses speak for
     // the TOKEN, not the transport. Everything else (429/5xx) is transient.

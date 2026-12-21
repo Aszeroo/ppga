@@ -6,6 +6,7 @@ import { logUpstreamError } from '../../../../lib/apiErrors'
 import {
   createSupaSessionClientForRoute,
   signOutViaSupaHttp,
+  type AuthResult,
 } from '../../../../lib/sup/auth'
 import { logoutFormSchema } from '../../../../lib/sup/authSchemas'
 
@@ -50,10 +51,18 @@ export async function POST(req: NextRequest) {
   // service refuses (revoked token, unreachable, expired JWT), because a
   // refused revoke must leave the caller signed OUT with a reported detail,
   // never stuck signed IN.
-  const { data: session } = await sup.auth.getSession()
-  const revoked = session && session.session
-    ? await signOutViaSupaHttp(session.session.access_token)
-    : { ok: true, detail: 'no session to revoke' }
+  let revoked: AuthResult
+  try {
+    const { data: session } = await sup.auth.getSession()
+    revoked = session && session.session
+      ? await signOutViaSupaHttp(session.session.access_token)
+      : { ok: true, detail: 'no session to revoke' }
+  } catch (e) {
+    // A thrown revoke (network/TLS/body-read) must never skip the cookie
+    // clear below: the observable state is still signed out.
+    logUpstreamError('logout revoke', e instanceof Error ? e.message : 'unreachable')
+    revoked = { ok: false, detail: 'revoke_failed' }
+  }
 
   const res = withNoStore(NextResponse.json(
     revoked.ok ? revoked : { ok: true, detail: 'revoke_failed', redirect: '/' },

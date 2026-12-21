@@ -127,6 +127,10 @@ export async function runExportViaRpc(format: ExportFormat): Promise<ExportFileS
   }
 }
 
+function isExportRow(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
 /** SEC-06: guard the RPC payload before the serializer dereferences it. */
 export function isExportPayload(value: unknown): value is {
   participant_count: number
@@ -139,7 +143,9 @@ export function isExportPayload(value: unknown): value is {
   return (
     typeof payload.participant_count === 'number' &&
     Array.isArray(payload.columns) &&
+    payload.columns.every((column) => typeof column === 'string') &&
     Array.isArray(payload.rows) &&
+    payload.rows.every(isExportRow) &&
     (payload.sql_dump === null ||
       payload.sql_dump === undefined ||
       typeof payload.sql_dump === 'string')

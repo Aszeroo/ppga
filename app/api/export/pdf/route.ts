@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { jsonNoStore } from '../../../../lib/apiResponse'
+import { logUpstreamError } from '../../../../lib/apiErrors'
 import { rejectExportCrossOrigin } from '../../../../lib/authGuard'
 import { exportStamp } from '../../../../lib/sup/exportFormat'
 import { runPdfSummaryViaRpc } from '../../../../lib/sup/pdfSummary'
@@ -55,7 +56,13 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const pdf = await renderSummaryPdf(state.stats)
+  let pdf: Uint8Array
+  try {
+    pdf = await renderSummaryPdf(state.stats)
+  } catch (e) {
+    logUpstreamError('export pdf render', e instanceof Error ? e.message : 'render failed')
+    return jsonNoStore({ status: 'error', detail: 'error' }, { status: 500 })
+  }
 
   return new NextResponse(new Uint8Array(pdf), {
     headers: {

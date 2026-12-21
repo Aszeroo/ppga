@@ -174,6 +174,7 @@ test('SEC-06 header/status helpers map validation, auth, denial, conflict and se
   expect(detailHttpStatus('not-configured')).toBe(503)
   expect(detailHttpStatus('weak_password')).toBe(400)
   expect(detailHttpStatus('same_password')).toBe(409)
+  expect(detailHttpStatus('reauthentication_needed')).toBe(403)
   expect(detailHttpStatus('verify_failed')).toBe(503)
   expect(detailHttpStatus('update_failed')).toBe(503)
   expect(detailHttpStatus('auth_unavailable')).toBe(503)
@@ -186,6 +187,15 @@ test('SEC-06 header/status helpers map validation, auth, denial, conflict and se
   expect(resultHttpStatus({ status: 'locked' })).toBe(403)
   expect(resultHttpStatus({ status: 'not-found' })).toBe(404)
   expect(resultHttpStatus({ status: 'error' })).toBe(500)
+})
+
+test('SEC-06 explicit conflict/not-found/forbidden detail sets win over the generic invalid_ prefix', () => {
+  expect(detailHttpStatus('invalid_transition')).toBe(409)
+  expect(resultHttpStatus({ status: 'denied', detail: 'invalid_transition' })).toBe(409)
+  expect(okResultHttpStatus({ ok: false, detail: 'invalid_transition' })).toBe(409)
+  expect(resultHttpStatus({ status: 'denied', detail: 'forbidden_target' })).toBe(403)
+  expect(resultHttpStatus({ status: 'denied', detail: 'submission_missing' })).toBe(404)
+  expect(resultHttpStatus({ status: 'denied', detail: 'not_found' })).toBe(404)
 })
 
 test('SEC-06 upstream error helper keeps raw detail in server logs only', () => {
@@ -269,6 +279,8 @@ test('SEC-06 login/change-password only lock out real credential failures', () =
   const changePage = read('app/[locale]/change-password/page.tsx')
   expect(changePage).toContain("t('weakPassword')")
   expect(changePage).toContain("t('samePassword')")
+  expect(changePage).toContain("detail === 'reauthentication_needed'")
+  expect(changePage).toContain("t('sessionExpired')")
   const loginPage = read('app/[locale]/login/page.tsx')
   expect(loginPage).toContain("t('authUnavailable')")
 })

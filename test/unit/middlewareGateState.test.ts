@@ -285,3 +285,82 @@ test('QA: stale-invalidated refresh clears every gate/session cookie with a no-s
     expect(setCookie, name).toContain(`${name}=;`)
   }
 })
+
+test('QA: stale-session rotation on a non-canonical page path returns the canonical 308 with rotated cookies', async () => {
+  const payload = Buffer.from(
+    JSON.stringify({ role: 'learner', exp: 1, iat: 1 }),
+  ).toString('base64url')
+  const staleAccess = `eyJhbGciOiJIUzI1NiJ9.${payload}.sig`
+  const bundle = JSON.stringify({
+    current_version: '1',
+    access_token: staleAccess,
+    refresh_token: 'old-refresh',
+    expires_at: 1,
+  })
+  const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/rest/v1/rpc/ppg_session_state')) {
+      return new Response(JSON.stringify(learnerState({ submitted: true })), { status: 200 })
+    }
+    if (url.includes('/auth/v1/token?grant_type=refresh_token')) {
+      return new Response(
+        JSON.stringify({
+          access_token: 'new-access-token',
+          refresh_token: 'new-refresh',
+          expires_at: 4102444800,
+          user: { id: 'user-1' },
+        }),
+        { status: 200 },
+      )
+    }
+    return new Response('unexpected', { status: 500 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+
+  const res = await middleware(
+    makeRequest('/Course/', {
+      ppga_session: encodeURIComponent(bundle),
+      ppga_refresh: 'old-refresh',
+    }),
+  )
+  expect(res.status).toBe(308)
+  expect(locationPath(res)).toBe('/course')
+  expect(rewrittenPath(res)).toBeNull()
+  expect(res.headers.get('cache-control')).toBe('private, no-store')
+  expect(res.headers.get('content-security-policy')).toContain("default-src 'self'")
+  const setCookie = res.headers.get('set-cookie') ?? ''
+  expect(setCookie).toContain('ppga_refresh=new-refresh')
+  expect(setCookie).toContain('ppga_session=')
+  expect(setCookie).toContain('new-access-token')
+})
+
+test('QA: non-canonical API paths redirect 308 to canonical with security headers and private no-store', async () => {
+  const cases: Array<[string, string]> = [
+    ['/API/health', '/api/health'],
+    ['/API/admin/users', '/api/admin/users'],
+    ['/API/submissions', '/api/submissions'],
+    ['/api/health/', '/api/health'],
+  ]
+  for (const [path, target] of cases) {
+    const res = await middleware(makeRequest(path))
+    expect(res.status, path).toBe(308)
+    expect(locationPath(res), path).toBe(target)
+    expect(rewrittenPath(res), path).toBeNull()
+    expect(res.headers.get('cache-control'), path).toBe('private, no-store')
+    expect(res.headers.get('content-security-policy'), path).toContain("default-src 'self'")
+    expect(res.headers.get('x-content-type-options'), path).toBe('nosniff')
+    expect(res.headers.get('x-frame-options'), path).toBe('DENY')
+  }
+})
+
+test('QA: trailing slash on a signed-in page path gets the canonical 308 with headers', async () => {
+  mockState(learnerState({ submitted: true }))
+  const res = await middleware(
+    makeRequest('/Course/', { ppga_session: sessionToken() }),
+  )
+  expect(res.status).toBe(308)
+  expect(locationPath(res)).toBe('/course')
+  expect(rewrittenPath(res)).toBeNull()
+  expect(res.headers.get('cache-control')).toBe('private, no-store')
+  expect(res.headers.get('content-security-policy')).toContain("default-src 'self'")
+})

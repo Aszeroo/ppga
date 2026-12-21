@@ -15,7 +15,7 @@ import { Link } from '../../../lib/i18n/routing'
  * schema before the POST; the API route re-validates and
  * calls the Supabase Auth service. Every outcome is an observable state — the
  * service's message (weak password / needs reauthentication / same password)
- * renders verbatim, never as a blank screen. `force-dynamic`.
+ * maps to Thai copy, never a blank screen. `force-dynamic`.
  *
  * Ticket #4: the copy moves into messages (`changePassword.intro`,
  * `changePassword.currentPassword`, `changePassword.newPassword`,
@@ -94,6 +94,7 @@ export default function ChangePasswordPage() {
           }
           if (
             res.status === 401 ||
+            detail === 'reauthentication_needed' ||
             detail === 'no session' ||
             detail === 'session_revoked' ||
             detail === 'no-session-email'

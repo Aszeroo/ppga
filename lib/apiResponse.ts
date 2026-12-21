@@ -88,7 +88,17 @@ const FORBIDDEN_DETAILS = new Set([
   'language_denied',
   'answers_denied',
   'storage_put_denied',
+  'reauthentication_needed',
 ])
+
+/** Explicit status sets win over the generic `invalid_*` prefix: e.g.
+ * `invalid_transition` is a CONFLICT (409), not a malformed request. */
+function explicitDetailStatus(detail: string): number | null {
+  if (FORBIDDEN_DETAILS.has(detail)) return 403
+  if (NOT_FOUND_DETAILS.has(detail)) return 404
+  if (CONFLICT_DETAILS.has(detail)) return 409
+  return null
+}
 
 /** Map a safe detail token to an HTTP status. */
 export function detailHttpStatus(detail: string | undefined): number {
@@ -101,12 +111,11 @@ export function detailHttpStatus(detail: string | undefined): number {
   )
     return 503
   if (detail === 'unauthorized' || detail === 'no session') return 401
+  const explicit = explicitDetailStatus(detail)
+  if (explicit !== null) return explicit
   if (detail === 'invalid_input' || detail.startsWith('invalid_') || BAD_REQUEST_DETAILS.has(detail)) {
     return 400
   }
-  if (FORBIDDEN_DETAILS.has(detail)) return 403
-  if (NOT_FOUND_DETAILS.has(detail)) return 404
-  if (CONFLICT_DETAILS.has(detail)) return 409
   if (detail.endsWith('_missing')) return 404
   return 500
 }
@@ -152,13 +161,16 @@ export function resultHttpStatus(result: {
     if (result.ok) return 200
     return detailHttpStatus(result.detail)
   }
-  if (
-    result.detail &&
-    (result.detail.startsWith('invalid_') ||
+  if (result.detail) {
+    const explicit = explicitDetailStatus(result.detail)
+    if (explicit !== null) return explicit
+    if (
+      result.detail.startsWith('invalid_') ||
       result.detail === 'invalid_input' ||
-      result.detail === 'not_found')
-  ) {
-    return 400
+      result.detail === 'not_found'
+    ) {
+      return 400
+    }
   }
   return stateResultHttpStatus(result.status)
 }

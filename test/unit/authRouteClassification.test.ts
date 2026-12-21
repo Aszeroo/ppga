@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   changePassword: vi.fn(),
   audit: vi.fn(),
   sessionClient: vi.fn(),
+  serverRpc: vi.fn(),
 }))
 
 vi.mock('../../lib/sup/auth', async (importOriginal) => {
@@ -17,6 +18,10 @@ vi.mock('../../lib/sup/auth', async (importOriginal) => {
     changePasswordViaSupaHttp: (...args: unknown[]) => mocks.changePassword(...args),
   }
 })
+
+vi.mock('../../lib/sup/server', () => ({
+  createSupabaseServerClient: () => ({ rpc: (...args: unknown[]) => mocks.serverRpc(...args) }),
+}))
 
 vi.mock('../../lib/authGuard', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/authGuard')>()
@@ -68,6 +73,8 @@ beforeEach(() => {
   mocks.audit.mockReset()
   mocks.sessionClient.mockReset()
   mocks.sessionClient.mockResolvedValue({ auth: { signInWithPassword: mocks.signIn } })
+  mocks.serverRpc.mockReset()
+  mocks.serverRpc.mockResolvedValue({ data: true, error: null })
 })
 
 afterEach(() => {
@@ -97,6 +104,10 @@ test('login upstream/network failures return 503 auth_unavailable without lockou
     { status: 500, message: 'upstream exploded' },
     { status: 503, message: 'service unavailable' },
     { status: 429, message: 'rate limited upstream' },
+    { status: 401, message: 'Unauthorized' },
+    { status: 401, message: 'Invalid API key' },
+    { status: 422, message: 'Unprocessable Entity' },
+    { status: 400, message: 'Bad Request' },
     { status: 0, message: 'Failed to fetch' },
     { message: 'network error without status' },
     null,
@@ -131,10 +142,11 @@ test('login credential code with a missing status still counts as invalid creden
   expect(mocks.audit).toHaveBeenCalled()
 })
 
-test('change-password weak_password / same_password / verify_failed do not count toward lockout or audit', async () => {
+test('change-password weak_password / same_password / reauthentication_needed / verify_failed do not count toward lockout or audit', async () => {
   const cases = [
     { detail: 'weak_password', status: 400 },
     { detail: 'same_password', status: 409 },
+    { detail: 'reauthentication_needed', status: 403 },
     { detail: 'verify_failed', status: 503 },
     { detail: 'update_failed', status: 503 },
   ]
@@ -185,4 +197,82 @@ test('change-password current_password_invalid records failures and audits the c
     }),
   )
   expect(fifth.status).toBe(429)
+})
+
+test('change-password flag_clear_failed clears the must-change cookie and keeps rotated session cookies', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const sub = '33333333-3333-3333-3333-333333333333'
+  mocks.sessionClient.mockImplementationOnce(async (_req: unknown, jarRes?: import('next/server').NextResponse) => {
+    jarRes?.cookies.set('ppga_session', 'rotated-bundle', {
+      path: '/',
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      maxAge: 600,
+    })
+    jarRes?.cookies.set('ppga_refresh', 'rotated-refresh', {
+      path: '/',
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      maxAge: 600,
+    })
+    return {
+      auth: {
+        getSession: async () => ({
+          data: { session: { access_token: tokenFor(sub), user: { email: '64110001@ppga.local' } } },
+        }),
+      },
+      rpc: async (name: string) =>
+        name === 'ppg_session_valid' ? { data: true, error: null } : { data: null, error: null },
+    }
+  })
+  mocks.changePassword.mockResolvedValue({
+    ok: true,
+    detail: 'password updated',
+    redirect: '/profile',
+  })
+  mocks.serverRpc.mockResolvedValueOnce({ data: null, error: { message: 'rpc failed' } })
+
+  const res = await changePasswordPost(
+    postJson('/api/auth/change-password', {
+      currentPassword: 'right-password-1',
+      newPassword: 'new-password-123',
+    }),
+  )
+  expect(res.status).toBe(200)
+  expect(res.headers.get('cache-control')).toBe('private, no-store')
+  await expect(res.json()).resolves.toEqual({
+    ok: true,
+    detail: 'flag_clear_failed',
+    redirect: '/profile',
+  })
+  const setCookie = res.headers.get('set-cookie') ?? ''
+  expect(setCookie).toContain('ppga_must_change_password=;')
+  expect(setCookie).toContain('ppga_session=rotated-bundle')
+  expect(setCookie).toContain('ppga_refresh=rotated-refresh')
+  expect(errorSpy.mock.calls.map((args) => args.join(' ')).join(' ')).toContain('rpc failed')
+  errorSpy.mockRestore()
+})
+
+test('change-password success clears the must-change cookie even with no rotated session', async () => {
+  mockChangeSession('44444444-4444-4444-4444-444444444444')
+  mocks.changePassword.mockResolvedValue({
+    ok: true,
+    detail: 'password updated',
+    redirect: '/profile',
+  })
+  const res = await changePasswordPost(
+    postJson('/api/auth/change-password', {
+      currentPassword: 'right-password-1',
+      newPassword: 'new-password-123',
+    }),
+  )
+  expect(res.status).toBe(200)
+  await expect(res.json()).resolves.toEqual({
+    ok: true,
+    detail: 'password updated',
+    redirect: '/profile',
+  })
+  expect(res.headers.get('set-cookie') ?? '').toContain('ppga_must_change_password=;')
 })

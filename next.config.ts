@@ -23,6 +23,11 @@ const nextConfig: NextConfig = {
   // and for issue worktrees that install a REAL node_modules (`npm ci` —
   // never symlink the primary checkout's node_modules into a worktree).
   poweredByHeader: false,
+  // SEC-06: let middleware own trailing-slash canonicalization so its 308
+  // carries the shared security headers + `private, no-store` (Next's built-in
+  // trailing-slash 308 can bypass the middleware header wrapper). Middleware
+  // already redirects every non-canonical path (`canonicalPath`).
+  skipTrailingSlashRedirect: true,
   // SEC-06: one catch-all header block for every route. The same header set
   // (built by lib/securityHeaders) rides middleware's early responses too.
   async headers() {

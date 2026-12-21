@@ -46,6 +46,15 @@ test('layout carries the complete 15-namespace client message subset', () => {
   expect(new Set(layoutNamespaces).size).toBe(layoutNamespaces.length)
 })
 
+test('every CLIENT_MESSAGE_NAMESPACES entry exists in messages/th.json', () => {
+  const th = JSON.parse(read('messages/th.json')) as Record<string, unknown>
+  expect(layoutNamespaces).toHaveLength(15)
+  for (const namespace of layoutNamespaces) {
+    expect(th[namespace], namespace).toBeTruthy()
+    expect(typeof th[namespace], namespace).toBe('object')
+  }
+})
+
 test('every client component useTranslations namespace is in the layout list', () => {
   const files = [...walk(`${base}/app`), ...walk(`${base}/components`)].filter(
     (file) => file.endsWith('.tsx') || file.endsWith('.ts'),
@@ -82,6 +91,8 @@ test('layout does not subset client messages by pathname and wires the fallback'
   expect(provider).toMatch(/^\s*['"]use client['"]/)
   expect(provider).toContain("import { humanReadableFallback } from '../lib/i18n/fallbackText'")
   expect(provider).toContain('getMessageFallback={({ key, namespace }) => humanReadableFallback(key, namespace)}')
+  expect(provider).toContain('timeZone="Asia/Bangkok"')
+  expect(read('lib/i18n/request.ts')).toContain("timeZone: 'Asia/Bangkok'")
   // Suffix still drives the frame decisions.
   expect(layout).toContain('const suffix = localePathSuffix(pathname, locale)')
   expect(layout).toContain('isStandaloneScreen(suffix)')

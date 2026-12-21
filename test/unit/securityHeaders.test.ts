@@ -98,9 +98,10 @@ test('SEC-06: applySecurityHeaders mutates a response with every header', () => 
   expect(res.headers.get('permissions-policy')).toBeTruthy()
 })
 
-test('SEC-06: next.config disables x-powered-by and applies the catch-all headers', () => {
+test('SEC-06: next.config disables x-powered-by, lets middleware own trailing-slash 308s, and applies the catch-all headers', () => {
   const config = read('next.config.ts')
   expect(config).toContain('poweredByHeader: false')
+  expect(config).toContain('skipTrailingSlashRedirect: true')
   expect(config).toContain('async headers()')
   expect(config).toContain("source: '/(.*)'")
   expect(config).toContain('securityHeaders(process.env)')

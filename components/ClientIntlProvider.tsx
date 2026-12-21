@@ -26,6 +26,7 @@ export function ClientIntlProvider({
   return (
     <NextIntlClientProvider
       locale={locale}
+      timeZone="Asia/Bangkok"
       messages={messages}
       getMessageFallback={({ key, namespace }) => humanReadableFallback(key, namespace)}
     >

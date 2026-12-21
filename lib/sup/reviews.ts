@@ -40,6 +40,24 @@ async function createSupaSessionClient() {
 // never start for the Final Project.
 const moduleKeySchema = z.string().regex(/^module-(?:0[1-9]|1[01])$/)
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+const REVIEW_SCORE_KEYS = [
+  'content_structure',
+  'text_formatting',
+  'images_visual',
+  'slide_design',
+  'powerpoint_tool_usage',
+  'creativity',
+  'completeness',
+] as const
+
+function isReviewScores(value: unknown): value is Record<(typeof REVIEW_SCORE_KEYS)[number], number> {
+  return isRecord(value) && REVIEW_SCORE_KEYS.every((key) => typeof value[key] === 'number')
+}
+
 // ─── queue ───────────────────────────────────────────────────────────────────
 
 export async function readReviewQueueViaRpc(
@@ -63,6 +81,11 @@ export async function readReviewQueueViaRpc(
     return { status: 'error', detail: 'error' }
   }
 
+  if (data === null || data === undefined) return { status: 'empty', detail: 'no queue' }
+  if (!Array.isArray(data) || !data.every(isRecord)) {
+    logUpstreamError('reviews queue', 'malformed review queue payload')
+    return { status: 'error', detail: 'error' }
+  }
   const result = data as Array<{
     learner_id: string
     learner_name: string
@@ -70,9 +93,7 @@ export async function readReviewQueueViaRpc(
     mission_id: string
     submission_seq: number
     reflection: string
-  }> | null
-
-  if (!result) return { status: 'empty', detail: 'no queue' }
+  }>
 
   return {
     status: 'ok',
@@ -273,6 +294,7 @@ export async function readReviewHistoryViaRpc(
     return { status: 'error', detail: 'error' }
   }
 
+  if (data === null || data === undefined) return { status: 'empty', detail: 'no history' }
   const result = data as {
     history: Array<{
       mission_id: string
@@ -295,7 +317,14 @@ export async function readReviewHistoryViaRpc(
     }>
   } | null
 
-  if (!result) return { status: 'empty', detail: 'no history' }
+  if (
+    !isRecord(result) ||
+    !Array.isArray(result.history) ||
+    result.history.some((row) => !isRecord(row) || !isReviewScores(row.scores))
+  ) {
+    logUpstreamError('reviews history', 'malformed review history payload')
+    return { status: 'error', detail: 'error' }
+  }
 
   return {
     status: 'ok',
@@ -377,10 +406,18 @@ export function latestReviewStateFromRpc(
   result: LatestReviewRpcResult,
 ): LatestReviewState {
   if (!result) return { status: 'empty', detail: 'no review yet' }
+  if (!isRecord(result)) return { status: 'error', detail: 'error' }
 
   const latest = result.latest
-  if (!latest || typeof latest.submission_seq !== 'number')
+  if (!latest || !isRecord(latest) || typeof latest.submission_seq !== 'number')
     return { status: 'empty', detail: 'no review yet' }
+  if (
+    !isReviewScores(latest.scores) ||
+    !Array.isArray(result.history) ||
+    result.history.some((row) => !isRecord(row) || !isReviewScores(row.scores))
+  ) {
+    return { status: 'error', detail: 'error' }
+  }
 
   return {
     status: 'ok',
@@ -443,7 +480,9 @@ export async function readLatestReviewViaRpc(
     return { status: 'error', detail: 'error' }
   }
 
-  return latestReviewStateFromRpc(data as LatestReviewRpcResult)
+  const state = latestReviewStateFromRpc(data as LatestReviewRpcResult)
+  if (state.status === 'error') logUpstreamError('reviews latest', 'malformed review payload')
+  return state
 }
 
 // ─── types ───────────────────────────────────────────────────────────────────

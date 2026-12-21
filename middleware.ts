@@ -38,6 +38,20 @@ function rewriteToThai(req: NextRequest, pathname: string, requestHeaders: Heade
   return NextResponse.rewrite(url, { request: { headers: requestHeaders } })
 }
 
+/** Build a plain URL for a redirect target (keeps query/hash). NextURL keeps
+ * its parsed `trailingSlash` flag, so cloning and setting `pathname` would
+ * re-format `/course` back to `/course/`. */
+function redirectUrlFor(req: NextRequest, pathname: string): URL {
+  const base = `${req.nextUrl.protocol}//${req.nextUrl.host}`
+  return new URL(`${pathname}${req.nextUrl.search}${req.nextUrl.hash}`, base)
+}
+
+/** One canonicalizing 308 redirect (keeps the query string, private no-store;
+ * the outer applySecurityHeaders wrapper adds the shared security headers). */
+function canonicalRedirect(req: NextRequest, pathname: string) {
+  return withNoStore(NextResponse.redirect(redirectUrlFor(req, pathname), 308))
+}
+
 /** Clear every session/gate cookie on a response (a revoked session must not
  * keep riding the browser). */
 function clearAllCookies(res: NextResponse) {
@@ -83,9 +97,7 @@ async function handleRequest(req: NextRequest) {
   // pathname without a locale prefix.
   const legacyTarget = legacyLocaleRedirect(pathname)
   if (legacyTarget) {
-    const url = req.nextUrl.clone()
-    url.pathname = legacyTarget
-    return withNoStore(NextResponse.redirect(url))
+    return withNoStore(NextResponse.redirect(redirectUrlFor(req, legacyTarget)))
   }
 
   // Anonymous callers land on the login title screen, never the dashboard.
@@ -100,7 +112,11 @@ async function handleRequest(req: NextRequest) {
   // API routes pass through after the same revoked-session check: a dead
   // session gets a JSON 401 (and cleared cookies) immediately instead of
   // reaching a route handler. The public auth/health routes stay reachable.
+  // Non-canonical API paths (`/API/health`, `/api/health/`) still get the one
+  // 308 to the canonical form BEFORE the pass-through, so Next's case-sensitive
+  // router never sees them and answers with its default English 404.
   if (pathname === '/api' || pathname.startsWith('/api/')) {
+    if (rawPathname !== pathname) return canonicalRedirect(req, pathname)
     if (hasSession && !publicApiPaths.has(pathname)) {
       // Persist a stale-bundle rotation on API requests too, so the route's
       // read-only session client never discards the rotated token.
@@ -193,6 +209,15 @@ async function handleRequest(req: NextRequest) {
       return clearAllCookies(withNoStore(NextResponse.redirect(new URL('/login', req.url))))
     }
     if (stale && stale !== 'transient') {
+      // A non-canonical path must still take its one canonical 308 before the
+      // rewrite, with the rotated cookies riding the redirect response so the
+      // traded (spent) refresh token never burns a second time.
+      if (rawPathname !== pathname) {
+        const res = canonicalRedirect(req, pathname)
+        res.cookies.set('ppga_session', stale.bundle, sessionCookieAttrs)
+        res.cookies.set('ppga_refresh', stale.refreshToken, sessionCookieAttrs)
+        return res
+      }
       const headers = new Headers(req.headers)
       headers.set('cookie', swapSessionCookies(headers.get('cookie'), stale.bundle, stale.refreshToken))
       const response = rewriteToThai(req, pathname, headers)
@@ -204,11 +229,7 @@ async function handleRequest(req: NextRequest) {
 
   // A non-canonical path (uppercase / trailing slash / duplicate slash) is
   // redirected once to its canonical form after the gates above.
-  if (rawPathname !== pathname) {
-    const url = req.nextUrl.clone()
-    url.pathname = pathname
-    return withNoStore(NextResponse.redirect(url, 308))
-  }
+  if (rawPathname !== pathname) return canonicalRedirect(req, pathname)
 
   const requestHeaders = new Headers(req.headers)
   return rewriteToThai(req, pathname, requestHeaders)

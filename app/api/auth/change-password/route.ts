@@ -194,6 +194,9 @@ export async function POST(req: NextRequest) {
       // stable token (the next login's flag read speaks the redirect again).
       console.error('[change-password] must-change flag clear failed:', clearError.message)
       const flagRes = withNoStore(NextResponse.json({ ...viaHttp, detail: 'flag_clear_failed' }))
+      // The flag cookie is spent either way — even when the database clear
+      // failed, the next login re-reads the DATABASE's flag.
+      flagRes.cookies.set('ppga_must_change_password', '', { path: '/', maxAge: 0 })
       cookieJar.mergeInto(flagRes)
       return flagRes
     }
