@@ -330,6 +330,7 @@ test('Thai metadata: root layout metadata + noscript + per-page generateMetadata
     'adminPublication',
     'adminExport',
     'teacherReview',
+    'game',
   ]) {
     const entry = (meta.pages as Record<string, { title: string; description: string }>)[key]
     expect(entry?.title.length, key).toBeGreaterThan(0)
@@ -352,6 +353,7 @@ test('Thai metadata: root layout metadata + noscript + per-page generateMetadata
     'app/[locale]/course/[moduleKey]/page.tsx',
     'app/[locale]/course/[moduleKey]/[lessonKey]/page.tsx',
     'app/[locale]/course/[moduleKey]/mission/page.tsx',
+    'app/[locale]/course/[moduleKey]/game/page.tsx',
     'app/[locale]/course/[moduleKey]/chapter-test/[phase]/page.tsx',
     'app/[locale]/pre-test/page.tsx',
     'app/[locale]/post-test/page.tsx',

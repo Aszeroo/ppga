@@ -14,6 +14,7 @@ import { readChapterProgressData } from '../../lib/sup/chapterProgress'
 import { readOwnProfile } from '../../lib/sup/profile'
 import { readAttendanceOverview } from '../../lib/sup/attendance'
 import { checkDatabaseConnectivity } from '../../lib/sup/health'
+import { listPublishedGames } from '../../lib/sup/gameCatalog'
 import {
   buildHubView,
   type HubStateLine,
@@ -89,7 +90,7 @@ function HubNextActionView({ tCopy, lines, action, actionLabel, explanation, mis
       <div className="ppg-hero-actions">
         {action && action.href && actionLabel ? (
           <p className="ppg-hero-cta-row">
-            {/** The ONE primary CTA of the CAI loop — the login submit's
+            {/** The ONE primary CTA of the CAI loop: the login submit's
              * `.ppg-cta` face as a link (the class carries the focus ring +
              * reduced-motion rules). */}
             <Link className="ppg-cta" data-ppg-cta="primary" href={action.href as never}>
@@ -281,10 +282,11 @@ function HubStatusView({ copy, xp, badges, progress }: StatusViewProps) {
 async function LearnerHub() {
   const t = await getTranslations('home')
   const tM = await getTranslations('mission')
+  const tG = await getTranslations('games')
   const ht = await getTranslations('header')
   const tR = await getTranslations('reward')
   const locale = await getLocale()
-  const [gate, posttest, survey, map, rows, xp, chapterData, finalTest] = await Promise.all([
+  const [gate, posttest, survey, map, rows, xp, chapterData, finalTest, games] = await Promise.all([
     readGateViaTable(),
     readPosttestState(),
     readSurveyState(),
@@ -293,7 +295,9 @@ async function LearnerHub() {
     readXpSummaryViaRpc(),
     readChapterProgressData(),
     readFinalTestState(),
+    listPublishedGames(),
   ])
+  const publishedGames = games.status === 'ok' ? (games.games ?? []) : []
   const view = buildHubView({
     gate,
     posttest,
@@ -336,7 +340,7 @@ async function LearnerHub() {
         missionLink={missionLink}
       />
       {/** LEARN-03/LEARN-05: stable secondary access to the close objectives
-       * AND the Pre-Test receipt for a learner past the gate — including a
+       * AND the Pre-Test receipt for a learner past the gate, including a
        * completed learner whose loop has no primary CTA left. The primary CTA
        * stays the single `.ppg-cta` action; these links never replace it and
        * never fake an unlock (the target routes enforce their own gates). */}
@@ -365,6 +369,34 @@ async function LearnerHub() {
           copy={{ tCopy: (key) => t(key as never), htCopy: (key) => ht(key as never), pick }}
           pick={pick}
         />
+      ) : null}
+      {publishedGames.length > 0 ? (
+        <section aria-label={tG('dashboardHeading')} className="ppg-hub-games" data-ppg-hub="games">
+          <h2 className="ppg-heading ppg-heading-text ppg-hub-status-title">
+            {tG('dashboardHeading')}
+          </h2>
+          <p className="ppg-card-text">{tG('dashboardIntro')}</p>
+          <ul className="ppg-game-list">
+            {publishedGames.map((game) => (
+              <li key={game.game_key} className="ppg-game-list-item">
+                <Link
+                  className="ppg-game-list-link"
+                  data-ppg-game-link={game.game_key}
+                  href={{
+                    pathname: '/course/[moduleKey]/game' as const,
+                    params: { moduleKey: game.chapter_key },
+                  }}
+                >
+                  <span className="ppg-game-list-title">{game.title_th}</span>
+                  <span className="ppg-game-list-desc">{game.description_th}</span>
+                  <span className="ppg-game-list-cta" aria-hidden="true">
+                    {tG('dashboardCta')} →
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       <HubStatusView
         copy={{ tCopy: (key) => t(key as never), htCopy: (key) => ht(key as never), pick }}

@@ -24,7 +24,7 @@ function walk(dir: string): string[] {
   })
 }
 
-test('layout carries the complete 15-namespace client message subset', () => {
+test('layout carries the complete 16-namespace client message subset', () => {
   expect(listMatch).not.toBeNull()
   expect(layoutNamespaces).toEqual([
     'gallery',
@@ -42,13 +42,14 @@ test('layout carries the complete 15-namespace client message subset', () => {
     'slides',
     'attendance',
     'teacherProgress',
+    'games',
   ])
   expect(new Set(layoutNamespaces).size).toBe(layoutNamespaces.length)
 })
 
 test('every CLIENT_MESSAGE_NAMESPACES entry exists in messages/th.json', () => {
   const th = JSON.parse(read('messages/th.json')) as Record<string, unknown>
-  expect(layoutNamespaces).toHaveLength(15)
+  expect(layoutNamespaces).toHaveLength(16)
   for (const namespace of layoutNamespaces) {
     expect(th[namespace], namespace).toBeTruthy()
     expect(typeof th[namespace], namespace).toBe('object')

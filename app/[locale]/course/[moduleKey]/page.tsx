@@ -11,6 +11,7 @@ import { isChapterKey } from '../../../../lib/chapterTest'
 import { isModuleKey } from '../../../../lib/contentKeys'
 import { readChallengeReads } from '../../../../lib/sup/challenge'
 import { readLessonSlidesViaTable } from '../../../../lib/sup/slides'
+import { readPublishedGameForChapter } from '../../../../lib/sup/gameCatalog'
 import { buildChallengeContext, buildUnlockBand, challengeCopyFrom, challengeTrackSteps, rewardChipProps } from '../../../../lib/challengeStages'
 import { Card } from '../../../../components/Card'
 import { ChallengeTrack } from '../../../../components/ChallengeTrack'
@@ -151,16 +152,22 @@ async function ChapterOverview({
   const t = await getTranslations('chapterTest')
   const tL = await getTranslations('lesson')
   const tM = await getTranslations('mission')
+  const tG = await getTranslations('games')
   const locale = await getLocale()
   // #75: the Chapter's CAI lessons are reachable from the overview. The same
   // server-side visibility rule decides the rows (a locked chapter returns
-  // `[]`, never a hidden link).
-  const lessons = await readLessonsViaRpc(chapterKey)
-  const slides = await readLessonSlidesViaTable(chapterKey)
+  // `[]`, never a hidden link). The published arcade game is an RLS catalog
+  // read for the same chapter; no game means no card at all.
+  const [lessons, slides, challengeReads, gameState] = await Promise.all([
+    readLessonsViaRpc(chapterKey),
+    readLessonSlidesViaTable(chapterKey),
+    readChallengeReads(chapterKey),
+    readPublishedGameForChapter(chapterKey),
+  ])
   // The Knowledge Mission entry: the SAME challenge reads the module page
   // uses decide availability (the server's own lock/gate read) and the
   // learner's OWN `complete` Mission row decides the status label.
-  const challengeCtx = buildChallengeContext(chapterKey, await readChallengeReads(chapterKey))
+  const challengeCtx = buildChallengeContext(chapterKey, challengeReads)
   const missionStep = challengeCtx.steps.find((step) => step.key === 'mission')
   const missionState = challengeCtx.completed
     ? 'done'
@@ -234,6 +241,31 @@ async function ChapterOverview({
                   </li>
                 ))}
             </ul>
+          </section>
+        )
+        : null}
+      {gameState.status === 'ok' && gameState.game
+        ? (
+          <section className="ppg-chapter-games" aria-labelledby="ppg-chapter-game-title">
+            <article className="ppg-game-card" data-ppg-game-card={gameState.game.game_key}>
+              <div className="ppg-chapter-test-head">
+                <div>
+                  <p className="ppg-game-card-eyebrow">{tG('entryTitle')}</p>
+                  <h2 id="ppg-chapter-game-title" className="ppg-chapter-test-title">
+                    {gameState.game.title_th}
+                  </h2>
+                </div>
+              </div>
+              <p className="ppg-card-text">{gameState.game.description_th}</p>
+              <p className="ppg-game-card-note">{tG('entryPracticeNote')}</p>
+              <Link
+                className="ppg-chapter-test-action"
+                data-ppg-game-link="true"
+                href={{ pathname: '/course/[moduleKey]/game' as const, params: { moduleKey: chapterKey } }}
+              >
+                {tG('entryCta')}
+              </Link>
+            </article>
           </section>
         )
         : null}
