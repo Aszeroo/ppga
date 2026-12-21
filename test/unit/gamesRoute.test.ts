@@ -42,6 +42,9 @@ test('cross-origin submit is rejected before the server helper', async () => {
 })
 
 test('malformed submit bodies return 400 invalid_input without calling the RPC helper', async () => {
+  const tooManyAnswers = Object.fromEntries(
+    Array.from({ length: 51 }, (_, index) => [String(index + 1), 'a']),
+  )
   const cases: Array<{ body?: unknown; raw?: string }> = [
     { body: {} },
     { body: { game_key: 'chapter-04-text-doctor' } },
@@ -49,6 +52,10 @@ test('malformed submit bodies return 400 invalid_input without calling the RPC h
     { body: { game_key: 'chapter-04-text-doctor', answers: ['a'] } },
     { body: { game_key: 'chapter-04-text-doctor', answers: { '1': 1 } } },
     { body: { game_key: 'chapter-04-text-doctor', answers: { '1': '' } } },
+    { body: { game_key: 'chapter-04-text-doctor', answers: { '1': '   ' } } },
+    { body: { game_key: 'chapter-04-text-doctor', answers: { '1': 'a'.repeat(513) } } },
+    { body: { game_key: 'chapter-04-text-doctor', answers: { x: 'a' } } },
+    { body: { game_key: 'chapter-04-text-doctor', answers: tooManyAnswers } },
     { body: { game_key: 'chapter-04-text-doctor', answers: { '1': 'a' }, mode: 'speedrun' } },
     { body: { game_key: 'chapter-04-text-doctor', answers: { '1': 'a' }, duration_ms: -1 } },
     { body: { game_key: 'chapter-04-text-doctor', answers: { '1': 'a' }, duration_ms: 2147483648 } },

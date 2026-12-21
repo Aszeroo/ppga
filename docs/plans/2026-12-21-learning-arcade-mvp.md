@@ -1,10 +1,17 @@
 # Learning Arcade MVP design (GAME-01, GAME-02, GAME-04 backend)
 
-Status: backend design and data model implemented on `feat/arcade-mvp`, not deployed.
-Owner sign-off is still pending for D7 (content review), D8 (reward policy), and D9
-(MVP game scope). Everything below marked provisional is a working default for
+Status: backend design and data model implemented on `feat/arcade-mvp`, plus
+Phase 3 backend/security/content QA fixes on `fix/arcade-backend`; not deployed.
+Owner sign-off is still pending for D7 (content review), D8 (reward policy), and
+D9 (MVP game scope). Everything below marked provisional is a working default for
 review, not an approved decision. Games are optional practice. They do not change
 Pre-Test, Post-Test, Final Test, Survey, chapter unlocks, or research exports.
+
+Publication gate (D7): the content migration seeds all three games as
+`publication_state = 'draft'` so applying migrations never exposes unreviewed
+content. Local development/tests publish the three keys in `supabase/seed.sql`
+only. Production publication requires a separate owner-approved migration or
+admin step after D7 content review and D8/D9 sign-off.
 
 ## Scope and game concepts
 
@@ -45,7 +52,11 @@ written to match them.
 D7 content review remains pending. The owner or advisor must still approve the
 Thai wording, the mock slide lines, and the explanations before production
 publication. Seed content lives in
-`supabase/migrations/20261225000200_learning_arcade_mvp_content.sql`.
+`supabase/migrations/20261225000200_learning_arcade_mvp_content.sql` and is
+seeded as draft; see the publication gate above. `scripts/validate-content.py`
+validates the game catalog, item copy, and nested payload JSON in replay and
+live modes, including option/card keys, answer-key shape, forbidden payload
+fields, and placeholder markers.
 
 ## Item and template schemas
 
@@ -154,6 +165,26 @@ Arcade board. None of those are built in this backend slice. If the owner reject
 XP rewards, disable the reward branch or set the cap to 0 in a follow-up
 migration; the attempt records and score contract stay unchanged.
 
+## Availability, publication, and chapter gating
+
+A game is available only when all of these hold:
+
+- the caller is an active gated learner (`ppg_learner_gated`) for play/learner
+  reads, or active teacher/admin for the catalog read;
+- the `ppg_games` row is `publication_state = 'published'`;
+- its chapter module exists in `ppg_modules` with
+  `publication_state = 'published'`;
+- the chapter's course in `ppg_courses` has `is_active = true`.
+
+This mirrors the chapter test gate in `ppg_chapter_test_state` and the course
+publication rule, but game practice is independent of chapter unlock: a locked
+chapter's game stays playable once the learner is gated. Any unavailable game
+(draft/archived game, draft/archived chapter, inactive course, or missing key)
+answers `not_found` / `game_not_found` so unpublished content is indistinguishable
+from missing content. The availability rule lives in the security-definer helper
+`ppg_game_catalog_available(game_key)`, used by the RPCs and the `ppg_games_select`
+RLS policy; `ppg_game_catalog(p_chapter_key)` implements the catalog read.
+
 ## Data model and RLS
 
 ### Tables
@@ -186,10 +217,13 @@ migration; the attempt records and score contract stay unchanged.
 
 ### Privileges and policies
 
-- `ppg_games`: RLS enabled. Authenticated roles may select only published rows
-  while `ppg_caller_role()` is learner, teacher, or admin. No insert, update, or
-  delete policy. Direct writes are revoked from anon/authenticated and advisory
-  roles. Content is seeded by migration or managed with `service_role`.
+- `ppg_games`: RLS enabled. Authenticated roles may select a row only when the
+  game is published, its chapter is published, its course is active
+  (`ppg_game_catalog_available`), and the caller is a gated learner or
+  teacher/admin. No insert, update, or delete policy. Direct writes are revoked
+  from anon/authenticated and advisory roles. Content is seeded by migration or
+  managed with `service_role`; migrations seed draft rows and local dev
+  publishes via `supabase/seed.sql` only.
 - `ppg_game_items`: RLS enabled with no policy. Select and write privileges are
   revoked from public, anon, authenticated, and advisory roles. Only the
   security-definer RPCs and `service_role` read it.
@@ -199,10 +233,11 @@ migration; the attempt records and score contract stay unchanged.
 - `ppg_caller_role()` is used in every policy and RPC, so a revoked session
   resolves to `none` and sees no rows.
 
-The RPCs are `security definer` with `set search_path = public, auth`. Execute
-is revoked from public, anon, authenticator, and supabase_auth_admin and granted
-to authenticated and service_role. The internal daily-XP helper is not callable
-by client roles.
+The RPCs and `ppg_game_catalog` are `security definer` with
+`set search_path = public, auth`. Execute is revoked from public, anon,
+authenticator, and supabase_auth_admin and granted to authenticated and
+service_role. The internal daily-XP helper `ppg_game_daily_xp` is not callable by
+authenticated or anon roles.
 
 ## RPC contracts for the UI
 
@@ -252,7 +287,9 @@ Failure shapes: `{ "status": "unauthorized", "detail": "unauthorized" }`,
 `{ "status": "not_found", "detail": "game_not_found" | "game_empty" }`.
 
 Teacher and admin callers, revoked sessions, and ungated learners are denied with
-403. Draft and archived games return `not_found`, the same as a missing key.
+403. Draft/archived games, draft/archived chapters, and inactive courses return
+`not_found` (`game_not_found`), the same as a missing key. Chapter unlock is not
+required.
 
 ### `ppg_game_submit(p_game_key text, p_answers jsonb, p_mode text default 'practice', p_duration_ms integer default null) returns jsonb`
 
@@ -315,7 +352,7 @@ Failure shape:
 ```json
 {
   "ok": false,
-  "status": "unauthorized | denied | invalid_input | not_found | error",
+  "status": "unauthorized | denied | invalid_input | not_found | too_many_requests | error",
   "detail": "stable token"
 }
 ```
@@ -323,24 +360,40 @@ Failure shape:
 Stable detail tokens: `unauthorized`, `forbidden`, `gate_closed`,
 `invalid_game_key`, `invalid_mode`, `invalid_duration`, `invalid_answers`,
 `incomplete_answers`, `unknown_answers`, `invalid_answer_format`,
-`game_not_found`, `game_empty`, `unsupported_template`, `error`.
+`game_not_found`, `game_empty`, `unsupported_template`, `rate_limited`, `error`.
 
 Validation rules:
 
 - Active learner session plus the consent and Pre-Test gate.
+- Playable game: published game + published chapter + active course (independent
+  of chapter unlock).
 - Mode is `practice` or `challenge`.
 - `duration_ms` is null or not negative.
-- Answers are a JSON object with exactly the game's item keys. Missing keys return
+- Answers are a JSON object capped at 50 keys before any key/item scan; more keys
+  return `invalid_answers`.
+- Each answer value is a non-empty string of at most 512 characters (trimmed
+  whitespace still counts as empty). Malformed values return
+  `invalid_answer_format` before scoring.
+- Answers contain exactly the game's item keys. Missing keys return
   `incomplete_answers`; extra keys return `unknown_answers`.
-- Each answer value is a non-empty string of at most 512 characters.
 - Choice answers must match an option key in the item payload.
 - Order answers must contain each card key exactly once with no empty or unknown
   tokens.
 - Client-supplied scores do not exist in the signature and are ignored.
 
-Concurrency: the submit RPC takes a transaction advisory lock keyed by learner and
-game before reading the prior best and writing the attempt and reward. The
-attempt insert and ledger insert happen in one transaction.
+Rate limiting and concurrency:
+
+- Per-learner submission throttle: at most 30 accepted attempts per rolling
+  60 seconds, checked from `ppg_game_attempts.created_at` and returning
+  `too_many_requests` / `rate_limited` (HTTP 429). The check runs under the
+  learner advisory lock so concurrent calls agree.
+- The submit RPC takes a transaction advisory lock keyed by learner only
+  (`ppg_game_submit:learner:<uuid>`) before the rate-limit read, prior-best read,
+  daily XP read, attempt insert, and reward insert. This serializes submissions
+  across different games too, so concurrent submits cannot jointly exceed the
+  50 XP/day cap. The attempt insert and ledger insert happen in one transaction.
+- True two-session concurrency is exercised where the local stack is available;
+  hermetic seam checks also use an advisory-lock holder session.
 
 ## Library and API surface
 
@@ -352,30 +405,44 @@ attempt insert and ledger insert happen in one transaction.
 - Payload and result types for start and submit responses
 - `gameChoiceOptions`, `gameOrderCards` payload extractors
 
+`lib/sup/gameCatalog.ts` (server only, session client):
+
+- `readPublishedGameForChapter(chapterKey)` and `listPublishedGames()` call the
+  `ppg_game_catalog` RPC, which applies published game + published chapter +
+  active course + role/gate filtering; rows are re-validated before UI use.
+
 `lib/sup/games.ts` (server only, session client):
 
 - `readGameStart(gameKey)` calls `ppg_game_start` and returns `GameStartResult`
 - `submitGame({ gameKey, answers, mode, durationMs })` calls `ppg_game_submit`
   and returns `GameSubmitResult`
-- Both validate input shape, check for a session, log upstream errors with
-  `logUpstreamError`, and return stable status and detail tokens
+- Input shape validation caps `answers` at 50 keys and 512-character non-blank
+  values, mirrors the route bounds, and rejects malformed payloads
+- Start/submit responses are deeply validated before reaching UI: game key,
+  chapter key, template, item order/prompt, template payload shape
+  (slide/options/cards with unique non-empty keys), feedback entries, best, and
+  reward fields; malformed upstream payloads become `error`
+- Both check for a session, log upstream errors with `logUpstreamError`, and
+  return stable status and detail tokens
 
 `app/api/games/submit/route.ts`:
 
 - `POST` only, `force-dynamic`
 - Calls `rejectCrossOrigin` first (403 `origin_not_allowed`)
-- Validates strict JSON body with Zod: `game_key`, `answers` string map,
-  optional `mode`, optional non-negative int4-range `duration_ms`
+- Validates strict JSON body with Zod: `game_key`, `answers` string map capped
+  at 50 numeric item keys and 512-character non-blank values, optional `mode`,
+  optional non-negative int4-range `duration_ms`
 - Malformed bodies return 400 `{ ok: false, detail: "invalid_input" }`
 - Maps result status to HTTP: 400 invalid input, 401 unauthorized, 403 denied,
-  404 not found, 409 conflict (reserved), 429 rate limited (reserved), 503
-  not-configured, 500 error
+  404 not found, 409 conflict (reserved), 429 too many requests / rate limited,
+  503 not-configured, 500 error
 - Responses use `jsonNoStore` with `private, no-store`
 - No raw upstream message reaches the client
 
-Rate limiting is reserved in the status map and not enabled in this slice. GAME-07
-covers adversarial pace and abuse checks along with the rest of anti-cheat QA.
-The transaction advisory lock prevents duplicate reward races.
+Game submit rate limiting is enforced in the RPC per learner (30 accepted
+attempts per rolling 60 seconds) and mapped to 429; GAME-07 covers remaining
+adversarial pace and abuse checks. The learner-scoped transaction advisory lock
+prevents duplicate reward races and daily-cap races across games.
 
 ## Accessibility and anti-cheat rules
 
@@ -405,11 +472,13 @@ part of the contract:
 The backend exposes the data needed for both entry points; no pages, layouts, or
 message files changed in this slice.
 
-- Chapter overview: show a game card for chapters 4, 6, and 8 when a published
-  game exists for the chapter. The card can call `readGameStart` from a server
-  component or show the game summary from the catalog.
-- Learner dashboard: show an Arcade or daily challenge card. It should list the
-  three games and show `daily_xp` against the 50 XP cap from the start payload.
+- Chapter overview: show a game card for chapters 4, 6, and 8 when a playable game
+  exists for the chapter (published game, published chapter, active course). The
+  card links to the chapter game route, which calls `readGameStart`.
+- Learner dashboard: catalog-only listing of playable games (title, description,
+  link) from `listPublishedGames()`. It does not read per-learner progress or
+  daily XP; `daily_xp` against the 50 XP cap is shown on the game page from the
+  start payload after the learner opens a game.
 - Result screen: score, stars, pass state, per-item feedback with explanation,
   reward outcome, replay button, and a link back to the lesson or chapter.
 - Teacher and admin views (GAME-06, not built): attempts are readable by staff via
@@ -436,12 +505,18 @@ needs owner approval under D8 or GAME-06.
 ## Open decisions and assumptions
 
 - D7: owner or advisor review of the seeded Thai game copy, mock slides, and
-  explanations is pending. Do not publish the games to production before this
-  review.
-- D8: XP reward policy is provisional. The current defaults are +10 XP on first
-  clear, 50 XP daily cap in Asia/Bangkok, no XP on replay, and no public board.
-- D9: the MVP three-game scope is provisional. The owner may swap one game for
-  Ribbon Rush or Slide Storyline before implementation ships to learners.
+  explanations is pending. Migrations seed the games as draft and
+  `supabase/seed.sql` publishes them only locally; production publication requires
+  a separate owner-approved migration or admin step after D7/D8/D9 sign-off.
+- D8: XP reward policy is provisional, including the +10 XP first-clear reward,
+  50 XP daily Asia/Bangkok cap, no XP on replay, and no public board.
+- D9: the MVP three-game scope is provisional, including template/chapter choices.
+  The owner may swap one game for Ribbon Rush or Slide Storyline before
+  implementation ships to learners.
 - No production deploy or production migration apply is part of this task. A
   backed-up production apply remains required before rollout.
 - Research exports are unchanged and do not read the XP ledger or game attempts.
+- Local seam tests assert the local seed baseline for learner 64110001 (0 XP
+  total, 0 game_clear XP). The production invariant of 2300 XP for that learner
+  is documented separately and must not be asserted locally unless the local
+  database is seeded to match production.

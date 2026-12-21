@@ -40,6 +40,10 @@ export const GAME_PASS_SCORE = GAME_REWARD_CONTRACT.passScore
 export const GAME_XP_PER_CLEAR = GAME_REWARD_CONTRACT.xpPerClear
 export const GAME_DAILY_XP_CAP = GAME_REWARD_CONTRACT.dailyCap
 
+/** Request bounds mirrored by the route Zod schema, server helper and RPC. */
+export const GAME_MAX_ANSWER_KEYS = 50
+export const GAME_MAX_ANSWER_LENGTH = 512
+
 const GAME_KEY_RE = /^[a-z0-9][a-z0-9-]{2,63}$/
 
 export function isGameKey(value: unknown): value is string {

@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest'
 
-import { execSync } from 'node:child_process'
+import { execSync, spawn } from 'node:child_process'
 
 /**
  * Learning Arcade GAME-02 database-seam tests: exercised against the REAL local
@@ -10,9 +10,13 @@ import { execSync } from 'node:child_process'
  * Covers: answer-key/explanation non-disclosure on direct SELECT and start RPC,
  * start payload options/cards, server-side scoring and boundary stars/pass,
  * longest streak, first-clear +10 XP once, replay/no-XP, Asia/Bangkok daily cap,
- * role/gate/publication denials, direct write lockdown, RLS read scope,
- * item content shape integrity, and unchanged research tables + learner
- * 64110001 XP. Guarded: skips without the local stack.
+ * role/gate/publication/chapter/course denials, execute privileges, submit rate
+ * limiting, learner-wide concurrency lock, XP summary/leaderboard game_clear
+ * inclusion, direct write lockdown, RLS read scope, item content shape
+ * integrity, and unchanged research table content + learner 64110001 local XP
+ * baseline (0 XP seeded locally; the production 2300 XP invariant is tracked
+ * separately and not asserted unless locally seeded). Guarded: skips without
+ * the local stack.
  */
 const hasLocalStack = (() => {
   try {
@@ -80,6 +84,27 @@ const lineValue = (out: string, label: string) => {
 }
 
 const jsonProbe = (out: string, label: string) => JSON.parse(lineValue(out, label))
+
+const psqlAsync = (statement: string) =>
+  new Promise<{ out: string; err: string; code: number | null }>((resolve, reject) => {
+    // Pass SQL as an argv command so the child never depends on stdin flushing
+    // while the test event loop is busy with a synchronous psql probe.
+    const child = spawn(
+      'docker',
+      ['exec', 'supabase_db_ppga', 'psql', '-U', 'postgres', '-tA', '-c', statement],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    )
+    let out = ''
+    let err = ''
+    child.stdout.on('data', (chunk) => {
+      out += String(chunk)
+    })
+    child.stderr.on('data', (chunk) => {
+      err += String(chunk)
+    })
+    child.on('error', reject)
+    child.on('close', (code) => resolve({ out, err, code }))
+  })
 
 // Simpler explicit submit helper for readable SQL.
 const submit = (
@@ -261,7 +286,16 @@ test(
         SELECT 'm_score=' || ppg_game_submit('${GAME.chartMatch}', '{"1":"a","2":"a","3":"a","4":"b","5":"a","6":"c","score":"1000"}'::jsonb)::text;
         SELECT 'm_type=' || ppg_game_submit('${GAME.chartMatch}', '{"1":1,"2":"a","3":"a","4":"b","5":"a","6":"c"}'::jsonb)::text;
         SELECT 'm_choice=' || ppg_game_submit('${GAME.chartMatch}', '{"1":"z","2":"a","3":"a","4":"b","5":"a","6":"c"}'::jsonb)::text;
+        SELECT 'm_empty=' || ppg_game_submit('${GAME.chartMatch}', '{"1":"","2":"a","3":"a","4":"b","5":"a","6":"c"}'::jsonb)::text;
+        SELECT 'm_blank=' || ppg_game_submit('${GAME.chartMatch}', '{"1":"   ","2":"a","3":"a","4":"b","5":"a","6":"c"}'::jsonb)::text;
+        SELECT 'm_long=' || ppg_game_submit('${GAME.chartMatch}', jsonb_build_object('1', repeat('a', 513), '2', 'a', '3', 'a', '4', 'b', '5', 'a', '6', 'c'))::text;
+        SELECT 'm_many=' || ppg_game_submit('${GAME.chartMatch}', (select jsonb_object_agg(i::text, 'a'::text) from generate_series(1, 51) i))::text;
         SELECT 'm_order_dup=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,a,a,a,a","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
+        SELECT 'm_order_dup2=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,a,c,d,e","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
+        SELECT 'm_order_missing=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,b,c,d","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
+        SELECT 'm_order_extra=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,b,c,d,e,f","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
+        SELECT 'm_order_unknown=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,b,c,d,z","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
+        SELECT 'm_order_empty_token=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,,c,d,e","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
         SELECT 'm_mode=' || ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)}, 'speedrun', null)::text;
         SELECT 'm_duration=' || ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)}, 'practice', -1)::text;
         SELECT 'm_key=' || ppg_game_submit('bad key', ${answersLit(CORRECT.chartMatch)})::text;
@@ -360,7 +394,16 @@ test(
       ['m_score', 'unknown_answers'],
       ['m_type', 'invalid_answer_format'],
       ['m_choice', 'invalid_answer_format'],
+      ['m_empty', 'invalid_answer_format'],
+      ['m_blank', 'invalid_answer_format'],
+      ['m_long', 'invalid_answer_format'],
+      ['m_many', 'invalid_answers'],
       ['m_order_dup', 'invalid_answer_format'],
+      ['m_order_dup2', 'invalid_answer_format'],
+      ['m_order_missing', 'invalid_answer_format'],
+      ['m_order_extra', 'invalid_answer_format'],
+      ['m_order_unknown', 'invalid_answer_format'],
+      ['m_order_empty_token', 'invalid_answer_format'],
       ['m_mode', 'invalid_mode'],
       ['m_duration', 'invalid_duration'],
       ['m_key', 'invalid_game_key'],
@@ -772,30 +815,342 @@ test(
 )
 
 test(
-  'Game activity leaves research tables and learner 64110001 XP unchanged; research export excludes ledger/game data',
+  'Chapter and course publication gating: draft/archived chapter and inactive course hide the catalog and deny start/submit; unpublished games stay not_found',
   { skip: !hasLocalStack },
   () => {
-    const snapshot = (label: string) => `
-      SELECT '${label}=' ||
-        (SELECT count(*) FROM public.ppg_pretest_responses) || ':' ||
-        (SELECT count(*) FROM public.ppg_posttest_responses) || ':' ||
-        (SELECT count(*) FROM public.ppg_posttest_retry_attempts) || ':' ||
-        (SELECT count(*) FROM public.ppg_survey_responses) || ':' ||
-        (SELECT count(*) FROM public.ppg_chapter_test_attempts) || ':' ||
-        (SELECT count(*) FROM public.ppg_module_missions) || ':' ||
-        coalesce((SELECT sum(amount)::int FROM public.ppg_xp_ledger WHERE learner_id = '${ids.learner1}'), 0) || ':' ||
-        coalesce((SELECT sum(amount)::int FROM public.ppg_xp_ledger WHERE learner_id = '${ids.learner1}' AND event_type = 'game_clear'), 0);`
+    const draftChapter = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        UPDATE public.ppg_modules SET publication_state = 'draft' WHERE module_key = 'chapter-06';
+        UPDATE public.ppg_modules SET publication_state = 'archived' WHERE module_key = 'chapter-08';
+        ${asRole('learner', ids.learner2)}
+        SELECT 'chart_start=' || ppg_game_start('${GAME.chartMatch}')::text;
+        SELECT 'chart_submit=' || ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)})::text;
+        SELECT 'timing_start=' || ppg_game_start('${GAME.timingDirector}')::text;
+        SELECT 'timing_submit=' || ppg_game_submit('${GAME.timingDirector}', ${answersLit(CORRECT.timingDirector)})::text;
+        SELECT 'td_start=' || ppg_game_start('${GAME.textDoctor}')::text;
+        SELECT 'visible=' || coalesce(string_agg(game_key, ',' ORDER BY game_key), '') FROM public.ppg_games;
+        SELECT 'catalog=' || coalesce((SELECT string_agg(game_key, ',' ORDER BY game_key) FROM ppg_game_catalog()), '');
+        SELECT 'catalog_ch04=' || coalesce((SELECT string_agg(game_key, ',' ORDER BY game_key) FROM ppg_game_catalog('chapter-04')), '');
+        SELECT 'catalog_ch06=' || coalesce((SELECT string_agg(game_key, ',' ORDER BY game_key) FROM ppg_game_catalog('chapter-06')), '');
+      ROLLBACK;`,
+    )
+    for (const label of ['chart_start', 'timing_start']) {
+      expect(jsonProbe(draftChapter, label), label).toEqual({
+        status: 'not_found',
+        detail: 'game_not_found',
+      })
+    }
+    for (const label of ['chart_submit', 'timing_submit']) {
+      expect(jsonProbe(draftChapter, label), label).toEqual({
+        ok: false,
+        status: 'not_found',
+        detail: 'game_not_found',
+      })
+    }
+    expect(jsonProbe(draftChapter, 'td_start')).toMatchObject({ status: 'ok' })
+    expect(lineValue(draftChapter, 'visible')).toBe(GAME.textDoctor)
+    expect(lineValue(draftChapter, 'catalog')).toBe(GAME.textDoctor)
+    expect(lineValue(draftChapter, 'catalog_ch04')).toBe(GAME.textDoctor)
+    expect(lineValue(draftChapter, 'catalog_ch06')).toBe('')
+
+    const inactiveCourse = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        UPDATE public.ppg_courses SET is_active = false WHERE course_key = (
+          SELECT course_key FROM public.ppg_modules WHERE module_key = 'chapter-06'
+        );
+        ${asRole('learner', ids.learner2)}
+        SELECT 'chart_start=' || ppg_game_start('${GAME.chartMatch}')::text;
+        SELECT 'chart_submit=' || ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)})::text;
+        SELECT 'td_start=' || ppg_game_start('${GAME.textDoctor}')::text;
+        SELECT 'visible_count=' || count(*) FROM public.ppg_games;
+        SELECT 'catalog_count=' || count(*) FROM ppg_game_catalog();
+        RESET ROLE;
+        SELECT 'attempts=' || count(*) FROM public.ppg_game_attempts WHERE learner_id = '${ids.learner2}';
+      ROLLBACK;`,
+    )
+    expect(jsonProbe(inactiveCourse, 'chart_start')).toEqual({
+      status: 'not_found',
+      detail: 'game_not_found',
+    })
+    expect(jsonProbe(inactiveCourse, 'chart_submit')).toEqual({
+      ok: false,
+      status: 'not_found',
+      detail: 'game_not_found',
+    })
+    expect(jsonProbe(inactiveCourse, 'td_start')).toEqual({
+      status: 'not_found',
+      detail: 'game_not_found',
+    })
+    expect(lineValue(inactiveCourse, 'visible_count')).toBe('0')
+    expect(lineValue(inactiveCourse, 'catalog_count')).toBe('0')
+    expect(lineValue(inactiveCourse, 'attempts')).toBe('0')
+
+    const unpublished = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        UPDATE public.ppg_games SET publication_state = 'draft' WHERE game_key = '${GAME.chartMatch}';
+        UPDATE public.ppg_games SET publication_state = 'archived' WHERE game_key = '${GAME.textDoctor}';
+        ${asRole('learner', ids.learner2)}
+        SELECT 'draft_start=' || ppg_game_start('${GAME.chartMatch}')::text;
+        SELECT 'draft_submit=' || ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)})::text;
+        SELECT 'archived_start=' || ppg_game_start('${GAME.textDoctor}')::text;
+        SELECT 'archived_submit=' || ppg_game_submit('${GAME.textDoctor}', ${answersLit(CORRECT.textDoctor)})::text;
+        SELECT 'catalog=' || coalesce((SELECT string_agg(game_key, ',' ORDER BY game_key) FROM ppg_game_catalog()), '');
+      ROLLBACK;`,
+    )
+    for (const label of ['draft_start', 'archived_start']) {
+      expect(jsonProbe(unpublished, label), label).toEqual({
+        status: 'not_found',
+        detail: 'game_not_found',
+      })
+    }
+    for (const label of ['draft_submit', 'archived_submit']) {
+      expect(jsonProbe(unpublished, label), label).toEqual({
+        ok: false,
+        status: 'not_found',
+        detail: 'game_not_found',
+      })
+    }
+    expect(lineValue(unpublished, 'catalog')).toBe(GAME.timingDirector)
+  },
+)
+
+test(
+  'Execute privileges: anon cannot execute arcade RPCs or read tables; authenticated cannot execute ppg_game_daily_xp',
+  { skip: !hasLocalStack },
+  () => {
+    const out = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        SELECT 'anon_start=' || has_function_privilege('anon', 'public.ppg_game_start(text)', 'execute')::text;
+        SELECT 'anon_submit=' || has_function_privilege('anon', 'public.ppg_game_submit(text,jsonb,text,integer)', 'execute')::text;
+        SELECT 'anon_catalog=' || has_function_privilege('anon', 'public.ppg_game_catalog(text)', 'execute')::text;
+        SELECT 'anon_daily=' || has_function_privilege('anon', 'public.ppg_game_daily_xp(uuid)', 'execute')::text;
+        SELECT 'auth_start=' || has_function_privilege('authenticated', 'public.ppg_game_start(text)', 'execute')::text;
+        SELECT 'auth_submit=' || has_function_privilege('authenticated', 'public.ppg_game_submit(text,jsonb,text,integer)', 'execute')::text;
+        SELECT 'auth_catalog=' || has_function_privilege('authenticated', 'public.ppg_game_catalog(text)', 'execute')::text;
+        SELECT 'auth_daily=' || has_function_privilege('authenticated', 'public.ppg_game_daily_xp(uuid)', 'execute')::text;
+        ${asRole('learner', ids.learner2)}
+        SAVEPOINT daily;
+        SELECT ppg_game_daily_xp('${ids.learner2}');
+        ROLLBACK TO SAVEPOINT daily;
+        RESET ROLE;
+        SET LOCAL role anon;
+        SET LOCAL "request.jwt.claims" = '{"role":"anon"}';
+        SAVEPOINT anon_start;
+        SELECT ppg_game_start('${GAME.chartMatch}');
+        ROLLBACK TO SAVEPOINT anon_start;
+        SAVEPOINT anon_submit;
+        SELECT ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)});
+        ROLLBACK TO SAVEPOINT anon_submit;
+        SAVEPOINT anon_catalog;
+        SELECT * FROM ppg_game_catalog();
+        ROLLBACK TO SAVEPOINT anon_catalog;
+        SAVEPOINT anon_games;
+        SELECT count(*) FROM public.ppg_games;
+        ROLLBACK TO SAVEPOINT anon_games;
+        SAVEPOINT anon_attempts;
+        SELECT count(*) FROM public.ppg_game_attempts;
+        ROLLBACK TO SAVEPOINT anon_attempts;
+      ROLLBACK;`,
+    )
+    expect(lineValue(out, 'anon_start')).toBe('false')
+    expect(lineValue(out, 'anon_submit')).toBe('false')
+    expect(lineValue(out, 'anon_catalog')).toBe('false')
+    expect(lineValue(out, 'anon_daily')).toBe('false')
+    expect(lineValue(out, 'auth_start')).toBe('true')
+    expect(lineValue(out, 'auth_submit')).toBe('true')
+    expect(lineValue(out, 'auth_catalog')).toBe('true')
+    expect(lineValue(out, 'auth_daily')).toBe('false')
+    expect(out).toContain('permission denied for function ppg_game_daily_xp')
+    expect(out).toContain('permission denied for function ppg_game_start')
+    expect(out).toContain('permission denied for function ppg_game_submit')
+    expect(out).toContain('permission denied for function ppg_game_catalog')
+    expect(out).toContain('permission denied for table ppg_games')
+    expect(out).toContain('permission denied for table ppg_game_attempts')
+  },
+)
+
+test(
+  'Rate limit: 30 accepted submissions per learner per rolling 60s; under the limit still plays normally; old attempts do not count',
+  { skip: !hasLocalStack },
+  () => {
+    const blocked = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        INSERT INTO public.ppg_game_attempts
+          (learner_id, game_key, mode, score, accuracy, correct_count, total_items, longest_streak, stars, created_at)
+        SELECT '${ids.learner2}', '${GAME.chartMatch}', 'practice', 600, 0.5, 3, 6, 3, 1,
+               now() - interval '10 seconds'
+          FROM generate_series(1, 30);
+        ${asRole('learner', ids.learner2)}
+        SELECT 'start=' || (ppg_game_start('${GAME.chartMatch}') ->> 'status');
+        ${submit('blocked', GAME.chartMatch, CORRECT.chartMatch)}
+        RESET ROLE;
+        SELECT 'attempts=' || count(*) FROM public.ppg_game_attempts WHERE learner_id = '${ids.learner2}';
+        SELECT 'ledger=' || count(*) FROM public.ppg_xp_ledger
+          WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear';
+      ROLLBACK;`,
+    )
+    expect(lineValue(blocked, 'start')).toBe('ok')
+    expect(jsonProbe(blocked, 'blocked')).toEqual({
+      ok: false,
+      status: 'too_many_requests',
+      detail: 'rate_limited',
+    })
+    expect(lineValue(blocked, 'attempts')).toBe('30')
+    expect(lineValue(blocked, 'ledger')).toBe('0')
+
+    const allowed = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        INSERT INTO public.ppg_game_attempts
+          (learner_id, game_key, mode, score, accuracy, correct_count, total_items, longest_streak, stars, created_at)
+        SELECT '${ids.learner2}', '${GAME.chartMatch}', 'practice', 600, 0.5, 3, 6, 3, 1,
+               now() - interval '10 seconds'
+          FROM generate_series(1, 28);
+        INSERT INTO public.ppg_game_attempts
+          (learner_id, game_key, mode, score, accuracy, correct_count, total_items, longest_streak, stars, created_at)
+        VALUES ('${ids.learner2}', '${GAME.chartMatch}', 'practice', 600, 0.5, 3, 6, 3, 1,
+                now() - interval '2 minutes');
+        ${asRole('learner', ids.learner2)}
+        ${submit('allowed', GAME.chartMatch, CORRECT.chartMatch)}
+        RESET ROLE;
+        SELECT 'attempts=' || count(*) FROM public.ppg_game_attempts WHERE learner_id = '${ids.learner2}';
+        SELECT 'recent=' || count(*) FROM public.ppg_game_attempts
+          WHERE learner_id = '${ids.learner2}' AND created_at > now() - interval '60 seconds';
+      ROLLBACK;`,
+    )
+    expect(jsonProbe(allowed, 'allowed')).toMatchObject({
+      ok: true,
+      score: 1000,
+      passed: true,
+      reward: { xp_awarded: 10, reason: 'first_clear' },
+    })
+    expect(lineValue(allowed, 'attempts')).toBe('30')
+    expect(lineValue(allowed, 'recent')).toBe('29')
+  },
+)
+
+test(
+  'Concurrency: submit takes a learner-wide advisory lock, so a concurrent submit waits behind a learner-lock holder',
+  { skip: !hasLocalStack },
+  async () => {
+    const keyExpr = `hashtextextended('ppg_game_submit:learner:${ids.learner2}', 0)`
+    const holder = psqlAsync(
+      `BEGIN; SELECT pg_advisory_xact_lock(${keyExpr}); SELECT 'lock_ready'; SELECT pg_sleep(2.5); COMMIT;`,
+    )
+    try {
+      let held = false
+      const deadline = Date.now() + 2000
+      while (Date.now() < deadline) {
+        const count = sql(`
+          SELECT count(*) FROM pg_locks l
+           WHERE l.locktype = 'advisory' AND l.objsubid = 1
+             AND l.classid::bigint = ((${keyExpr} >> 32) & x'ffffffff'::bigint)
+             AND l.objid::bigint = (${keyExpr} & x'ffffffff'::bigint);`)
+        if (Number(count.trim()) > 0) {
+          held = true
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      }
+      expect(held).toBe(true)
+
+      const started = Date.now()
+      const submitResult = await psqlAsync(`
+        BEGIN;
+          ${gateOpen(ids.learner2)}
+          ${asRole('learner', ids.learner2)}
+          ${submit('after_holder', GAME.chartMatch, CORRECT.chartMatch)}
+        ROLLBACK;`)
+      const elapsed = Date.now() - started
+      expect(submitResult.code).toBe(0)
+      expect(jsonProbe(submitResult.out, 'after_holder')).toMatchObject({
+        ok: true,
+        score: 1000,
+        passed: true,
+      })
+      expect(elapsed).toBeGreaterThanOrEqual(1200)
+
+      const holderResult = await holder
+      expect(holderResult.code).toBe(0)
+      expect(holderResult.out).toContain('lock_ready')
+    } finally {
+      await holder.catch(() => null)
+    }
+  },
+)
+
+test(
+  'XP summary and leaderboard include game_clear rewards',
+  { skip: !hasLocalStack },
+  () => {
+    const out = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        ${asRole('learner', ids.learner2)}
+        SELECT 'xp_before=' || (ppg_xp_summary() ->> 'total_xp');
+        SELECT 'lb_before=' || (ppg_xp_leaderboard() ->> 'own_total_xp');
+        ${submit('clear', GAME.chartMatch, CORRECT.chartMatch)}
+        SELECT 'xp_after=' || (ppg_xp_summary() ->> 'total_xp');
+        SELECT 'lb_after=' || (ppg_xp_leaderboard() ->> 'own_total_xp');
+      ROLLBACK;`,
+    )
+    expect(jsonProbe(out, 'clear').reward).toMatchObject({
+      xp_awarded: 10,
+      reason: 'first_clear',
+    })
+    const xpBefore = Number(lineValue(out, 'xp_before'))
+    const xpAfter = Number(lineValue(out, 'xp_after'))
+    const lbBefore = Number(lineValue(out, 'lb_before'))
+    const lbAfter = Number(lineValue(out, 'lb_after'))
+    expect(xpAfter - xpBefore).toBe(10)
+    expect(lbBefore).toBe(xpBefore)
+    expect(lbAfter).toBe(xpAfter)
+  },
+)
+
+test(
+  'Game activity leaves research table content and learner 64110001 local XP baseline unchanged; research export excludes ledger/game data',
+  { skip: !hasLocalStack },
+  () => {
+    const researchTables = [
+      'ppg_pretest_responses',
+      'ppg_posttest_responses',
+      'ppg_posttest_retry_attempts',
+      'ppg_survey_responses',
+      'ppg_chapter_test_attempts',
+      'ppg_module_missions',
+    ]
+    const snapshotParts = [
+      ...researchTables.map((table) => `(SELECT count(*) FROM public.${table})`),
+      ...researchTables.map(
+        (table) =>
+          `coalesce((SELECT md5(coalesce(string_agg(row_to_json(r)::text, '|' ORDER BY row_to_json(r)::text), '')) FROM public.${table} r), '')`,
+      ),
+      `coalesce((SELECT sum(amount)::int FROM public.ppg_xp_ledger WHERE learner_id = '${ids.learner1}'), 0)`,
+      `coalesce((SELECT sum(amount)::int FROM public.ppg_xp_ledger WHERE learner_id = '${ids.learner1}' AND event_type = 'game_clear'), 0)`,
+    ]
+    const snapshot = (label: string) =>
+      `SELECT '${label}=' || concat_ws(':', ${snapshotParts.join(', ')});`
 
     const out = sql(`
       BEGIN;
         ${gateOpen(ids.learner2)}
         ${snapshot('before')}
+        SELECT 'learner1_total_before=' || coalesce((SELECT sum(amount)::int FROM public.ppg_xp_ledger WHERE learner_id = '${ids.learner1}'), 0);
         ${asRole('learner', ids.learner2)}
         ${submit('game1', GAME.chartMatch, CORRECT.chartMatch)}
         ${submit('game2', GAME.textDoctor, CORRECT.textDoctor)}
         ${submit('game3', GAME.timingDirector, CORRECT.timingDirector)}
         RESET ROLE;
         ${snapshot('after')}
+        SELECT 'learner1_total_after=' || coalesce((SELECT sum(amount)::int FROM public.ppg_xp_ledger WHERE learner_id = '${ids.learner1}'), 0);
+        SELECT 'learner1_game_clear=' || coalesce((SELECT sum(amount)::int FROM public.ppg_xp_ledger
+          WHERE learner_id = '${ids.learner1}' AND event_type = 'game_clear'), 0);
         SELECT 'learner1_attempts=' || count(*) FROM public.ppg_game_attempts WHERE learner_id = '${ids.learner1}';
         SELECT 'export_refs_game=' || (pg_get_functiondef('public.ppg_research_export(text)'::regprocedure) ~* 'ppg_game|ppg_xp_ledger')::text;
         ${asRole('teacher', ids.teacher)}
@@ -805,10 +1160,19 @@ test(
     const before = lineValue(out, 'before')
     const after = lineValue(out, 'after')
     expect(before.length).toBeGreaterThan(0)
+    // Counts + per-table row-content md5 hashes + learner1 XP total/game_clear
+    // stay identical in both snapshots.
+    expect(before.split(':')).toHaveLength(researchTables.length * 2 + 2)
     expect(after).toBe(before)
-    // learner 64110001 kept its exact XP total and got no arcade attempts/XP.
-    expect(before.split(':').slice(-1)).toEqual(['0'])
-    expect(after.split(':').slice(-1)).toEqual(['0'])
+    // Learner 64110001 local seed baseline is 0 XP (the production invariant of
+    // 2300 XP is documented separately and is not asserted locally unless this
+    // database is seeded to match production). The arcade run must leave it
+    // unchanged and give learner1 no attempts/game_clear XP.
+    expect(lineValue(out, 'learner1_total_before')).toBe('0')
+    expect(lineValue(out, 'learner1_total_after')).toBe('0')
+    expect(lineValue(out, 'learner1_game_clear')).toBe('0')
+    expect(before.split(':').slice(-2)).toEqual(['0', '0'])
+    expect(after.split(':').slice(-2)).toEqual(['0', '0'])
     expect(lineValue(out, 'learner1_attempts')).toBe('0')
     expect(lineValue(out, 'export_refs_game')).toBe('false')
     expect(lineValue(out, 'export_text')).toBe('true')

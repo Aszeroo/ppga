@@ -37,6 +37,12 @@ the checks are enforced in CI with `--strict`:
     legacy `2026.09.1` one-item sample is out of scope; a version is CAI when
     its version differs from that sample, its item count differs, or an item
     carries a `chapter_key`.
+  * Learning Arcade rows are scanned too: `ppg_games` (title_th,
+    description_th), `ppg_game_items` (prompt_th, explanation_th) and the
+    nested payload JSON strings. Game-shape checks verify unique non-empty
+    option/card keys, choice `check_answer_key` matches an option key,
+    `order_up` answer keys cover each card key exactly once, payloads carry no
+    answer-key/explanation fields, and no seed-marker shapes remain.
   * A static scan rejects learner-readable RPC projections that expose
     `is_correct`, `answer_key` or `check_answer_key` (the discipline
     `test/unit/chapterTestGuard.test.ts` pins for the chapter bank).
@@ -110,6 +116,14 @@ CONTENT_TABLES = {
         ["lesson_key", "step_order_index", "option_key"],
         ["option_th"],
     ),
+    "ppg_games": (["game_key"], ["title_th", "description_th"]),
+    "ppg_game_items": (["game_key", "order_index"], ["prompt_th", "explanation_th"]),
+}
+
+# Content tables whose Thai copy also rides inside a jsonb column. Game item
+# payloads carry the mock slide/options/cards shown to the learner.
+JSON_CONTENT_TABLES = {
+    "ppg_game_items": (["game_key", "order_index"], "payload"),
 }
 
 # Instrument tables: the Thai copy rides inside the `items` jsonb.
@@ -118,6 +132,15 @@ INSTRUMENT_TABLES = {
     "ppg_posttest_instruments": (["version"], "items"),
     "ppg_survey_instruments": (["version"], "items"),
 }
+
+# Learning Arcade game-shape checks (GAME-04 / D7 content review).
+GAME_TEMPLATES = ("slide_doctor", "quick_match", "order_up", "scenario_branch")
+CHOICE_TEMPLATES = ("slide_doctor", "quick_match", "scenario_branch")
+FORBIDDEN_PAYLOAD_KEY_RE = re.compile(
+    r"check_answer_key|answer_key|explanation_th|is_correct|correct_answer",
+    re.IGNORECASE,
+)
+GAME_ANSWER_KEY_RE = re.compile(r"^[a-z0-9]+(?:,[a-z0-9]+)*$")
 
 # The seed-marker shapes (case-insensitive), matching the seam's POSIX
 # classes: placeholder-02 / placeholder question / option-a (placeholder…
@@ -192,10 +215,8 @@ def check_row(source, table, pk, row):
     return findings
 
 
-def check_instrument_row(source, table, row):
+def check_json_column(source, table, pk, column, row):
     findings = []
-    pk = INSTRUMENT_TABLES[table][0]
-    _, column = INSTRUMENT_TABLES[table]
     key = ", ".join(str(row.get(k)) for k in pk)
     value = row.get(column)
     if not isinstance(value, str) or not value:
@@ -215,6 +236,12 @@ def check_instrument_row(source, table, row):
                 f"{reason}: {text!r}"
             )
     return findings
+
+
+def check_instrument_row(source, table, row):
+    pk = INSTRUMENT_TABLES[table][0]
+    _, column = INSTRUMENT_TABLES[table]
+    return check_json_column(source, table, pk, column, row)
 
 
 # ---------------------------------------------------------------------------
@@ -698,6 +725,16 @@ def scan_live(migrations_dir: Path):
             row = dict(zip(pk + columns, raw))
             scanned += sum(1 for c in columns if row.get(c))
             findings.extend(check_row(source, table, pk, row))
+    for table, (pk, column) in JSON_CONTENT_TABLES.items():
+        selected = ", ".join(f"coalesce({c}::text, '')" for c in pk)
+        rows = psql_rows(f"select {selected}, {column}::text from public.{table};")
+        for raw in rows:
+            if len(raw) != len(pk) + 1:
+                continue
+            row = dict(zip(pk, raw[:-1]))
+            row[column] = raw[-1]
+            scanned += 1
+            findings.extend(check_json_column(source, table, pk, column, row))
     for table, (pk, column) in INSTRUMENT_TABLES.items():
         rows = psql_rows(f"select {', '.join(pk)}, {column}::text from public.{table};")
         for raw in rows:
@@ -723,6 +760,11 @@ def scan_replay(migrations_dir: Path):
             if all(row.get(k) is not None for k in pk):
                 scanned += sum(1 for c in columns if row.get(c))
                 findings.extend(check_row(source, table, pk, row))
+    for table, (pk, column) in JSON_CONTENT_TABLES.items():
+        for row in state.get(table, {}).values():
+            if all(row.get(k) is not None for k in pk):
+                scanned += 1
+                findings.extend(check_json_column(source, table, pk, column, row))
     for table, (pk, column) in INSTRUMENT_TABLES.items():
         for row in state.get(table, {}).values():
             if all(row.get(k) is not None for k in pk):
@@ -812,6 +854,8 @@ def empty_model():
         "bank": [],
         "steps": [],
         "step_options": [],
+        "games": [],
+        "game_items": [],
         "instruments": {"pretest": [], "posttest": []},
     }
 
@@ -871,6 +915,28 @@ def model_from_replay(state):
             "option_key": row.get("option_key"),
         }
         for row in state.get("ppg_lesson_step_options", {}).values()
+    ]
+    model["games"] = [
+        {
+            "game_key": row.get("game_key"),
+            "chapter_key": row.get("chapter_key"),
+            "template": row.get("template"),
+            "publication_state": row.get("publication_state"),
+            "title_th": row.get("title_th"),
+            "description_th": row.get("description_th"),
+        }
+        for row in state.get("ppg_games", {}).values()
+    ]
+    model["game_items"] = [
+        {
+            "game_key": row.get("game_key"),
+            "order_index": normalize_int(row.get("order_index")),
+            "prompt_th": row.get("prompt_th"),
+            "payload": row.get("payload"),
+            "check_answer_key": row.get("check_answer_key"),
+            "explanation_th": row.get("explanation_th"),
+        }
+        for row in state.get("ppg_game_items", {}).values()
     ]
     for logical, table in (
         ("pretest", "ppg_pretest_instruments"),
@@ -960,6 +1026,41 @@ def model_from_live():
         }
         for raw in step_options
         if len(raw) == 3
+    ]
+    games = psql_rows(
+        "select game_key, chapter_key, template, publication_state, "
+        "coalesce(title_th, ''), coalesce(description_th, '') "
+        "from public.ppg_games;"
+    )
+    model["games"] = [
+        {
+            "game_key": raw[0],
+            "chapter_key": raw[1],
+            "template": raw[2],
+            "publication_state": raw[3],
+            "title_th": raw[4],
+            "description_th": raw[5],
+        }
+        for raw in games
+        if len(raw) == 6
+    ]
+    game_items = psql_rows(
+        "select game_key, order_index, coalesce(prompt_th, ''), "
+        "payload::text, coalesce(check_answer_key, ''), "
+        "coalesce(explanation_th, '') "
+        "from public.ppg_game_items;"
+    )
+    model["game_items"] = [
+        {
+            "game_key": raw[0],
+            "order_index": normalize_int(raw[1]),
+            "prompt_th": raw[2],
+            "payload": raw[3],
+            "check_answer_key": raw[4],
+            "explanation_th": raw[5],
+        }
+        for raw in game_items
+        if len(raw) == 6
     ]
     for logical, table in (
         ("pretest", "ppg_pretest_instruments"),
@@ -1381,6 +1482,284 @@ def check_instruments(model, source):
     return findings, pendings, checked
 
 
+# ---------------------------------------------------------------------------
+# Learning Arcade game content checks (GAME-04 / D7)
+# ---------------------------------------------------------------------------
+
+
+def walk_json_keys(node, path=()):
+    if isinstance(node, dict):
+        for key, child in node.items():
+            yield ".".join(path + (str(key),)), str(key)
+            yield from walk_json_keys(child, path + (str(key),))
+    elif isinstance(node, list):
+        for index, child in enumerate(node):
+            yield from walk_json_keys(child, path + (str(index),))
+
+
+def parse_game_payload(raw):
+    if isinstance(raw, dict):
+        return raw, None
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw), None
+        except json.JSONDecodeError as exc:
+            return None, str(exc)
+    return None, "missing payload"
+
+
+def nonempty_str(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def option_keys_valid(entries, label, source, common, findings, minimum=2, maximum=10):
+    if not isinstance(entries, list):
+        findings.append(
+            f"FAILED {source}: {common} column={label} value=not-an-array: "
+            f"{label} must be an array"
+        )
+        return []
+    if not minimum <= len(entries) <= maximum:
+        findings.append(
+            f"FAILED {source}: {common} column={label} value={len(entries)}: "
+            f"{label} must contain {minimum}-{maximum} entries"
+        )
+    keys = []
+    for index, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict):
+            findings.append(
+                f"FAILED {source}: {common} column={label}[{index}] value=not-an-object: "
+                f"each entry needs key and text_th"
+            )
+            continue
+        key = entry.get("key")
+        text = entry.get("text_th")
+        if not nonempty_str(key):
+            findings.append(
+                f"FAILED {source}: {common} column={label}[{index}].key value={key!r}: "
+                "key must be a non-empty string"
+            )
+        else:
+            keys.append(key)
+        if not nonempty_str(text):
+            findings.append(
+                f"FAILED {source}: {common} column={label}[{index}].text_th value={text!r}: "
+                "text_th must be a non-empty string"
+            )
+    if len(keys) != len(set(keys)):
+        duplicates = sorted({key for key in keys if keys.count(key) > 1})
+        findings.append(
+            f"FAILED {source}: {common} column={label} value={','.join(duplicates)}: "
+            f"{label} keys must be unique"
+        )
+    return keys
+
+
+def check_game_item(game_key, template, item, source):
+    findings = []
+    order = item.get("order_index")
+    common = f"game={game_key} item={order}"
+    if not nonempty_str(item.get("prompt_th")):
+        findings.append(
+            f"FAILED {source}: {common} column=prompt_th value=empty: "
+            "prompt_th must be a non-empty string"
+        )
+    if not nonempty_str(item.get("explanation_th")):
+        findings.append(
+            f"FAILED {source}: {common} column=explanation_th value=empty: "
+            "explanation_th must be a non-empty string"
+        )
+    if not isinstance(order, int) or not 1 <= order <= 50:
+        findings.append(
+            f"FAILED {source}: {common} column=order_index value={order!r}: "
+            "order_index must be 1-50"
+        )
+    payload, payload_error = parse_game_payload(item.get("payload"))
+    if payload is None:
+        findings.append(
+            f"FAILED {source}: {common} column=payload value=invalid-json: "
+            f"{payload_error or 'payload must be a JSON object'}"
+        )
+        return findings
+    if not isinstance(payload, dict):
+        findings.append(
+            f"FAILED {source}: {common} column=payload value=not-an-object: "
+            "payload must be a JSON object"
+        )
+        return findings
+    for key_path, key in walk_json_keys(payload):
+        if FORBIDDEN_PAYLOAD_KEY_RE.search(key):
+            findings.append(
+                f"FAILED {source}: {common} column=payload.{key_path} value=forbidden-field: "
+                "payload must not contain answer-key or explanation fields"
+            )
+    answer_key = item.get("check_answer_key")
+    if not nonempty_str(answer_key):
+        findings.append(
+            f"FAILED {source}: {common} column=check_answer_key value=empty: "
+            "check_answer_key must be a non-empty string"
+        )
+        return findings
+
+    if template == "slide_doctor":
+        slide = payload.get("slide")
+        if not isinstance(slide, dict):
+            findings.append(
+                f"FAILED {source}: {common} column=payload.slide value=not-an-object: "
+                "slide_doctor payload needs a slide object"
+            )
+        else:
+            if not nonempty_str(slide.get("title_th")):
+                findings.append(
+                    f"FAILED {source}: {common} column=payload.slide.title_th "
+                    f"value={slide.get('title_th')!r}: slide title_th must be non-empty"
+                )
+            lines = slide.get("lines")
+            if (
+                not isinstance(lines, list)
+                or not lines
+                or not all(nonempty_str(line) for line in lines)
+            ):
+                findings.append(
+                    f"FAILED {source}: {common} column=payload.slide.lines "
+                    "value=invalid: slide lines must be a non-empty array of non-empty strings"
+                )
+
+    if template in CHOICE_TEMPLATES:
+        keys = option_keys_valid(
+            payload.get("options"),
+            "options",
+            source,
+            common,
+            findings,
+            minimum=2,
+            maximum=10,
+        )
+        if answer_key not in keys:
+            findings.append(
+                f"FAILED {source}: {common} column=check_answer_key "
+                f"value={answer_key!r}: the answer key must match one of "
+                "the option keys"
+            )
+
+    if template == "order_up":
+        keys = option_keys_valid(
+            payload.get("cards"),
+            "cards",
+            source,
+            common,
+            findings,
+            minimum=2,
+            maximum=50,
+        )
+        if GAME_ANSWER_KEY_RE.fullmatch(answer_key) is None:
+            findings.append(
+                f"FAILED {source}: {common} column=check_answer_key "
+                f"value={answer_key!r}: order_up answer key must be a comma-joined "
+                "key sequence with no spaces or empty tokens"
+            )
+        else:
+            tokens = answer_key.split(",")
+            if len(tokens) != len(set(tokens)):
+                findings.append(
+                    f"FAILED {source}: {common} column=check_answer_key "
+                    f"value={answer_key!r}: order_up answer key repeats a card key"
+                )
+            unknown = sorted(set(tokens) - set(keys))
+            missing = sorted(set(keys) - set(tokens))
+            if unknown:
+                findings.append(
+                    f"FAILED {source}: {common} column=check_answer_key "
+                    f"value={answer_key!r}: unknown card keys {','.join(unknown)}"
+                )
+            if missing:
+                findings.append(
+                    f"FAILED {source}: {common} column=check_answer_key "
+                    f"value={answer_key!r}: missing card keys {','.join(missing)}"
+                )
+            if len(tokens) == len(keys) and set(tokens) == set(keys) and not unknown and not missing:
+                pass
+            elif not unknown and not missing and len(tokens) != len(keys):
+                findings.append(
+                    f"FAILED {source}: {common} column=check_answer_key "
+                    f"value={answer_key!r}: answer key must cover each card key once"
+                )
+    return findings
+
+
+def check_games(model, source):
+    findings = []
+    pendings = []
+    checked = 0
+    known_chapters = set(model["chapters"])
+    games_by_key = {}
+    for game in model["games"]:
+        key = game.get("game_key")
+        if not nonempty_str(key):
+            findings.append(
+                f"FAILED {source}: game=(missing) column=game_key value={key!r}: "
+                "game_key must be a non-empty string"
+            )
+            continue
+        games_by_key[key] = game
+        common = f"game={key}"
+        template = game.get("template")
+        if template not in GAME_TEMPLATES:
+            findings.append(
+                f"FAILED {source}: {common} column=template value={template!r}: "
+                f"template must be one of {'|'.join(GAME_TEMPLATES)}"
+            )
+        chapter_key = game.get("chapter_key")
+        if not CHAPTER_KEY_RE.fullmatch(str(chapter_key or "")):
+            findings.append(
+                f"FAILED {source}: {common} column=chapter_key value={chapter_key!r}: "
+                "chapter_key must look like chapter-NN"
+            )
+        elif known_chapters and chapter_key not in known_chapters:
+            findings.append(
+                f"FAILED {source}: {common} column=chapter_key value={chapter_key!r}: "
+                "chapter_key names a chapter that is not in the course"
+            )
+        if game.get("publication_state") not in ("draft", "published", "archived"):
+            findings.append(
+                f"FAILED {source}: {common} column=publication_state "
+                f"value={game.get('publication_state')!r}: must be draft|published|archived"
+            )
+        if not nonempty_str(game.get("title_th")):
+            findings.append(
+                f"FAILED {source}: {common} column=title_th value=empty: "
+                "title_th must be a non-empty string"
+            )
+        if not nonempty_str(game.get("description_th")):
+            findings.append(
+                f"FAILED {source}: {common} column=description_th value=empty: "
+                "description_th must be a non-empty string"
+            )
+        checked += 1
+
+    items_by_game = {}
+    for item in model["game_items"]:
+        items_by_game.setdefault(item.get("game_key"), []).append(item)
+    for game_key, items in sorted(items_by_game.items(), key=lambda entry: str(entry[0])):
+        if game_key not in games_by_key:
+            findings.append(
+                f"FAILED {source}: game={game_key} item=- column=game_key: "
+                "game item rows exist without a ppg_games row"
+            )
+            continue
+        template = games_by_key[game_key].get("template")
+        orders = [item.get("order_index") for item in items]
+        if len(orders) != len(set(orders)):
+            findings.append(
+                f"FAILED {source}: game={game_key} column=order_index: "
+                "game item order_index values must be unique"
+            )
+        checked += 1
+        for item in sorted(items, key=lambda row: str(row.get("order_index"))):
+            findings.extend(check_game_item(game_key, template, item, source))
+    return findings, pendings, checked
+
+
 def blueprint_findings(model, source):
     findings = []
     pendings = []
@@ -1390,6 +1769,7 @@ def blueprint_findings(model, source):
         check_missions,
         check_mini_checks,
         check_instruments,
+        check_games,
     ):
         found, pending, count = checker(model, source)
         findings.extend(found)

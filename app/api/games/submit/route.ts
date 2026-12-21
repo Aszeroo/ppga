@@ -3,7 +3,12 @@ import { NextRequest } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
 import { jsonNoStore } from '../../../../lib/apiResponse'
 import { z } from '../../../../lib/zodSafe'
-import type { GameSubmitError, GameSubmitResult } from '../../../../lib/games'
+import {
+  GAME_MAX_ANSWER_KEYS,
+  GAME_MAX_ANSWER_LENGTH,
+  type GameSubmitError,
+  type GameSubmitResult,
+} from '../../../../lib/games'
 import { submitGame } from '../../../../lib/sup/games'
 
 /**
@@ -17,10 +22,22 @@ import { submitGame } from '../../../../lib/sup/games'
  */
 export const dynamic = 'force-dynamic'
 
+const answersSchema = z
+  .record(z.string(), z.string().min(1).max(GAME_MAX_ANSWER_LENGTH))
+  .refine((answers) => Object.keys(answers).length <= GAME_MAX_ANSWER_KEYS, {
+    message: 'too_many_answers',
+  })
+  .refine((answers) => Object.keys(answers).every((key) => /^\d+$/.test(key)), {
+    message: 'invalid_answer_key',
+  })
+  .refine((answers) => Object.values(answers).every((value) => value.trim().length > 0), {
+    message: 'blank_answer',
+  })
+
 const bodySchema = z
   .object({
     game_key: z.string().regex(/^[a-z0-9][a-z0-9-]{2,63}$/),
-    answers: z.record(z.string(), z.string().min(1).max(512)),
+    answers: answersSchema,
     mode: z.enum(['practice', 'challenge']).optional(),
     duration_ms: z.number().int().min(0).max(2147483647).nullable().optional(),
   })

@@ -23,26 +23,16 @@ interface QueryResult {
 }
 
 function fakeClient(result: QueryResult, hasSession = true) {
-  const calls: Array<[string, ...unknown[]]> = []
-  const query: Record<string, unknown> = {}
-  for (const method of ['select', 'eq', 'order', 'limit']) {
-    query[method] = (...args: unknown[]) => {
-      calls.push([method, ...args])
-      return query
-    }
-  }
-  query.then = (resolve: (value: QueryResult) => unknown, reject: (reason: unknown) => unknown) =>
-    Promise.resolve(result).then(resolve, reject)
-  const from = vi.fn(() => query)
+  const rpc = vi.fn().mockResolvedValue(result)
   const sup = {
     auth: {
       getSession: vi.fn().mockResolvedValue({
         data: { session: hasSession ? { access_token: 'token' } : null },
       }),
     },
-    from,
+    rpc,
   }
-  return { sup, calls, from }
+  return { sup, rpc }
 }
 
 const row = {
@@ -79,7 +69,7 @@ test('readPublishedGameForChapter maps missing configuration, missing session an
     status: 'unauthorized',
     detail: 'unauthorized',
   })
-  expect(noSession.from).not.toHaveBeenCalled()
+  expect(noSession.rpc).not.toHaveBeenCalled()
 
   console.error = vi.fn()
   const denied = fakeClient({ data: null, error: { message: 'permission denied' } })
@@ -97,22 +87,16 @@ test('readPublishedGameForChapter maps missing configuration, missing session an
   })
 })
 
-test('readPublishedGameForChapter selects published RLS rows for the chapter and maps the first valid game', async () => {
+test('readPublishedGameForChapter reads the availability-filtered catalog RPC for the chapter and maps the first valid game', async () => {
   const client = fakeClient({ data: [row], error: null })
   createSupaSessionClient.mockResolvedValueOnce(client.sup)
   await expect(readPublishedGameForChapter('chapter-04')).resolves.toEqual({
     status: 'ok',
     game: row,
   })
-  expect(client.from).toHaveBeenCalledWith('ppg_games')
-  expect(client.calls).toContainEqual([
-    'select',
-    'game_key, chapter_key, template, title_th, description_th',
-  ])
-  expect(client.calls).toContainEqual(['eq', 'publication_state', 'published'])
-  expect(client.calls).toContainEqual(['eq', 'chapter_key', 'chapter-04'])
-  expect(client.calls).toContainEqual(['order', 'order_index', { ascending: true }])
-  expect(client.calls).toContainEqual(['limit', 1])
+  expect(client.rpc).toHaveBeenCalledWith('ppg_game_catalog', {
+    p_chapter_key: 'chapter-04',
+  })
 })
 
 test('readPublishedGameForChapter returns empty when there is no valid published game', async () => {
@@ -134,7 +118,7 @@ test('readPublishedGameForChapter returns empty when there is no valid published
   })
 })
 
-test('listPublishedGames returns every published valid game in catalog order', async () => {
+test('listPublishedGames reads the full availability-filtered catalog RPC in catalog order', async () => {
   const second = {
     ...row,
     game_key: 'chapter-06-chart-match',
@@ -147,10 +131,9 @@ test('listPublishedGames returns every published valid game in catalog order', a
     status: 'ok',
     games: [row, second],
   })
-  expect(client.from).toHaveBeenCalledWith('ppg_games')
-  expect(client.calls).toContainEqual(['eq', 'publication_state', 'published'])
-  expect(client.calls).toContainEqual(['order', 'order_index', { ascending: true }])
-  expect(client.calls).toContainEqual(['order', 'game_key', { ascending: true }])
+  expect(client.rpc).toHaveBeenCalledWith('ppg_game_catalog', {
+    p_chapter_key: null,
+  })
 })
 
 test('listPublishedGames maps empty, unauthorized and error states', async () => {

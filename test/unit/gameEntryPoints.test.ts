@@ -282,8 +282,8 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(guard).toContain('validateGameStart')
   const catalog = read('lib/sup/gameCatalog.ts')
   expect(catalog.startsWith("import 'server-only'")).toBe(true)
-  expect(catalog).toContain("from('ppg_games')")
-  expect(catalog).toContain("eq('publication_state', 'published')")
+  expect(catalog).toContain("rpc('ppg_game_catalog'")
+  expect(catalog).toContain('p_chapter_key')
 })
 
 test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, reduced motion, forced-colors and responsive', () => {

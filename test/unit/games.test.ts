@@ -149,7 +149,19 @@ test('readGameStart maps missing configuration, missing session, success and fai
       title_th: 'title',
       description_th: 'desc',
     },
-    items: [{ order_index: 1, prompt_th: 'prompt', payload: { options: [] } }],
+    items: [
+      {
+        order_index: 1,
+        prompt_th: 'prompt',
+        payload: {
+          slide: { title_th: 'title', lines: ['line'] },
+          options: [
+            { key: 'a', text_th: 'one' },
+            { key: 'b', text_th: 'two' },
+          ],
+        },
+      },
+    ],
     best: { score: 0, stars: 0 },
     attempts: 0,
     reward: { xp_per_clear: 10, daily_cap: 50, daily_xp: 0, cleared: false },
@@ -194,6 +206,83 @@ test('readGameStart maps missing configuration, missing session, success and fai
   })
 })
 
+test('readGameStart deep-validates game metadata, item payload shape and mismatched keys', async () => {
+  createSupaSessionClient.mockResolvedValue(null)
+  const base = {
+    status: 'ok',
+    game: {
+      game_key: 'chapter-04-text-doctor',
+      chapter_key: 'chapter-04',
+      template: 'slide_doctor',
+      title_th: 'title',
+      description_th: 'desc',
+    },
+    items: [
+      {
+        order_index: 1,
+        prompt_th: 'prompt',
+        payload: {
+          slide: { title_th: 'title', lines: ['line'] },
+          options: [
+            { key: 'a', text_th: 'one' },
+            { key: 'b', text_th: 'two' },
+          ],
+        },
+      },
+    ],
+    best: { score: 0, stars: 0 },
+    attempts: 0,
+    reward: { xp_per_clear: 10, daily_cap: 50, daily_xp: 0, cleared: false },
+  }
+  const variants = [
+    { ...base, game: { ...base.game, game_key: 'chapter-06-chart-match' } },
+    { ...base, game: { ...base.game, template: 'unknown-template' } },
+    {
+      ...base,
+      items: [
+        {
+          ...base.items[0],
+          payload: { ...base.items[0].payload, options: [] },
+        },
+      ],
+    },
+    {
+      ...base,
+      items: [
+        {
+          ...base.items[0],
+          payload: {
+            ...base.items[0].payload,
+            options: [
+              { key: 'a', text_th: 'one' },
+              { key: 'a', text_th: 'duplicate' },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      ...base,
+      items: [
+        {
+          ...base.items[0],
+          payload: { slide: { title_th: 'title', lines: [] }, options: base.items[0].payload.options },
+        },
+      ],
+    },
+    { ...base, reward: { ...base.reward, cleared: 'no' } },
+  ]
+  console.error = vi.fn()
+  for (const variant of variants) {
+    const client = fakeClient({ data: variant, error: null })
+    createSupaSessionClient.mockResolvedValueOnce(client.sup)
+    await expect(readGameStart('chapter-04-text-doctor')).resolves.toEqual({
+      status: 'error',
+      detail: 'error',
+    })
+  }
+})
+
 test('submitGame validates input shape before calling Supabase', async () => {
   createSupaSessionClient.mockResolvedValue(null)
 
@@ -212,6 +301,26 @@ test('submitGame validates input shape before calling Supabase', async () => {
       answers: { '1': 5 } as unknown as Record<string, string>,
     }),
   ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })
+  await expect(
+    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': '' } }),
+  ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })
+  await expect(
+    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': '   ' } }),
+  ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })
+  await expect(
+    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'a'.repeat(513) } }),
+  ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })
+  await expect(
+    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { x: 'a' } }),
+  ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })
+  await expect(
+    submitGame({
+      gameKey: 'chapter-04-text-doctor',
+      answers: Object.fromEntries(
+        Array.from({ length: 51 }, (_, index) => [String(index + 1), 'a']),
+      ),
+    }),
+  ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answers' })
   await expect(
     submitGame({
       gameKey: 'chapter-04-text-doctor',
@@ -256,9 +365,12 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
     total_items: 6,
     longest_streak: 6,
     passed: true,
-    feedback: [
-      { order_index: 1, correct: true, correct_answer: 'b', explanation_th: 'why' },
-    ],
+    feedback: Array.from({ length: 6 }, (_, index) => ({
+      order_index: index + 1,
+      correct: true,
+      correct_answer: 'b',
+      explanation_th: 'why',
+    })),
     best: { score: 1000, stars: 3, is_personal_best: true },
     reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
   }
@@ -308,4 +420,25 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
   await expect(
     submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'b' } }),
   ).resolves.toEqual({ ok: false, status: 'error', detail: 'error' })
+
+  const malformedVariants = [
+    { ...okPayload, feedback: okPayload.feedback.slice(0, 1) },
+    {
+      ...okPayload,
+      feedback: okPayload.feedback.map((entry, index) =>
+        index === 0 ? { ...entry, explanation_th: '' } : entry,
+      ),
+    },
+    { ...okPayload, best: { ...okPayload.best, stars: 0 } },
+    { ...okPayload, reward: { ...okPayload.reward, reason: 'something_else' } },
+    { ...okPayload, reward: { ...okPayload.reward, xp_awarded: 10.5 } },
+    { ...okPayload, accuracy: 2 },
+  ]
+  for (const variant of malformedVariants) {
+    const client = fakeClient({ data: variant, error: null })
+    createSupaSessionClient.mockResolvedValueOnce(client.sup)
+    await expect(
+      submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'b' } }),
+    ).resolves.toEqual({ ok: false, status: 'error', detail: 'error' })
+  }
 })

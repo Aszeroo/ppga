@@ -8,14 +8,15 @@ import { GAME_TEMPLATES, type GameTemplate } from '../games'
 /**
  * Learning Arcade catalog reads (GAME-04 entry points).
  *
- * Plain RLS SELECTs on `ppg_games` through the request's session client:
- * the `ppg_games_select` policy only exposes rows with
- * `publication_state = 'published'` to an active learner/teacher/admin, so
- * draft/archived games never reach a page. The query repeats the published
- * filter so the intent is explicit and the order is deterministic. Answer
- * keys and explanations live in `ppg_game_items` and are never read here;
- * the route page uses `readGameStart` (the gated RPC) for the playable
- * items.
+ * Reads go through the `ppg_game_catalog` RPC on the request's session client:
+ * it exposes a row only when the game is published, its chapter module is
+ * published, the chapter's course is active, and the caller is an active
+ * gated learner or teacher/admin. The `ppg_games_select` RLS policy applies the
+ * same availability rule to direct SELECTs, so draft/archived games, draft or
+ * archived chapters, and inactive courses never reach a page. Chapter unlock
+ * is deliberately NOT required (games are optional practice). Answer keys and
+ * explanations live in `ppg_game_items` and are never read here; the route
+ * page uses `readGameStart` (the gated RPC) for the playable items.
  */
 
 export interface GameCatalogRow {
@@ -41,7 +42,6 @@ export interface GameCatalogState {
   games?: GameCatalogRow[]
 }
 
-const GAME_COLUMNS = 'game_key, chapter_key, template, title_th, description_th'
 const TEMPLATE_SET = new Set<string>(GAME_TEMPLATES)
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -82,21 +82,20 @@ function mapReadError(message: string): GameCatalogState {
   return { status: 'error', detail: 'error' }
 }
 
-/** The published game mapped to one chapter (lowest order_index wins). */
+/**
+ * The playable game mapped to one chapter (lowest order_index wins). The RPC
+ * already filters published game + published chapter + active course and
+ * orders deterministically; the row is re-validated here before it reaches UI.
+ */
 export async function readPublishedGameForChapter(chapterKey: string): Promise<GameCatalogState> {
   if (!isChapterKey(chapterKey)) return { status: 'empty', detail: 'invalid_chapter_key' }
 
   const ready = await readyClient()
   if (!ready.ok) return ready.state
 
-  const { data, error } = await ready.sup
-    .from('ppg_games')
-    .select(GAME_COLUMNS)
-    .eq('publication_state', 'published')
-    .eq('chapter_key', chapterKey)
-    .order('order_index', { ascending: true })
-    .order('game_key', { ascending: true })
-    .limit(1)
+  const { data, error } = await ready.sup.rpc('ppg_game_catalog', {
+    p_chapter_key: chapterKey,
+  } as never)
 
   if (error) return mapReadError(error.message)
   const rows = Array.isArray(data) ? data : []
@@ -105,17 +104,14 @@ export async function readPublishedGameForChapter(chapterKey: string): Promise<G
   return { status: 'ok', game }
 }
 
-/** Every published game in catalog order (dashboard arcade section). */
+/** Every playable game in catalog order (dashboard arcade section). */
 export async function listPublishedGames(): Promise<GameCatalogState> {
   const ready = await readyClient()
   if (!ready.ok) return ready.state
 
-  const { data, error } = await ready.sup
-    .from('ppg_games')
-    .select(GAME_COLUMNS)
-    .eq('publication_state', 'published')
-    .order('order_index', { ascending: true })
-    .order('game_key', { ascending: true })
+  const { data, error } = await ready.sup.rpc('ppg_game_catalog', {
+    p_chapter_key: null,
+  } as never)
 
   if (error) return mapReadError(error.message)
   const rows = Array.isArray(data) ? data : []

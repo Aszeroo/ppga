@@ -23,8 +23,16 @@
 --     only their own rows; teacher/admin may select for future summaries.
 --   * The RPCs require an active learner session (ppg_caller_role) AND the
 --     learner content gate (ppg_learner_gated). Teacher/admin, revoked
---     sessions, and ungated learners are denied; unpublished games are
---     indistinguishable from missing games.
+--     sessions, and ungated learners are denied.
+--   * A game is playable only while the game is published, its chapter
+--     module is published, and the chapter's course is active. This mirrors
+--     ppg_chapter_test_state but is independent of chapter unlock: practice
+--     games do not require the chapter to be unlocked. Any unavailable game
+--     (draft/archived/missing chapter/course inactive) is indistinguishable
+--     from a missing game (not_found / game_not_found).
+--   * The catalog RLS policy and the catalog RPC apply the same availability
+--     rule plus the caller role/gate; ppg_games rows seeded by migrations stay
+--     draft until a separate owner-approved publication step after D7 review.
 -- ============================================================================
 
 set search_path = public, auth;
@@ -62,7 +70,7 @@ comment on table public.ppg_games is
 comment on column public.ppg_games.template is
   'Reusable game template: slide_doctor | quick_match | order_up | scenario_branch. The server scorer validates answers against each item payload shape.';
 comment on column public.ppg_games.publication_state is
-  'draft | published | archived. Only published games are visible to roles and playable through the RPCs; draft/archived answer as not_found.';
+  'draft | published | archived. Only published games whose chapter is published and course active are visible/playable; migrations seed draft rows until an owner-approved publication step after D7 review. Draft/archived/unavailable games answer as not_found.';
 
 -- ----------------------------------------------------------------------------
 -- 2. Server-only items (answer keys + explanations).
@@ -158,8 +166,88 @@ comment on column public.ppg_xp_ledger.event_type is
   'PPGA #10/#76/#141 + teacher request + Phase 3 D8 provisional: the awardable events — self_check_pass (+50, legacy content), knowledge_mission_pass (+100), practical_approval (+150, legacy), final_project (+300, legacy), chapter_posttest_pass (+200), final_test_pass (+400), lesson_read (+20 once per lesson), attendance_present (+10 per attended session), attendance_early (+5 when present and early), behavior_award (+5/+10 per session), early_submission (+5 when present and work submitted early), game_clear (+10 once per arcade game, 50 XP daily cap). Research instruments award nothing.';
 
 -- ----------------------------------------------------------------------------
--- 5. RLS + table privileges.
+-- 5. Availability rule, catalog read, RLS + table privileges.
 -- ----------------------------------------------------------------------------
+-- Shared availability rule: published game + published chapter module +
+-- active course. Independent of chapter unlock (practice games are optional
+-- and stay open even when the chapter itself is locked). Security definer so
+-- the RLS policy and the RPCs do not depend on the chapter-unlock/lesson RLS
+-- policies of ppg_modules/ppg_courses.
+create or replace function public.ppg_game_catalog_available(p_game_key text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, auth
+as $$
+  select exists (
+    select 1
+      from public.ppg_games g
+      join public.ppg_modules m on m.module_key = g.chapter_key
+      join public.ppg_courses c on c.course_key = m.course_key
+     where g.game_key = p_game_key
+       and g.publication_state = 'published'
+       and m.publication_state = 'published'
+       and c.is_active
+  );
+$$;
+
+revoke execute on function public.ppg_game_catalog_available(text)
+  from public, anon, authenticated, authenticator, supabase_auth_admin;
+grant execute on function public.ppg_game_catalog_available(text)
+  to authenticated, service_role;
+
+comment on function public.ppg_game_catalog_available(text) is
+  'Learning Arcade availability rule: the game row is published, its chapter module is published, and the chapter''s course is active. Independent of chapter unlock; callers apply role and learner-gate checks separately.';
+
+-- Catalog read for the learner/staff UI: the same availability rule as RLS,
+-- returning catalog columns only (never items/answer keys). p_chapter_key is
+-- null for the full catalog or chapter-NN for one chapter.
+create or replace function public.ppg_game_catalog(p_chapter_key text default null)
+returns table (
+  game_key text,
+  chapter_key text,
+  template text,
+  title_th text,
+  description_th text
+)
+language sql
+stable
+security definer
+set search_path = public, auth
+as $$
+  select g.game_key, g.chapter_key, g.template, g.title_th, g.description_th
+    from public.ppg_games g
+    join public.ppg_modules m on m.module_key = g.chapter_key
+    join public.ppg_courses c on c.course_key = m.course_key
+   where (
+           public.ppg_caller_role() in ('teacher', 'admin')
+           or (
+             public.ppg_caller_role() = 'learner'
+             and public.ppg_learner_gated(auth.uid())
+           )
+         )
+     and g.publication_state = 'published'
+     and m.publication_state = 'published'
+     and c.is_active
+     and (
+           p_chapter_key is null
+           or (
+             p_chapter_key ~ '^chapter-[0-9]{2}$'
+             and g.chapter_key = p_chapter_key
+           )
+         )
+   order by g.order_index asc, g.game_key asc;
+$$;
+
+revoke execute on function public.ppg_game_catalog(text)
+  from public, anon, authenticator, supabase_auth_admin;
+grant execute on function public.ppg_game_catalog(text)
+  to authenticated, service_role;
+
+comment on function public.ppg_game_catalog(text) is
+  'Learning Arcade catalog read: published games whose chapter is published and course active, for an active learner (gated) or teacher/admin. Optional p_chapter_key filters to chapter-NN; rows are ordered by order_index, game_key.';
+
 alter table public.ppg_games enable row level security;
 alter table public.ppg_game_items enable row level security;
 alter table public.ppg_game_attempts enable row level security;
@@ -175,15 +263,23 @@ revoke all on table public.ppg_game_attempts from public, anon, authenticated, a
 grant select on table public.ppg_game_attempts to authenticated;
 grant all on table public.ppg_game_attempts to service_role;
 
--- Catalog: only published games are visible to an active role. A revoked
--- session resolves ppg_caller_role() = 'none' and matches nothing.
+-- Catalog: visible only when the game is playable (published game + published
+-- chapter + active course) and the caller is an active gated learner or staff.
+-- A revoked session resolves ppg_caller_role() = 'none' and matches nothing.
 drop policy if exists ppg_games_select on public.ppg_games;
 create policy ppg_games_select on public.ppg_games
   for select
   to authenticated
   using (
     publication_state = 'published'
-    and public.ppg_caller_role() in ('learner', 'teacher', 'admin')
+    and public.ppg_game_catalog_available(game_key)
+    and (
+      public.ppg_caller_role() in ('teacher', 'admin')
+      or (
+        public.ppg_caller_role() = 'learner'
+        and public.ppg_learner_gated(auth.uid())
+      )
+    )
   );
 
 -- No policies on ppg_game_items: RLS denies every row; the table is only
@@ -263,6 +359,10 @@ begin
 
   if p_game_key is null or btrim(p_game_key) = '' or p_game_key !~ '^[a-z0-9][a-z0-9-]{2,63}$' then
     return jsonb_build_object('status', 'invalid_input', 'detail', 'invalid_game_key');
+  end if;
+
+  if not public.ppg_game_catalog_available(p_game_key) then
+    return jsonb_build_object('status', 'not_found', 'detail', 'game_not_found');
   end if;
 
   select g.*
@@ -350,7 +450,7 @@ grant execute on function public.ppg_game_start(text)
   to authenticated, service_role;
 
 comment on function public.ppg_game_start(text) is
-  'Phase 3 GAME-02: gated learner start payload for a published arcade game. Returns the catalog row, items with client-safe payloads only (NO check_answer_key and NO explanation_th), personal best, attempt count and reward state. Teacher/admin, revoked sessions and ungated learners are denied; draft/archived games answer not_found.';
+  'Phase 3 GAME-02: gated learner start payload for a playable arcade game (published game + published chapter + active course, independent of chapter unlock). Returns the catalog row, items with client-safe payloads only (NO check_answer_key and NO explanation_th), personal best, attempt count and reward state. Teacher/admin, revoked sessions and ungated learners are denied; draft/archived games, draft/archived chapters and inactive courses answer not_found.';
 
 -- ----------------------------------------------------------------------------
 -- 8. ppg_game_submit: server-authoritative scoring + idempotent reward.
@@ -398,6 +498,7 @@ declare
   v_xp_awarded integer := 0;
   v_reward_reason text;
   v_rows integer := 0;
+  v_recent_attempts integer := 0;
   v_choice_templates text[] := array['slide_doctor', 'quick_match', 'scenario_branch'];
 begin
   if v_uid is null then
@@ -428,6 +529,26 @@ begin
     return jsonb_build_object('ok', false, 'status', 'invalid_input', 'detail', 'invalid_answers');
   end if;
 
+  -- Bound the answers object before any key/item scans: a game has at most
+  -- 50 items and each answer value is a short option/card string.
+  if (select count(*) from jsonb_object_keys(p_answers)) > 50 then
+    return jsonb_build_object('ok', false, 'status', 'invalid_input', 'detail', 'invalid_answers');
+  end if;
+
+  if exists (
+    select 1
+      from jsonb_each(p_answers) e
+     where jsonb_typeof(e.value) <> 'string'
+        or length(btrim(e.value #>> '{}')) = 0
+        or length(e.value #>> '{}') > 512
+  ) then
+    return jsonb_build_object('ok', false, 'status', 'invalid_input', 'detail', 'invalid_answer_format');
+  end if;
+
+  if not public.ppg_game_catalog_available(p_game_key) then
+    return jsonb_build_object('ok', false, 'status', 'not_found', 'detail', 'game_not_found');
+  end if;
+
   select g.*
     into v_game
     from public.ppg_games g
@@ -444,6 +565,24 @@ begin
 
   if v_total = 0 then
     return jsonb_build_object('ok', false, 'status', 'not_found', 'detail', 'game_empty');
+  end if;
+
+  -- Serialize every submit for this learner (across all games) for this tx,
+  -- so the daily XP cap, attempt rows and reward decision cannot race.
+  perform pg_advisory_xact_lock(
+    hashtextextended('ppg_game_submit:learner:' || v_uid::text, 0)
+  );
+
+  -- Per-learner submission throttle: at most 30 accepted attempts per rolling
+  -- 60 seconds. Checked under the learner lock so concurrent calls agree.
+  select count(*)
+    into v_recent_attempts
+    from public.ppg_game_attempts a
+   where a.learner_id = v_uid
+     and a.created_at > now() - interval '60 seconds';
+
+  if v_recent_attempts >= 30 then
+    return jsonb_build_object('ok', false, 'status', 'too_many_requests', 'detail', 'rate_limited');
   end if;
 
   if exists (
@@ -467,21 +606,6 @@ begin
   ) then
     return jsonb_build_object('ok', false, 'status', 'invalid_input', 'detail', 'unknown_answers');
   end if;
-
-  if exists (
-    select 1
-      from jsonb_each(p_answers) e
-     where jsonb_typeof(e.value) <> 'string'
-        or length(btrim(e.value #>> '{}')) = 0
-        or length(e.value #>> '{}') > 512
-  ) then
-    return jsonb_build_object('ok', false, 'status', 'invalid_input', 'detail', 'invalid_answer_format');
-  end if;
-
-  -- Serialize this learner/game's submit + reward decision for this tx.
-  perform pg_advisory_xact_lock(
-    hashtextextended('ppg_game_submit:' || v_uid::text || ':' || p_game_key, 0)
-  );
 
   for v_item in
     select i.order_index, i.payload, i.check_answer_key, i.explanation_th
@@ -674,4 +798,4 @@ grant execute on function public.ppg_game_submit(text, jsonb, text, integer)
   to authenticated, service_role;
 
 comment on function public.ppg_game_submit(text, jsonb, text, integer) is
-  'Phase 3 GAME-02: server-authoritative arcade scoring + idempotent reward. Requires an active gated learner; validates the answers object (all items, exact item keys, string values, template answer format), ignores any client score, inserts one ppg_game_attempts row, and grants +10 XP only on the first passing (>=600) clear of each game while under the 50 XP/day Asia/Bangkok cap (ledger event_type game_clear, event_ref game_key). Feedback with explanations is returned only in this post-submit response.';
+  'Phase 3 GAME-02: server-authoritative arcade scoring + idempotent reward. Requires an active gated learner and a playable game (published game + published chapter + active course, independent of chapter unlock); bounds answers to <=50 keys and <=512-char values before scanning, throttles to 30 accepted attempts per learner per rolling 60s (too_many_requests/rate_limited), validates the answers object (all items, exact item keys, string values, template answer format), ignores any client score, and serializes per learner with a transaction advisory lock before reading the daily cap or writing attempts/rewards. Inserts one ppg_game_attempts row and grants +10 XP only on the first passing (>=600) clear of each game while under the 50 XP/day Asia/Bangkok cap (ledger event_type game_clear, event_ref game_key). Feedback with explanations is returned only in this post-submit response.';

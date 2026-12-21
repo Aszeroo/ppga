@@ -3,6 +3,9 @@ import 'server-only'
 import { createSupaSessionClient } from './sessionClient'
 import { logUpstreamError, rpcErrorToken } from '../apiErrors'
 import {
+  GAME_MAX_ANSWER_KEYS,
+  GAME_MAX_ANSWER_LENGTH,
+  GAME_TEMPLATES,
   isGameKey,
   type GameMode,
   type GameStartFailureStatus,
@@ -54,33 +57,135 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function isStartOk(value: unknown): value is GameStartOk {
+function isIntInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+const TEMPLATE_SET = new Set<string>(GAME_TEMPLATES)
+const REWARD_REASONS = new Set<string>(['first_clear', 'replay', 'daily_cap', 'not_cleared'])
+const CHAPTER_KEY_RE = /^chapter-\d{2}$/
+
+function isValidOptionList(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length < 2 || value.length > 10) return false
+  const keys = new Set<string>()
+  for (const option of value) {
+    if (!isRecord(option) || !isNonEmptyString(option.key) || !isNonEmptyString(option.text_th))
+      return false
+    if (keys.has(option.key)) return false
+    keys.add(option.key)
+  }
+  return true
+}
+
+function isValidOrderCardList(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length < 2 || value.length > GAME_MAX_ANSWER_KEYS)
+    return false
+  const keys = new Set<string>()
+  for (const card of value) {
+    if (!isRecord(card) || !isNonEmptyString(card.key) || !isNonEmptyString(card.text_th))
+      return false
+    if (keys.has(card.key)) return false
+    keys.add(card.key)
+  }
+  return true
+}
+
+function isValidSlideDoctorPayload(payload: unknown): boolean {
+  if (!isRecord(payload) || !isRecord(payload.slide)) return false
+  const { slide } = payload
+  if (!isNonEmptyString(slide.title_th)) return false
+  if (!Array.isArray(slide.lines) || slide.lines.length === 0 || slide.lines.length > 20)
+    return false
+  if (!slide.lines.every(isNonEmptyString)) return false
+  return isValidOptionList(payload.options)
+}
+
+function isValidPayloadForTemplate(template: string, payload: unknown): boolean {
+  if (!isRecord(payload)) return false
+  if (template === 'slide_doctor') return isValidSlideDoctorPayload(payload)
+  if (template === 'quick_match' || template === 'scenario_branch')
+    return isValidOptionList(payload.options)
+  if (template === 'order_up') return isValidOrderCardList(payload.cards)
+  return false
+}
+
+function isStartOk(value: unknown, expectedGameKey?: string): value is GameStartOk {
   if (!isRecord(value) || value.status !== 'ok') return false
   if (!isRecord(value.game)) return false
-  if (typeof value.game.game_key !== 'string' || typeof value.game.chapter_key !== 'string')
+  const { game } = value
+  if (!isNonEmptyString(game.game_key) || !isGameKey(game.game_key)) return false
+  if (expectedGameKey !== undefined && game.game_key !== expectedGameKey) return false
+  if (!isNonEmptyString(game.chapter_key) || !CHAPTER_KEY_RE.test(game.chapter_key)) return false
+  if (typeof game.template !== 'string' || !TEMPLATE_SET.has(game.template)) return false
+  if (!isNonEmptyString(game.title_th) || !isNonEmptyString(game.description_th)) return false
+  if (!Array.isArray(value.items) || value.items.length === 0 || value.items.length > GAME_MAX_ANSWER_KEYS)
     return false
-  if (typeof value.game.template !== 'string' || typeof value.game.title_th !== 'string')
+  const orderIndexes = new Set<number>()
+  for (const item of value.items) {
+    if (!isRecord(item)) return false
+    if (!isIntInRange(item.order_index, 1, GAME_MAX_ANSWER_KEYS)) return false
+    if (orderIndexes.has(item.order_index)) return false
+    orderIndexes.add(item.order_index)
+    if (!isNonEmptyString(item.prompt_th)) return false
+    if (!isValidPayloadForTemplate(game.template, item.payload)) return false
+  }
+  if (!isRecord(value.best)) return false
+  if (!isIntInRange(value.best.score, 0, 1000) || !isIntInRange(value.best.stars, 0, 3))
     return false
-  if (!Array.isArray(value.items)) return false
-  if (!isRecord(value.best) || !isFiniteNumber(value.best.score) || !isFiniteNumber(value.best.stars))
-    return false
-  if (!isFiniteNumber(value.attempts)) return false
+  if (!isIntInRange(value.attempts, 0, Number.MAX_SAFE_INTEGER)) return false
   if (!isRecord(value.reward)) return false
+  if (
+    !isIntInRange(value.reward.xp_per_clear, 0, 100000) ||
+    !isIntInRange(value.reward.daily_cap, 0, 100000) ||
+    !isIntInRange(value.reward.daily_xp, 0, 100000) ||
+    typeof value.reward.cleared !== 'boolean'
+  )
+    return false
   return true
+}
+
+function isFeedbackEntry(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  return (
+    isIntInRange(value.order_index, 1, GAME_MAX_ANSWER_KEYS) &&
+    typeof value.correct === 'boolean' &&
+    isNonEmptyString(value.correct_answer) &&
+    isNonEmptyString(value.explanation_th)
+  )
 }
 
 function isSubmitOk(value: unknown): value is GameSubmitOk {
   if (!isRecord(value) || value.ok !== true) return false
-  if (!isFiniteNumber(value.score) || !isFiniteNumber(value.accuracy)) return false
-  if (!isFiniteNumber(value.stars) || !isFiniteNumber(value.correct_count)) return false
-  if (!isFiniteNumber(value.total_items) || !isFiniteNumber(value.longest_streak)) return false
+  if (!isIntInRange(value.score, 0, 1000) || !isFiniteNumber(value.accuracy)) return false
+  if (value.accuracy < 0 || value.accuracy > 1) return false
+  if (!isIntInRange(value.stars, 1, 3)) return false
+  if (!isIntInRange(value.total_items, 1, GAME_MAX_ANSWER_KEYS)) return false
+  if (!isIntInRange(value.correct_count, 0, value.total_items)) return false
+  if (!isIntInRange(value.longest_streak, 0, value.total_items)) return false
   if (typeof value.passed !== 'boolean' || !Array.isArray(value.feedback)) return false
+  if (value.feedback.length !== value.total_items) return false
+  const seenOrders = new Set<number>()
+  for (const entry of value.feedback) {
+    if (!isFeedbackEntry(entry)) return false
+    const order = (entry as Record<string, unknown>).order_index as number
+    if (seenOrders.has(order)) return false
+    seenOrders.add(order)
+  }
   if (!isRecord(value.best) || !isRecord(value.reward)) return false
-  if (!isFiniteNumber(value.best.score) || !isFiniteNumber(value.best.stars)) return false
-  if (typeof value.best.is_personal_best !== 'boolean') return false
-  if (!isFiniteNumber(value.reward.xp_awarded) || !isFiniteNumber(value.reward.daily_xp))
+  if (!isIntInRange(value.best.score, 0, 1000) || !isIntInRange(value.best.stars, 1, 3))
     return false
-  if (!isFiniteNumber(value.reward.daily_cap) || typeof value.reward.reason !== 'string')
+  if (typeof value.best.is_personal_best !== 'boolean') return false
+  if (
+    !isIntInRange(value.reward.xp_awarded, 0, 100000) ||
+    !isIntInRange(value.reward.daily_xp, 0, 100000) ||
+    !isIntInRange(value.reward.daily_cap, 0, 100000)
+  )
+    return false
+  if (typeof value.reward.reason !== 'string' || !REWARD_REASONS.has(value.reward.reason))
     return false
   return true
 }
@@ -145,7 +250,7 @@ export async function readGameStart(gameKey: string): Promise<GameStartResult> {
     return mapStartError(error.message)
   }
 
-  if (isStartOk(data)) return data
+  if (isStartOk(data, gameKey)) return data
   if (isRecord(data) && typeof data.status === 'string') {
     const status = START_FAILURE_STATUSES.has(data.status as GameStartFailureStatus)
       ? (data.status as GameStartFailureStatus)
@@ -181,8 +286,16 @@ function validateSubmitInput(
     return { ok: false, status: 'invalid_input', detail: 'invalid_duration' }
   if (!isRecord(input.answers) || Array.isArray(input.answers))
     return { ok: false, status: 'invalid_input', detail: 'invalid_answers' }
-  for (const [key, value] of Object.entries(input.answers)) {
-    if (!/^\d+$/.test(key) || typeof value !== 'string')
+  const entries = Object.entries(input.answers)
+  if (entries.length > GAME_MAX_ANSWER_KEYS)
+    return { ok: false, status: 'invalid_input', detail: 'invalid_answers' }
+  for (const [key, value] of entries) {
+    if (
+      !/^\d+$/.test(key) ||
+      typeof value !== 'string' ||
+      value.length > GAME_MAX_ANSWER_LENGTH ||
+      value.trim().length === 0
+    )
       return { ok: false, status: 'invalid_input', detail: 'invalid_answer_format' }
   }
   return null
