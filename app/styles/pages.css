@@ -850,3 +850,208 @@ a.ppg-work-card:focus-visible {
   }
 }
 
+
+/* ========================================================================
+ * Phase 1 ADMIN-05 / ADMIN-06: provisioning preview + audit console.
+ * Shared utilitarian faces; tokens only, wrapping-safe at 320px.
+ * ====================================================================== */
+
+.ppg-provision-help,
+.ppg-provision-template {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ppg-provision-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+  padding-top: var(--ppg-space-2);
+  border-top: 2px dashed var(--ppg-line);
+}
+
+.ppg-provision-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+}
+
+.ppg-provision-line {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) auto;
+  gap: var(--ppg-space-2);
+  align-items: baseline;
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  overflow-wrap: anywhere;
+}
+
+.ppg-provision-line[data-ppg-provision-line-status="created"] {
+  border-color: var(--ppg-status-success);
+}
+
+.ppg-provision-line[data-ppg-provision-line-status="duplicate"],
+.ppg-provision-line[data-ppg-provision-line-status="malformed"] {
+  border-color: var(--ppg-status-warning);
+}
+
+.ppg-provision-line-id {
+  font-weight: 800;
+  color: var(--ppg-ink);
+  overflow-wrap: anywhere;
+}
+
+.ppg-provision-line-name {
+  min-width: 0;
+  color: var(--ppg-fg-body);
+  overflow-wrap: anywhere;
+}
+
+.ppg-provision-line-status {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-provision-handout-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ppg-space-2) var(--ppg-space-3);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-2);
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  overflow-wrap: anywhere;
+}
+
+.ppg-provision-confirm {
+  border-color: var(--ppg-gold-deep);
+}
+
+.ppg-audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ppg-space-3);
+}
+
+.ppg-audit-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-1);
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.ppg-audit-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-audit-table-wrap {
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ppg-audit-table {
+  min-width: 720px;
+}
+
+.ppg-audit-table td {
+  vertical-align: top;
+}
+
+.ppg-audit-time {
+  white-space: nowrap;
+}
+
+.ppg-audit-action {
+  min-width: 8rem;
+}
+
+.ppg-audit-target {
+  overflow-wrap: anywhere;
+}
+
+.ppg-audit-target-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ppg-audit-detail-cell {
+  min-width: 260px;
+  max-width: 34rem;
+}
+
+.ppg-audit-details {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-1);
+  min-width: 0;
+}
+
+.ppg-audit-detail-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--ppg-space-2);
+  min-width: 0;
+}
+
+.ppg-audit-detail-row dt {
+  font-weight: 700;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-audit-detail-row dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--ppg-fg-body);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ppg-audit-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ppg-space-2) var(--ppg-space-3);
+}
+
+.ppg-audit-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ppg-space-2);
+}
+
+.ppg-audit-page-form {
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .ppg-provision-line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ppg-audit-filter-field {
+    flex-basis: 100%;
+  }
+}

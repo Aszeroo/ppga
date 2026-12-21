@@ -224,3 +224,15 @@ test('QA: admin paths enforce the DB role before rendering (admin only users/aud
   expect(locationPath(adminUsers)).toBeNull()
   expect(rewrittenPath(adminUsers)).toBe('/th/admin/users')
 })
+
+test('ADMIN-06 D3: /health requires a session for anonymous callers and renders for a signed-in learner', async () => {
+  const anon = await middleware(makeRequest('/health'))
+  expect(locationPath(anon)).toBe('/login')
+
+  mockState(learnerState({ consent: true, submitted: true }))
+  const signedIn = await middleware(
+    makeRequest('/health', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(signedIn)).toBeNull()
+  expect(rewrittenPath(signedIn)).toBe('/th/health')
+})

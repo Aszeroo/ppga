@@ -17,7 +17,10 @@ export async function checkDatabaseConnectivity(): Promise<HealthStatus> {
   const supabase = createSupabaseServerClient()
 
   if (!supabase) {
-    return { status: 'not-configured', detail: 'SUP_URL / SUP_SERVICE_ROLE_KEY missing' }
+    // ADMIN-06 (D3): the public /api/health payload stays minimal and never
+    // leaks env-var names or raw column values (`ok`/`true`). The page maps
+    // this status to Thai copy; operators read the status field.
+    return { status: 'not-configured', detail: 'not-configured' }
   }
 
   const { data, error } = await supabase
@@ -26,12 +29,16 @@ export async function checkDatabaseConnectivity(): Promise<HealthStatus> {
     .limit(1)
 
   if (error) {
-    return { status: 'error', detail: error.message }
+    // Do not echo the raw Postgres/Supabase error text on a public endpoint.
+    // Keep the stable `fetch failed` token for an unreachable host because
+    // scripts/verify-production.sh matches it for its runbook hint.
+    const unreachable = /fetch failed|ENOTFOUND|ECONNREFUSED|network/i.test(error.message)
+    return { status: 'error', detail: unreachable ? 'fetch failed' : 'database_unreachable' }
   }
 
   if (!data || data.length === 0) {
-    return { status: 'error', detail: 'ppg_health returned no rows' }
+    return { status: 'error', detail: 'no rows' }
   }
 
-  return { status: 'ok', detail: String(data[0].ok) }
+  return { status: 'ok', detail: 'ok' }
 }

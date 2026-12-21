@@ -166,7 +166,10 @@ export async function provisionFinalizeViaRpc(
   const { error } = await sup.rpc(
     'ppg_provision_finalize',
     {
-      p_target_id: targetId ?? undefined,
+      // Phase 1 ADMIN-05: rejected lines (malformed/duplicate/create-failed)
+      // MUST send JSON `null`, not `undefined` (which drops the named arg and
+      // makes PostgREST reject the call shape before the audit INSERT can run).
+      p_target_id: targetId,
       p_student_id: studentId,
       p_full_name: fullName,
       p_line_result: lineResult,

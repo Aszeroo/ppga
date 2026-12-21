@@ -552,14 +552,6 @@ async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
                 title: tNav('students'),
               }}
             />
-            <StaffCard
-              card={{
-                key: 'review',
-                href: '/teacher/review',
-                icon: 'inbox',
-                title: tNav('reviewQueue'),
-              }}
-            />
           </div>
         </section>
 
