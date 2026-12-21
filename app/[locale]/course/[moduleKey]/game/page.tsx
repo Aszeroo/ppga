@@ -110,7 +110,7 @@ export default async function GamePage({ params }: { params: Promise<{ moduleKey
       <header className="ppg-chapter-head">
         <h1 className="ppg-heading ppg-heading-text">{t('title')}</h1>
       </header>
-      <GamePlayer start={start} chapterKey={moduleKey} />
+      <GamePlayer key={start.game.game_key} start={start} chapterKey={moduleKey} />
     </section>
   )
 }

@@ -1,7 +1,9 @@
 import { test, expect } from 'vitest'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 
 import thMessages from '../../messages/th.json'
+import { findAdHocColors } from '../helpers/adHocColor'
 
 /**
  * GAME-03/GAME-04 static guards: the arcade route, both learner entry points,
@@ -10,6 +12,13 @@ import thMessages from '../../messages/th.json'
  */
 const base = process.cwd()
 const read = (file: string) => readFileSync(`${base}/${file}`, 'utf8')
+
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const full = join(dir, entry)
+    return statSync(full).isDirectory() ? walk(full) : [full.replace(/\\/g, '/')]
+  })
+}
 
 function hasThai(value: string): boolean {
   return [...value].some((ch) => {
@@ -23,14 +32,15 @@ test('routing registers the chapter game pathname', () => {
   expect(routing).toContain("'/course/[moduleKey]/game': '/course/[moduleKey]/game'")
 })
 
-test('the game route page validates the chapter, reads catalog + start, renders GamePlayer and maps every state to Thai copy', () => {
+test('the game route page validates the chapter, reads catalog + start, renders GamePlayer keyed by game and maps every state to Thai copy', () => {
   const page = read('app/[locale]/course/[moduleKey]/game/page.tsx')
   expect(page).toContain("export const dynamic = 'force-dynamic'")
   expect(page).toContain('isChapterKey(moduleKey)')
   expect(page).toContain('notFound()')
   expect(page).toContain('readPublishedGameForChapter(moduleKey)')
   expect(page).toContain('readGameStart(catalog.game.game_key)')
-  expect(page).toContain('<GamePlayer start={start} chapterKey={moduleKey} />')
+  expect(page).toContain('key={start.game.game_key}')
+  expect(page).toContain('<GamePlayer key={start.game.game_key} start={start} chapterKey={moduleKey} />')
   expect(page).toContain("t('pages.game.title')")
   expect(page).toContain("t('pages.game.description')")
   expect(page).toContain('unavailableGateBody')
@@ -46,7 +56,7 @@ test('the game route page validates the chapter, reads catalog + start, renders 
   expect(page).toContain("start.detail === 'gate_closed'")
 })
 
-test('chapter overview renders the published game card with routing link and data markers', () => {
+test('chapter overview renders the published game card only for a learner on an accessible chapter', () => {
   const page = read('app/[locale]/course/[moduleKey]/page.tsx')
   expect(page).toContain('readPublishedGameForChapter(chapterKey)')
   expect(page).toContain('data-ppg-game-card={gameState.game.game_key}')
@@ -55,31 +65,52 @@ test('chapter overview renders the published game card with routing link and dat
   expect(page).toContain("tG('entryTitle')")
   expect(page).toContain("tG('entryCta')")
   expect(page).toContain("tG('entryPracticeNote')")
+  // Locked chapters (state.status !== 'ok') and staff/teacher roles never
+  // read the catalog or render the card.
+  expect(page).toContain('readOwnProfile()')
+  expect(page).toContain('canShowChapterGame({ chapterStatus: state.status, role })')
+  expect(page).toContain('showGame')
+  expect(page).toContain("Promise.resolve({ status: 'empty' as const, detail: 'not-visible' })")
+  expect(page).toContain("{showGame && gameState.status === 'ok' && gameState.game")
+  expect(page).toContain('<ChapterOverview chapterKey={moduleKey} state={state} role={role} />')
   // The card only renders for a present published game; the existing mission/test
   // sections stay intact.
   expect(page).toContain('data-ppg-chapter-mission')
   expect(page).toContain('data-ppg-lesson-card')
 })
 
-test('learner dashboard lists published games for learners only and adds no nav item', () => {
+test('learner dashboard lists published games only when the gate is open for a learner', () => {
   const page = read('app/[locale]/page.tsx')
   expect(page).toContain('listPublishedGames()')
-  expect(page).toContain('data-ppg-hub="games"')
-  expect(page).toContain('data-ppg-game-link={game.game_key}')
-  expect(page).toContain("pathname: '/course/[moduleKey]/game'")
+  expect(page).toContain("import { canShowArcadeHub } from '../../lib/arcadeAccess'")
+  expect(page).toContain('async function LearnerHub({ role }: { role: string | null | undefined })')
+  expect(page).toContain('const arcadeEligible = canShowArcadeHub(gate, role)')
+  expect(page).toContain('const games = arcadeEligible ? await listPublishedGames() : null')
+  expect(page).toContain('<ArcadeHubSection')
+  expect(page).toContain('gate={gate}')
+  expect(page).toContain('role={role}')
   expect(page).toContain("tG('dashboardHeading')")
   expect(page).toContain("tG('dashboardCta')")
   expect(page).toContain("tG('dashboardIntro')")
   // The games section lives inside LearnerHub, before the StaffHome component.
-  const learnerStart = page.indexOf('async function LearnerHub()')
+  const learnerStart = page.indexOf('async function LearnerHub(')
   const staffStart = page.indexOf('async function StaffHome(')
-  const gamesAt = page.indexOf('data-ppg-hub="games"')
+  const arcadeAt = page.indexOf('<ArcadeHubSection')
   expect(learnerStart).toBeGreaterThan(-1)
   expect(staffStart).toBeGreaterThan(learnerStart)
-  expect(gamesAt).toBeGreaterThan(learnerStart)
-  expect(gamesAt).toBeLessThan(staffStart)
+  expect(arcadeAt).toBeGreaterThan(learnerStart)
+  expect(arcadeAt).toBeLessThan(staffStart)
   // The single primary CTA marker is untouched.
   expect(page.match(/data-ppg-cta="primary"/g)?.length).toBe(1)
+
+  const arcade = read('components/games/ArcadeHubSection.tsx')
+  expect(arcade).toContain('canShowArcadeHub(gate, role)')
+  expect(arcade).toContain('data-ppg-hub="games"')
+  expect(arcade).toContain('data-ppg-game-link={game.game_key}')
+  expect(arcade).toContain("pathname: '/course/[moduleKey]/game'")
+  expect(arcade).toContain('{copy.heading}')
+  expect(arcade).toContain('{copy.intro}')
+  expect(arcade).toContain('{copy.cta}')
 
   // No new navigation entry was added for the arcade.
   const nav = read('components/Nav.tsx')
@@ -111,10 +142,10 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'orderMoved',
     'moveUp',
     'moveDown',
-    'positionLabel',
     'mockSlideLabel',
     'unsupportedTemplate',
     'itemUnavailable',
+    'emptyGame',
     'resultTitle',
     'scoreLabel',
     'starsLabel',
@@ -138,6 +169,7 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'yourAnswer',
     'correctAnswer',
     'noAnswer',
+    'unknownAnswer',
     'explanation',
     'resultLive',
     'roundStarted',
@@ -164,6 +196,11 @@ test('the games namespace is in the client message subset and carries Thai copy 
     expect(hasThai(String(value)), `games.${key} is Thai`).toBe(true)
     expect(String(value)).not.toContain('...')
   }
+  // Unused copies were removed; the duplicate games.metadata copy is gone
+  // while metadata.pages.game stays the route metadata source.
+  expect(games.positionLabel).toBeUndefined()
+  expect(games.entryBest).toBeUndefined()
+  expect(games.metadata).toBeUndefined()
   const bands = games.resultBands as Record<string, string>
   for (const band of ['not_cleared', 'cleared', 'two_stars', 'three_stars']) {
     expect(typeof bands[band], `resultBands.${band}`).toBe('string')
@@ -187,23 +224,42 @@ test('the games namespace is in the client message subset and carries Thai copy 
     expect(errors[key]).not.toContain('gate_closed')
     expect(errors[key]).not.toContain('not-configured')
   }
-  const meta = games.metadata as { title: string; description: string }
-  expect(hasThai(meta.title)).toBe(true)
-  expect(hasThai(meta.description)).toBe(true)
+  // gateClosed no longer repeats the word before: one occurrence only.
+  const duplicateWord = errors.gateClosed.match(/\u0e01\u0e48\u0e2d\u0e19/g) ?? []
+  expect(duplicateWord).toHaveLength(1)
+  // Distinct empty-game copy (not the per-item unavailable line).
+  expect(games.emptyGame).not.toBe(games.itemUnavailable)
   const pages = thMessages.metadata.pages as Record<string, { title: string; description: string }>
-  expect(pages.game?.title).toBe(meta.title)
-  expect(pages.game?.description).toBe(meta.description)
+  expect(hasThai(pages.game?.title)).toBe(true)
+  expect(hasThai(pages.game?.description)).toBe(true)
 })
 
-test('game components are client components with token-only colours and no score computation', () => {
-  const files = readdirSync(`${base}/components/games`).filter((name) => name.endsWith('.tsx'))
+test('game components are client-safe, token-only and never compute a score; validation is shared', () => {
+  const dir = `${base}/components/games`
+  const files = walk(dir).map((file) => file.slice(base.length + 1))
   expect(files).toEqual(
-    expect.arrayContaining(['GamePlayer.tsx', 'SlideDoctorItem.tsx', 'QuickMatchItem.tsx', 'OrderUpItem.tsx']),
+    expect.arrayContaining([
+      'components/games/GamePlayer.tsx',
+      'components/games/SlideDoctorItem.tsx',
+      'components/games/QuickMatchItem.tsx',
+      'components/games/OrderUpItem.tsx',
+      'components/games/gameValidation.ts',
+      'components/games/ArcadeHubSection.tsx',
+    ]),
   )
-  for (const file of files) {
-    const src = read(`components/games/${file}`)
-    expect(src, file).toMatch(/^\s*['"]use client['"]/)
-    expect(src, file).not.toMatch(/#[0-9a-fA-F]{6}/)
+  for (const file of files.filter((name) => name.endsWith('.tsx'))) {
+    const src = read(file)
+    expect(findAdHocColors(src, 'ts'), file).toEqual([])
+  }
+  for (const clientFile of [
+    'GamePlayer.tsx',
+    'SlideDoctorItem.tsx',
+    'QuickMatchItem.tsx',
+    'OrderUpItem.tsx',
+  ]) {
+    const src = read(`components/games/${clientFile}`)
+    expect(src, clientFile).toMatch(/^\s*['"]use client['"]/)
+    expect(findAdHocColors(src, 'ts'), clientFile).toEqual([])
   }
   const player = read('components/games/GamePlayer.tsx')
   expect(player).toContain("fetch('/api/games/submit'")
@@ -212,28 +268,36 @@ test('game components are client components with token-only colours and no score
   expect(player).toContain('formatOrderAnswer')
   expect(player).toContain('parseOrderAnswer')
   expect(player).toContain('gameResultBand')
+  expect(player).toContain('validateGameStart')
+  expect(player).toContain('isGameSubmitOkPayload')
+  expect(player).toContain('emptyGame')
+  expect(player).toContain('unknownAnswer')
   // The client never imports the server scorer or computes a score locally.
   expect(player).not.toContain('lib/sup/')
   expect(player).not.toContain('ppg_game_submit')
   expect(player).not.toContain('0.7 *')
   expect(player).not.toContain('0.1 *')
-  const guard = read('lib/sup/gameCatalog.ts')
-  expect(guard.startsWith("import 'server-only'")).toBe(true)
-  expect(guard).toContain("from('ppg_games')")
-  expect(guard).toContain("eq('publication_state', 'published')")
+  const guard = read('components/games/gameValidation.ts')
+  expect(guard).toContain('isGameSubmitOkPayload')
+  expect(guard).toContain('validateGameStart')
+  const catalog = read('lib/sup/gameCatalog.ts')
+  expect(catalog.startsWith("import 'server-only'")).toBe(true)
+  expect(catalog).toContain("from('ppg_games')")
+  expect(catalog).toContain("eq('publication_state', 'published')")
 })
 
-test('game CSS is token-only, 44px targets, focus-visible, reduced motion and responsive', () => {
+test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, reduced motion, forced-colors and responsive', () => {
   const css = read('app/styles/components.css')
   const start = css.indexOf('Learning Arcade (GAME-03/GAME-04)')
   expect(start).toBeGreaterThan(-1)
   const block = css.slice(start)
-  expect(block).not.toMatch(/#[0-9a-fA-F]{3,6}\b/)
+  expect(findAdHocColors(block, 'css')).toEqual([])
   for (const selector of [
     '.ppg-game-card',
     '.ppg-game-list-link',
     '.ppg-game-btn',
     '.ppg-game-option',
+    '.ppg-game-option-marker',
     '.ppg-game-order-btn',
     '.ppg-game-order-card',
     '.ppg-game-error',
@@ -246,6 +310,8 @@ test('game CSS is token-only, 44px targets, focus-visible, reduced motion and re
   expect(block).toMatch(/\.ppg-game-order-btn\s*\{[^}]*min-height:\s*44px/)
   expect(block).toContain(':focus-visible')
   expect(block).toContain('prefers-reduced-motion')
+  expect(block).toContain('@media (forced-colors: active)')
+  expect(block).toContain('.ppg-game-option:has(input:checked) .ppg-game-option-marker')
   expect(block).toContain('var(--ppg-')
   expect(block).toMatch(/@media \(min-width: 700px\)/)
   expect(block).toMatch(/@media \(max-width: 480px\)/)

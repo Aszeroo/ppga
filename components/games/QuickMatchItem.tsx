@@ -2,7 +2,8 @@
 
 import { useTranslations } from 'next-intl'
 
-import { gameChoiceOptions } from '../../lib/games'
+import { Icon } from '../Icon'
+import { readGameChoiceOptions } from './gameValidation'
 import type { GameTemplateItemProps } from './itemTypes'
 
 /**
@@ -13,9 +14,9 @@ import type { GameTemplateItemProps } from './itemTypes'
  */
 export function QuickMatchItem({ item, value, onChange, disabled, idPrefix }: GameTemplateItemProps) {
   const t = useTranslations('games')
-  const options = gameChoiceOptions(item.payload)
+  const options = readGameChoiceOptions(item.payload)
 
-  if (options.length === 0) {
+  if (!options) {
     return (
       <div className="ppg-game-item" data-ppg-game-template="quick_match">
         <p className="ppg-state-line" role="alert">{t('itemUnavailable')}</p>
@@ -52,6 +53,13 @@ export function QuickMatchItem({ item, value, onChange, disabled, idPrefix }: Ga
                   className="ppg-game-radio"
                 />
                 <span className="ppg-game-option-key" aria-hidden="true">{option.key.toUpperCase()}</span>
+                <span
+                  className="ppg-game-option-marker"
+                  aria-hidden="true"
+                  data-ppg-option-marker={value === option.key ? 'selected' : 'unselected'}
+                >
+                  {value === option.key ? <Icon name="check" size={14} /> : null}
+                </span>
                 <span className="ppg-game-option-text">{option.text_th}</span>
               </label>
             )

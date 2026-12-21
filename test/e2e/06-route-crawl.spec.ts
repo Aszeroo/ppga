@@ -156,6 +156,11 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
         snippet: ['lesson', 'linkMap'],
       },
       {
+        path: '/course/chapter-04/game',
+        titleKey: 'game',
+        snippet: ['games', 'title'],
+      },
+      {
         path: '/course/chapter-01/chapter-test/pre',
         titleKey: 'chapterTestPre',
         snippet: ['chapterTest', 'preTitle'],
@@ -180,6 +185,15 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
       { path: '/health', titleKey: 'health', snippet: ['health', 'systemTitle'] },
     ]
     for (const route of routes) await expectCrawlPage(page, route)
+
+    // The arcade start payload never ships answer keys or explanations to
+    // the browser: the intro page HTML/flight data stays client-safe.
+    await page.goto('/course/chapter-04/game')
+    await expect(page.locator('[data-ppg-game-phase="intro"]')).toBeVisible()
+    const gameHtml = await page.content()
+    expect(gameHtml).not.toContain('check_answer_key')
+    expect(gameHtml).not.toContain('explanation_th')
+    expect(gameHtml).not.toContain('"correct_answer"')
 
     // Chapter vs lesson metadata must be distinct, Thai, and route-specific.
     await page.goto('/course/chapter-01')

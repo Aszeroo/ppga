@@ -7,8 +7,6 @@ import { useTranslations } from 'next-intl'
 import { Link } from '../../lib/i18n/routing'
 import {
   formatOrderAnswer,
-  gameChoiceOptions,
-  gameOrderCards,
   gameResultBand,
   parseOrderAnswer,
   type GameItem,
@@ -20,6 +18,12 @@ import { Icon } from '../Icon'
 import { SlideDoctorItem } from './SlideDoctorItem'
 import { QuickMatchItem } from './QuickMatchItem'
 import { OrderUpItem } from './OrderUpItem'
+import {
+  isGameSubmitOkPayload,
+  readGameChoiceOptions,
+  readGameOrderCards,
+  validateGameStart,
+} from './gameValidation'
 
 /**
  * Learning Arcade player (GAME-03/GAME-04).
@@ -32,22 +36,28 @@ import { OrderUpItem } from './OrderUpItem'
  * rendered. Result feedback maps option/card keys back to the Thai text the
  * player saw, and shows the explanation for every item.
  *
+ * The start payload and result payload are validated at the client boundary:
+ * an empty/malformed item list renders one whole-game Thai unavailable state
+ * with back links instead of a half-playable round, and a malformed success
+ * response falls to the generic Thai error path.
+ *
  * Accessibility: progress and result are in a polite live region, the
+ * submitting state announces itself and keeps focus on the question, the
  * question/result/error surfaces receive focus when they change, doubled
  * submits are ignored, and every state is carried by text (never colour
  * alone). Reduced-motion is handled in the stylesheet.
  */
 type Phase = 'intro' | 'round' | 'submitting' | 'result'
 
-const SUPPORTED_TEMPLATES: readonly GameTemplate[] = ['slide_doctor', 'quick_match', 'order_up']
-
 /** Order Up starts from the payload's non-answer presentation order, which is
  * a real (if likely wrong) answer the player can reorder. */
 export function initialGameAnswers(items: readonly GameItem[], template: GameTemplate): Record<string, string> {
   const answers: Record<string, string> = {}
-  if (template !== 'order_up') return answers
+  if (!Array.isArray(items) || template !== 'order_up') return answers
   for (const item of items) {
-    const cards = gameOrderCards(item.payload)
+    if (!item || typeof item !== 'object') continue
+    if (typeof item.order_index !== 'number' || !Number.isFinite(item.order_index)) continue
+    const cards = readGameOrderCards(item.payload) ?? []
     if (cards.length > 0) {
       answers[String(item.order_index)] = formatOrderAnswer(cards.map((card) => card.key))
     }
@@ -68,17 +78,6 @@ export function gameSubmitErrorKey(status: number, detail: unknown): string {
   if (status === 429 || token === 'rate_limited' || token === 'too_many_requests') return 'rateLimited'
   if (status === 503 || token === 'not-configured' || token === 'not_configured') return 'notConfigured'
   return 'generic'
-}
-
-function isSubmitOkPayload(value: unknown): value is GameSubmitOk {
-  if (!value || typeof value !== 'object') return false
-  const v = value as Record<string, unknown>
-  if (v.ok !== true) return false
-  if (typeof v.score !== 'number' || typeof v.stars !== 'number') return false
-  if (typeof v.correct_count !== 'number' || typeof v.total_items !== 'number') return false
-  if (typeof v.passed !== 'boolean' || !Array.isArray(v.feedback)) return false
-  if (!v.best || typeof v.best !== 'object' || !v.reward || typeof v.reward !== 'object') return false
-  return true
 }
 
 function GameStars({ stars, label }: { stars: number; label: string }) {
@@ -103,28 +102,30 @@ function ReviewAnswer({
   template,
   answer,
   emptyLabel,
+  unknownLabel,
 }: {
   item: GameItem
   template: GameTemplate
   answer: string | undefined
   emptyLabel: string
+  unknownLabel: string
 }) {
   if (!answer) return <span>{emptyLabel}</span>
   if (template === 'order_up') {
-    const cards = gameOrderCards(item.payload)
+    const cards = readGameOrderCards(item.payload) ?? []
     const cardMap = new Map(cards.map((card) => [card.key, card.text_th]))
     const keys = parseOrderAnswer(answer)
     if (keys.length === 0) return <span>{emptyLabel}</span>
     return (
       <ol className="ppg-game-review-order">
         {keys.map((key, index) => (
-          <li key={`${key}-${index}`}>{cardMap.get(key) ?? key}</li>
+          <li key={`${key}-${index}`}>{cardMap.get(key) ?? unknownLabel}</li>
         ))}
       </ol>
     )
   }
-  const options = gameChoiceOptions(item.payload)
-  const label = options.find((option) => option.key === answer)?.text_th ?? answer
+  const options = readGameChoiceOptions(item.payload) ?? []
+  const label = options.find((option) => option.key === answer)?.text_th ?? unknownLabel
   return <span>{label}</span>
 }
 
@@ -141,11 +142,23 @@ export interface GamePlayerProps {
   chapterKey?: string
 }
 
-export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
+/** Identity-keyed wrapper: a different game_key remounts the player, resetting
+ * phase, answers, result and the round timer even when the route reuses the
+ * component instance. */
+export function GamePlayer(props: GamePlayerProps) {
+  const start = props.start as Partial<GameStartOk> | null | undefined
+  const key = typeof start?.game?.game_key === 'string' ? start.game.game_key : 'invalid'
+  return <GamePlayerInner key={key} {...props} />
+}
+
+function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const t = useTranslations('games')
   const tRaw = t as unknown as (key: string, values?: Record<string, string | number>) => string
-  const { game, items } = start
-  const backChapter = chapterKey ?? game.chapter_key
+  const game = (start?.game ?? {}) as GameStartOk['game']
+  const validation = validateGameStart(start)
+  const safeItems = Array.isArray(start?.items) ? start.items : []
+  const items: GameItem[] = validation === 'ok' ? (safeItems as GameItem[]) : []
+  const backChapter = chapterKey ?? (typeof game.chapter_key === 'string' ? game.chapter_key : '')
 
   const [phase, setPhase] = useState<Phase>('intro')
   const [index, setIndex] = useState(0)
@@ -170,15 +183,18 @@ export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
       errorRef.current?.focus()
       return
     }
-    if (phase === 'round') questionRef.current?.focus()
+    if (phase === 'round' || phase === 'submitting') questionRef.current?.focus()
     else if (phase === 'result') resultRef.current?.focus()
   }, [phase, index, error])
 
   const total = items.length
-  const currentItem = items[Math.min(index, Math.max(0, total - 1))]
+  const currentItem =
+    validation === 'ok' && total > 0 ? items[Math.min(index, Math.max(0, total - 1))] : undefined
   const allAnswered =
+    validation === 'ok' &&
     total > 0 &&
     items.every((item) => {
+      if (!item || typeof item !== 'object') return false
       const value = answers[String(item.order_index)]
       return typeof value === 'string' && value.trim().length > 0
     })
@@ -211,6 +227,7 @@ export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
     submittingRef.current = true
     setError(null)
     setPhase('submitting')
+    setLiveText(tRaw('submitting'))
     const startedAt = startedAtRef.current
     const durationMs = startedAt === null ? null : Math.max(0, Date.now() - startedAt)
     try {
@@ -225,11 +242,19 @@ export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
         }),
       })
       const payload: unknown = await response.json().catch(() => null)
-      if (response.ok && isSubmitOkPayload(payload)) {
-        setResult(payload)
-        setError(null)
-        setPhase('result')
-        setLiveText(tRaw('resultLive', { score: payload.score, stars: payload.stars }))
+      if (response.ok) {
+        if (isGameSubmitOkPayload(payload)) {
+          setResult(payload)
+          setError(null)
+          setPhase('result')
+          setLiveText(tRaw('resultLive', { score: payload.score, stars: payload.stars }))
+          return
+        }
+        // A 2xx with a malformed/partial result is never rendered: fall to
+        // the generic Thai error path with retry.
+        setResult(null)
+        setError('generic')
+        setPhase('round')
         return
       }
       const detail =
@@ -254,28 +279,44 @@ export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
     </>
   )
 
-  if (!SUPPORTED_TEMPLATES.includes(game.template) || total === 0 || !currentItem) {
-    const messageKey = total === 0 ? 'itemUnavailable' : 'unsupportedTemplate'
+  if (validation !== 'ok' || !currentItem) {
+    const messageKey =
+      validation === 'unsupported'
+        ? 'unsupportedTemplate'
+        : validation === 'empty'
+          ? 'emptyGame'
+          : 'itemUnavailable'
     return (
       <section
         className="ppg-game-player"
         aria-label={t('playerLabel')}
         data-ppg-game-player={game.game_key}
         data-ppg-game-phase="unavailable"
+        data-ppg-game-unavailable={validation}
         data-ppg-game-template={game.template}
       >
         {header}
-        <p className="ppg-state-line" role="alert" data-ppg-game-unsupported="true">
-          {t(messageKey)}
+        <p
+          className="ppg-state-line"
+          role="alert"
+          data-ppg-game-unsupported={validation === 'unsupported' ? 'true' : undefined}
+        >
+          {t(messageKey as never)}
         </p>
-        <p>
-          <Link
-            className="ppg-link"
-            href={{ pathname: '/course/[moduleKey]' as const, params: { moduleKey: backChapter } }}
-          >
-            {t('backToChapter')}
+        <nav className="ppg-game-actions" aria-label={t('playerLabel')}>
+          {backChapter ? (
+            <Link
+              className="ppg-link"
+              data-ppg-game-unavailable-chapter="true"
+              href={{ pathname: '/course/[moduleKey]' as const, params: { moduleKey: backChapter } }}
+            >
+              {t('backToChapter')}
+            </Link>
+          ) : null}
+          <Link className="ppg-link" data-ppg-game-unavailable-map="true" href="/course">
+            {t('backToMap')}
           </Link>
-        </p>
+        </nav>
       </section>
     )
   }
@@ -298,6 +339,7 @@ export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
     const itemsByOrder = new Map(items.map((item) => [item.order_index, item]))
     const feedback = data.feedback.slice().sort((a, b) => a.order_index - b.order_index)
     const rewardKey = rewardCopyKey(data.reward.reason)
+    const unknownLabel = t('unknownAnswer')
     return (
       <section className="ppg-game-result" data-ppg-game-result="true">
         <h2 ref={resultRef} tabIndex={-1} className="ppg-heading ppg-heading-text">
@@ -341,21 +383,24 @@ export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
           >
             {t('replay')}
           </button>
-          <Link
-            className="ppg-link"
-            data-ppg-game-back="true"
-            href={{ pathname: '/course/[moduleKey]' as const, params: { moduleKey: backChapter } }}
-          >
-            {t('backToChapter')}
-          </Link>
+          {backChapter ? (
+            <Link
+              className="ppg-link"
+              data-ppg-game-back="true"
+              href={{ pathname: '/course/[moduleKey]' as const, params: { moduleKey: backChapter } }}
+            >
+              {t('backToChapter')}
+            </Link>
+          ) : null}
         </div>
         <h3 className="ppg-list-title">{t('reviewHeading')}</h3>
         <ol className="ppg-game-review-list">
-          {feedback.map((entry) => {
+          {feedback.map((entry, position) => {
             const item = itemsByOrder.get(entry.order_index)
+            const submittedAnswer = answers[String(entry.order_index)]
             return (
               <li
-                key={entry.order_index}
+                key={`${entry.order_index}-${position}`}
                 className="ppg-game-review-item"
                 data-ppg-review-item={entry.order_index}
                 data-ppg-review-correct={entry.correct ? 'true' : 'false'}
@@ -363,7 +408,7 @@ export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
                 <div className="ppg-game-review-head">
                   <p className="ppg-game-review-prompt">
                     <span className="ppg-game-review-num">
-                      {tRaw('questionOf', { current: entry.order_index, total: data.total_items })}
+                      {tRaw('questionOf', { current: position + 1, total: data.total_items })}
                     </span>{' '}
                     {item?.prompt_th ?? ''}
                   </p>
@@ -382,11 +427,14 @@ export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
                         <ReviewAnswer
                           item={item}
                           template={game.template}
-                          answer={answers[String(entry.order_index)]}
+                          answer={submittedAnswer}
                           emptyLabel={t('noAnswer')}
+                          unknownLabel={unknownLabel}
                         />
+                      ) : submittedAnswer ? (
+                        <span>{unknownLabel}</span>
                       ) : (
-                        answers[String(entry.order_index)] ?? t('noAnswer')
+                        <span>{t('noAnswer')}</span>
                       )}
                     </dd>
                   </div>
@@ -399,9 +447,12 @@ export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
                           template={game.template}
                           answer={entry.correct_answer}
                           emptyLabel={t('noAnswer')}
+                          unknownLabel={unknownLabel}
                         />
+                      ) : entry.correct_answer ? (
+                        <span>{unknownLabel}</span>
                       ) : (
-                        entry.correct_answer
+                        <span>{t('noAnswer')}</span>
                       )}
                     </dd>
                   </div>
@@ -474,7 +525,7 @@ export function GamePlayer({ start, chapterKey }: GamePlayerProps) {
             ref={questionRef}
             tabIndex={-1}
             role="group"
-            aria-label={tRaw('questionOf', { current: index + 1, total })}
+            aria-label={`${tRaw('questionOf', { current: index + 1, total })}: ${currentItem.prompt_th}`}
             className="ppg-game-question"
             data-ppg-game-question={currentItem.order_index}
           >

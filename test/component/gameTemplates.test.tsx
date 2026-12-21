@@ -105,8 +105,16 @@ test('SlideDoctorItem renders a labelled mock slide and an accessible fieldset r
   const groupQueries = within(group)
   const selected = groupQueries.getByLabelText('Split the text into two slides') as HTMLInputElement
   expect(selected.checked).toBe(true)
+  // Selection carries a visible non-colour checkmark marker (aria-hidden).
+  const selectedLabel = selected.closest('label')!
+  expect(selectedLabel.querySelector('[data-ppg-option-marker="selected"]')).toBeTruthy()
+  expect(selectedLabel.querySelector('[data-ppg-option-marker="selected"] [data-ppg-icon="check"]')).toBeTruthy()
+  expect(selectedLabel.querySelector('[data-ppg-option-marker]')?.getAttribute('aria-hidden')).toBe('true')
   const other = groupQueries.getByLabelText('Make the font larger') as HTMLInputElement
   expect(other.checked).toBe(false)
+  const otherLabel = other.closest('label')!
+  expect(otherLabel.querySelector('[data-ppg-option-marker="unselected"]')).toBeTruthy()
+  expect(otherLabel.querySelector('[data-ppg-icon="check"]')).toBeNull()
   fireEvent.click(other)
 })
 
@@ -138,8 +146,13 @@ test('QuickMatchItem renders a fieldset radio grid named by the prompt', () => {
   expect(radios.map((radio) => radio.value)).toEqual(['a', 'b', 'c'])
   expect(radios.every((radio) => radio.name === 'quick-2-choice')).toBe(true)
   expect(radios.every((radio) => radio.id.startsWith('quick-2-opt-'))).toBe(true)
-  expect((getByRole('radio', { name: /Pie chart/ }) as HTMLInputElement).checked).toBe(true)
-  fireEvent.click(getByRole('radio', { name: /Column chart/ }))
+  const pie = getByRole('radio', { name: /Pie chart/ }) as HTMLInputElement
+  expect(pie.checked).toBe(true)
+  const pieLabel = pie.closest('label')!
+  expect(pieLabel.querySelector('[data-ppg-option-marker="selected"] [data-ppg-icon="check"]')).toBeTruthy()
+  const column = getByRole('radio', { name: /Column chart/ }) as HTMLInputElement
+  expect(column.closest('label')?.querySelector('[data-ppg-option-marker="unselected"]')).toBeTruthy()
+  fireEvent.click(column)
   expect(received).toEqual(['a'])
 })
 

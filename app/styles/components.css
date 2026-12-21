@@ -2446,6 +2446,26 @@
   color: var(--ppg-ink);
 }
 
+.ppg-game-option-marker {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border-radius: var(--ppg-radius-pill);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-gray-500);
+  background-color: var(--ppg-bg-surface);
+  color: var(--ppg-pink-ink);
+}
+
+.ppg-game-option:has(input:checked) .ppg-game-option-marker {
+  border-color: var(--ppg-pink-500);
+}
+
 .ppg-game-option-text {
   flex: 1 1 auto;
   min-width: 0;
@@ -2768,6 +2788,25 @@
   line-height: 1.65;
   color: var(--ppg-fg-body);
   overflow-wrap: break-word;
+}
+
+@media (forced-colors: active) {
+  .ppg-game-option:has(input:checked) {
+    border-color: Highlight;
+  }
+  .ppg-game-option-marker {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background-color: Canvas;
+    color: CanvasText;
+  }
+  .ppg-game-option:has(input:checked) .ppg-game-option-marker {
+    border-color: Highlight;
+    color: Highlight;
+  }
+  .ppg-game-radio {
+    forced-color-adjust: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

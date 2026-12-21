@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 
 import { useTranslations } from 'next-intl'
 
-import { formatOrderAnswer, gameOrderCards, parseOrderAnswer } from '../../lib/games'
+import { formatOrderAnswer, parseOrderAnswer } from '../../lib/games'
+import { readGameOrderCards } from './gameValidation'
 import type { GameTemplateItemProps } from './itemTypes'
 
 /**
@@ -17,7 +18,8 @@ import type { GameTemplateItemProps } from './itemTypes'
  */
 export function OrderUpItem({ item, value, onChange, disabled, idPrefix }: GameTemplateItemProps) {
   const t = useTranslations('games')
-  const cards = gameOrderCards(item.payload)
+  const rawCards = readGameOrderCards(item.payload)
+  const cards = rawCards ?? []
   const [announcement, setAnnouncement] = useState('')
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const pendingFocus = useRef<{ key: string; direction: 'up' | 'down' } | null>(null)
@@ -40,7 +42,7 @@ export function OrderUpItem({ item, value, onChange, disabled, idPrefix }: GameT
     else if (other && !other.disabled) other.focus()
   }, [value])
 
-  if (cards.length === 0) {
+  if (!rawCards) {
     return (
       <div className="ppg-game-item" data-ppg-game-template="order_up">
         <p className="ppg-state-line" role="alert">{t('itemUnavailable')}</p>

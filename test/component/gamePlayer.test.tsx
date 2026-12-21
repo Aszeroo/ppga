@@ -21,6 +21,7 @@ import thMessages from '../../messages/th.json'
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const tGames = thMessages.games as unknown as Record<string, unknown> & {
@@ -35,6 +36,9 @@ const tGames = thMessages.games as unknown as Record<string, unknown> & {
   dailyProgress: string
   resultBands: Record<string, string>
   errors: Record<string, string>
+  submitting: string
+  emptyGame: string
+  unknownAnswer: string
 }
 
 function fill(template: string, values: Record<string, string>): string {
@@ -188,8 +192,9 @@ test('intro shows the game, best state, practice note and reward note, then star
   const live = container.querySelector('[data-ppg-game-live]')
   expect(live?.getAttribute('aria-live')).toBe('polite')
   expect(live?.textContent).toBe(fill(tGames.roundStarted as string, { current: '1', total: '2' }))
-  // Focus lands on the question surface when the round starts.
+  // Focus lands on the question surface and its accessible name carries the prompt context.
   expect(document.activeElement?.getAttribute('data-ppg-game-question')).toBe('1')
+  expect(document.activeElement?.getAttribute('aria-label')).toContain('Prompt 1')
 
   const prev = container.querySelector<HTMLButtonElement>('[data-ppg-game-prev]')
   const next = container.querySelector<HTMLButtonElement>('[data-ppg-game-next]')
@@ -233,6 +238,11 @@ test('Slide Doctor round: navigate between items, keep answers, submit the serve
   expect(radioB.id).toContain('1')
   fireEvent.click(radioB)
   expect(radioB.checked).toBe(true)
+  const radioBLabel = radioB.closest('label')!
+  expect(radioBLabel.querySelector('[data-ppg-option-marker="selected"] [data-ppg-icon="check"]')).toBeTruthy()
+  const radioALabel = (getByRole('radio', { name: 'Fix A' }) as HTMLInputElement).closest('label')!
+  expect(radioALabel.querySelector('[data-ppg-option-marker="unselected"]')).toBeTruthy()
+  expect(radioALabel.querySelector('[data-ppg-icon="check"]')).toBeNull()
 
   fireEvent.click(container.querySelector('[data-ppg-game-next]')!)
   expect(container.querySelector('[data-ppg-game-progress]')?.textContent).toBe(
@@ -331,6 +341,11 @@ test('Quick Match renders an accessible radio group named by the prompt and subm
   const radio = getByRole('radio', { name: /Pie chart/ }) as HTMLInputElement
   fireEvent.click(radio)
   expect(radio.checked).toBe(true)
+  const selectedLabel = radio.closest('label')!
+  expect(selectedLabel.querySelector('[data-ppg-option-marker="selected"] [data-ppg-icon="check"]')).toBeTruthy()
+  const otherLabel = (getByRole('radio', { name: /Column chart/ }) as HTMLInputElement).closest('label')!
+  expect(otherLabel.querySelector('[data-ppg-option-marker="unselected"]')).toBeTruthy()
+  expect(otherLabel.querySelector('[data-ppg-icon="check"]')).toBeNull()
 
   fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
   await waitFor(() => {
@@ -429,6 +444,17 @@ test('double submit is blocked while the request is in flight', async () => {
   expect(submit.disabled).toBe(true)
   expect(submit.getAttribute('aria-busy')).toBe('true')
   expect(submit.textContent).toBe(tGames.submitting)
+  // Every other control is disabled while the request is in flight.
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-prev]')?.disabled).toBe(true)
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-next]')?.disabled).toBe(true)
+  expect(
+    Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]')).every((radio) => radio.disabled),
+  ).toBe(true)
+  // The in-flight state is announced and focus moves off the disabled submit
+  // button to the question surface instead of being dropped.
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(tGames.submitting)
+  expect(container.querySelector('[data-ppg-game-live]')?.getAttribute('aria-live')).toBe('polite')
+  expect(document.activeElement?.getAttribute('data-ppg-game-question')).toBe('1')
 
   resolveFetch({
     ok: true,
@@ -581,6 +607,7 @@ test('reward reasons, daily progress and result bands render from the server res
 })
 
 test('replay resets answers, index and duration and starts a fresh round in place', async () => {
+  const nowSpy = vi.spyOn(Date, 'now')
   const fetchMock = vi
     .fn()
     .mockReturnValueOnce(
@@ -591,13 +618,18 @@ test('replay resets answers, index and duration and starts a fresh round in plac
     )
   vi.stubGlobal('fetch', fetchMock)
   const { container, getByRole } = renderPlayer(quickStart())
+  nowSpy.mockReturnValue(1_000)
   fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
   fireEvent.click(getByRole('radio', { name: /Column chart/ }))
+  nowSpy.mockReturnValue(4_000)
   fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
   await waitFor(() => {
     expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
   })
+  const firstBody = JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))
+  expect(firstBody.duration_ms).toBe(3_000)
 
+  nowSpy.mockReturnValue(9_000)
   fireEvent.click(container.querySelector('[data-ppg-game-replay]')!)
   expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
   expect(container.querySelector('[data-ppg-game-result]')).toBeNull()
@@ -610,6 +642,7 @@ test('replay resets answers, index and duration and starts a fresh round in plac
   expect(document.activeElement?.getAttribute('data-ppg-game-question')).toBe('1')
 
   fireEvent.click(radio)
+  nowSpy.mockReturnValue(11_000)
   fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
   await waitFor(() => {
     expect(container.querySelector('[data-ppg-game-score]')?.getAttribute('data-ppg-game-score')).toBe('900')
@@ -617,10 +650,11 @@ test('replay resets answers, index and duration and starts a fresh round in plac
   expect(fetchMock).toHaveBeenCalledTimes(2)
   const secondBody = JSON.parse(String((fetchMock.mock.calls[1] as [string, RequestInit])[1].body))
   expect(secondBody.answers).toEqual({ '1': 'a' })
-  expect(typeof secondBody.duration_ms).toBe('number')
+  // The replay timer starts fresh: 2s, not the cumulative 10s since the first round.
+  expect(secondBody.duration_ms).toBe(2_000)
 })
 
-test('an unsupported template renders a Thai unavailable message instead of crashing', () => {
+test('an unsupported template renders a Thai unavailable message with back links instead of crashing', () => {
   const start = slideStart({
     game: {
       game_key: 'chapter-01-story',
@@ -635,16 +669,301 @@ test('an unsupported template renders a Thai unavailable message instead of cras
   expect(getByRole('alert').textContent).toBe(tGames.unsupportedTemplate)
   expect(container.querySelector('[data-ppg-game-start]')).toBeNull()
   expect(container.querySelector('[data-ppg-game-back]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-unavailable-chapter]')?.getAttribute('href')).toContain('/course/chapter-01')
+  expect(container.querySelector('[data-ppg-game-unavailable-map]')?.getAttribute('href')).toBe('/course')
 })
 
-test('a malformed item payload shows the Thai item-unavailable line, not a crash', () => {
+test('a malformed item payload renders the whole-game Thai unavailable state with back links, not a half round', () => {
   const start = quickStart()
   start.items[0].payload = {} as never
+  const { container, getByRole } = renderPlayer(start)
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('unavailable')
+  const alert = getByRole('alert')
+  expect(alert.textContent).toBe(tGames.itemUnavailable)
+  expect(container.querySelector('[data-ppg-game-start]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-progress]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-unavailable-chapter]')?.getAttribute('href')).toContain('/course/chapter-06')
+  expect(container.querySelector('[data-ppg-game-unavailable-map]')?.getAttribute('href')).toBe('/course')
+})
+
+test('empty or non-array items render the distinct Thai empty-game state with back links', () => {
+  for (const items of [[], null] as unknown[]) {
+    const start = slideStart({ items: items as never })
+    const { container, unmount } = renderPlayer(start)
+    expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('unavailable')
+    expect(container.querySelector('[data-ppg-game-unavailable]')?.getAttribute('data-ppg-game-unavailable')).toBe('empty')
+    const alert = container.querySelector('[role="alert"]')
+    expect(alert?.textContent).toBe(tGames.emptyGame)
+    expect(alert?.textContent).not.toBe(tGames.itemUnavailable)
+    expect(container.querySelector('[data-ppg-game-start]')).toBeNull()
+    expect(container.querySelector('[data-ppg-game-unavailable-chapter]')?.getAttribute('href')).toContain('/course/chapter-04')
+    expect(container.querySelector('[data-ppg-game-unavailable-map]')?.getAttribute('href')).toBe('/course')
+    unmount()
+  }
+})
+
+test('one malformed item in a mixed valid/invalid list rejects the whole game', () => {
+  const start = quickStart()
+  start.items = [
+    start.items[0],
+    { order_index: 2, prompt_th: 'Broken item', payload: { options: 'not-an-array' } } as never,
+  ]
+  start.best = { score: 0, stars: 0 }
   const { container } = renderPlayer(start)
-  fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
-  const alert = container.querySelector('[role="alert"]')
-  expect(alert?.textContent).toBe(tGames.itemUnavailable)
-  expect(container.querySelector('[data-ppg-game-progress]')?.textContent).toBe(
-    fill(tGames.progress, { current: '1', total: '1' }),
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('unavailable')
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(tGames.itemUnavailable)
+  expect(container.querySelector('[data-ppg-game-start]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-round]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-unavailable-chapter]')?.getAttribute('href')).toContain('/course/chapter-06')
+})
+
+test('initialGameAnswers guards non-arrays and skips unplayable items', () => {
+  expect(initialGameAnswers([], 'order_up')).toEqual({})
+  expect(initialGameAnswers(null as never, 'order_up')).toEqual({})
+  const mixed = [
+    orderStart().items[0],
+    null,
+    { order_index: 2, prompt_th: 'Broken', payload: {} },
+  ] as never
+  expect(initialGameAnswers(mixed, 'order_up')).toEqual({ '1': 'c,a,b' })
+  expect(initialGameAnswers(orderStart().items, 'quick_match')).toEqual({})
+})
+
+test('a malformed success payload falls to the generic Thai error path', async () => {
+  const malformed: unknown[] = [
+    { ...submitOk(), stars: 0 },
+    (() => {
+      const payload: Record<string, unknown> = { ...submitOk() }
+      delete payload.accuracy
+      return payload
+    })(),
+    {
+      ...submitOk(),
+      feedback: [{ order_index: 1, correct: 'yes', correct_answer: 'b', explanation_th: 'x' }],
+    },
+    { ...submitOk(), reward: { ...submitOk().reward, reason: 'mystery' } },
+    { ...submitOk(), best: { score: 800, stars: 2 } },
+  ]
+  for (const payload of malformed) {
+    cleanup()
+    const fetchMock = vi.fn().mockReturnValueOnce(jsonResponse(payload, 200))
+    vi.stubGlobal('fetch', fetchMock)
+    const { container, getByRole } = renderPlayer(quickStart())
+    fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
+    fireEvent.click(getByRole('radio', { name: /Column chart/ }))
+    fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+    await waitFor(() => {
+      const errorBox = container.querySelector('[data-ppg-game-error]')
+      expect(errorBox?.getAttribute('data-ppg-game-error')).toBe('generic')
+      expect(document.activeElement).toBe(errorBox)
+    })
+    expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
+    expect(container.querySelector('[data-ppg-game-result]')).toBeNull()
+    const alert = getByRole('alert')
+    expect(alert.textContent).toContain(tGames.errors.generic)
+    expect(container.querySelector('[data-ppg-game-retry]')).toBeTruthy()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a non-JSON 500 response maps to the generic Thai error path', async () => {
+  const fetchMock = vi.fn().mockReturnValueOnce(
+    Promise.resolve({
+      ok: false,
+      status: 500,
+      json: async () => {
+        throw new SyntaxError('unexpected token')
+      },
+    }),
   )
+  vi.stubGlobal('fetch', fetchMock)
+  const { container, getByRole } = renderPlayer(quickStart())
+  fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
+  fireEvent.click(getByRole('radio', { name: /Column chart/ }))
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+  await waitFor(() => {
+    const errorBox = container.querySelector('[data-ppg-game-error]')
+    expect(errorBox?.getAttribute('data-ppg-game-error')).toBe('generic')
+    expect(document.activeElement).toBe(errorBox)
+  })
+  const alert = getByRole('alert')
+  expect(alert.textContent).toContain(tGames.errors.generic)
+  expect(alert.textContent).not.toContain('unexpected token')
+  expect(container.querySelector('[data-ppg-game-result]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-retry]')).toBeTruthy()
+})
+
+test('rerendering with a different game_key resets phase, answers and result', async () => {
+  const fetchMock = vi.fn().mockReturnValueOnce(
+    jsonResponse(
+      submitOk({ score: 600, stars: 1, correct_count: 1, total_items: 1, feedback: [] }),
+    ),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  const tree = (start: GameStartOk) => (
+    <NextIntlClientProvider locale="th" messages={thMessages}>
+      <GamePlayer start={start} />
+    </NextIntlClientProvider>
+  )
+  const view = render(tree(slideStart()))
+  const { container } = view
+  fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
+  fireEvent.click(container.querySelector<HTMLInputElement>('input[type="radio"]')!)
+  fireEvent.click(container.querySelector('[data-ppg-game-next]')!)
+  fireEvent.click(container.querySelector<HTMLInputElement>('input[type="radio"]')!)
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+  await waitFor(() => {
+    expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  })
+  expect(container.querySelector('[data-ppg-game-result]')).toBeTruthy()
+
+  view.rerender(tree(quickStart()))
+  expect(container.querySelector('[data-ppg-game-player]')?.getAttribute('data-ppg-game-player')).toBe('chapter-06-chart-match')
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('intro')
+  expect(container.querySelector('[data-ppg-game-result]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-progress]')).toBeNull()
+
+  fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
+  const radio = container.querySelector<HTMLInputElement>('input[type="radio"]')!
+  expect(radio.checked).toBe(false)
+  expect(container.querySelector('[data-ppg-option-marker="selected"]')).toBeNull()
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+})
+
+test('review numbering follows the feedback sequence position, not raw order_index', async () => {
+  const start = slideStart({ items: [slideItem(1), slideItem(3)] })
+  const fetchMock = vi.fn().mockReturnValueOnce(
+    jsonResponse(
+      submitOk({
+        score: 500,
+        stars: 1,
+        correct_count: 1,
+        total_items: 2,
+        passed: false,
+        feedback: [
+          { order_index: 3, correct: true, correct_answer: 'b', explanation_th: 'Third item explanation' },
+          { order_index: 1, correct: false, correct_answer: 'c', explanation_th: 'First item explanation' },
+        ],
+        best: { score: 500, stars: 1, is_personal_best: true },
+        reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'not_cleared' },
+      }),
+    ),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  const { container, getByRole } = renderPlayer(start)
+  fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
+  fireEvent.click(getByRole('radio', { name: 'Fix A' }))
+  fireEvent.click(container.querySelector('[data-ppg-game-next]')!)
+  fireEvent.click(getByRole('radio', { name: 'Fix B' }))
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+  await waitFor(() => {
+    expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  })
+  const reviews = Array.from(container.querySelectorAll('[data-ppg-review-item]'))
+  expect(reviews.map((node) => node.getAttribute('data-ppg-review-item'))).toEqual(['1', '3'])
+  expect(reviews[0].textContent).toContain(fill(tGames.questionOf, { current: '1', total: '2' }))
+  expect(reviews[0].textContent).toContain('Prompt 1')
+  expect(reviews[1].textContent).toContain(fill(tGames.questionOf, { current: '2', total: '2' }))
+  expect(reviews[1].textContent).toContain('Prompt 3')
+  expect(reviews[1].textContent).not.toContain(fill(tGames.questionOf, { current: '3', total: '2' }))
+})
+
+test('Order Up wrong-order review shows the submitted order and the correct order separately', async () => {
+  const fetchMock = vi.fn().mockReturnValueOnce(
+    jsonResponse(
+      submitOk({
+        score: 400,
+        stars: 1,
+        correct_count: 0,
+        total_items: 1,
+        passed: false,
+        feedback: [
+          { order_index: 1, correct: false, correct_answer: 'a,b,c', explanation_th: 'Correct is A then B then C' },
+        ],
+        best: { score: 400, stars: 1, is_personal_best: false },
+        reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'not_cleared' },
+      }),
+    ),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  const { container } = renderPlayer(orderStart())
+  fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
+  // The initial presentation order c,a,b is a playable (wrong) submission.
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+  await waitFor(() => {
+    expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  })
+  const body = JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))
+  expect(body.answers).toEqual({ '1': 'c,a,b' })
+  expect(container.querySelector('[data-ppg-review-correct]')?.getAttribute('data-ppg-review-correct')).toBe('false')
+  const reviewLists = container.querySelectorAll('.ppg-game-review-order')
+  expect(reviewLists).toHaveLength(2)
+  expect(Array.from(reviewLists[0].querySelectorAll('li')).map((li) => li.textContent)).toEqual([
+    'Card C',
+    'Card A',
+    'Card B',
+  ])
+  expect(Array.from(reviewLists[1].querySelectorAll('li')).map((li) => li.textContent)).toEqual([
+    'Card A',
+    'Card B',
+    'Card C',
+  ])
+})
+
+test('unknown feedback keys map to safe Thai copy instead of raw keys', async () => {
+  const choiceFetch = vi.fn().mockReturnValueOnce(
+    jsonResponse(
+      submitOk({
+        score: 500,
+        stars: 1,
+        correct_count: 0,
+        total_items: 1,
+        passed: false,
+        feedback: [
+          { order_index: 1, correct: false, correct_answer: 'missing-option', explanation_th: 'Because' },
+        ],
+        best: { score: 500, stars: 1, is_personal_best: false },
+        reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'not_cleared' },
+      }),
+    ),
+  )
+  vi.stubGlobal('fetch', choiceFetch)
+  const choiceView = renderPlayer(quickStart())
+  fireEvent.click(choiceView.container.querySelector('[data-ppg-game-start]')!)
+  fireEvent.click(choiceView.getByRole('radio', { name: /Column chart/ }))
+  fireEvent.click(choiceView.container.querySelector('[data-ppg-game-submit]')!)
+  await waitFor(() => {
+    expect(choiceView.container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  })
+  const choiceReview = choiceView.container.querySelector('[data-ppg-review-item="1"]')!
+  expect(choiceReview.textContent).toContain(tGames.unknownAnswer)
+  expect(choiceReview.textContent).not.toContain('missing-option')
+
+  cleanup()
+  const orderFetch = vi.fn().mockReturnValueOnce(
+    jsonResponse(
+      submitOk({
+        score: 500,
+        stars: 1,
+        correct_count: 0,
+        total_items: 1,
+        passed: false,
+        feedback: [
+          { order_index: 1, correct: false, correct_answer: 'missing-card', explanation_th: 'Because' },
+        ],
+        best: { score: 500, stars: 1, is_personal_best: false },
+        reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'not_cleared' },
+      }),
+    ),
+  )
+  vi.stubGlobal('fetch', orderFetch)
+  const orderView = renderPlayer(orderStart())
+  fireEvent.click(orderView.container.querySelector('[data-ppg-game-start]')!)
+  fireEvent.click(orderView.container.querySelector('[data-ppg-game-submit]')!)
+  await waitFor(() => {
+    expect(orderView.container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  })
+  const orderReview = orderView.container.querySelector('[data-ppg-review-item="1"]')!
+  expect(orderReview.textContent).toContain(tGames.unknownAnswer)
+  expect(orderReview.textContent).not.toContain('missing-card')
 })

@@ -15,6 +15,8 @@ import { readOwnProfile } from '../../lib/sup/profile'
 import { readAttendanceOverview } from '../../lib/sup/attendance'
 import { checkDatabaseConnectivity } from '../../lib/sup/health'
 import { listPublishedGames } from '../../lib/sup/gameCatalog'
+import { canShowArcadeHub } from '../../lib/arcadeAccess'
+import { ArcadeHubSection } from '../../components/games/ArcadeHubSection'
 import {
   buildHubView,
   type HubStateLine,
@@ -279,14 +281,14 @@ function HubStatusView({ copy, xp, badges, progress }: StatusViewProps) {
  * Final Test aggregate - the caller's JWT + RLS throughout). Every decision
  * lives in the pure `buildHubView` / `chapterProgress` functions, the
  * components only render. */
-async function LearnerHub() {
+async function LearnerHub({ role }: { role: string | null | undefined }) {
   const t = await getTranslations('home')
   const tM = await getTranslations('mission')
   const tG = await getTranslations('games')
   const ht = await getTranslations('header')
   const tR = await getTranslations('reward')
   const locale = await getLocale()
-  const [gate, posttest, survey, map, rows, xp, chapterData, finalTest, games] = await Promise.all([
+  const [gate, posttest, survey, map, rows, xp, chapterData, finalTest] = await Promise.all([
     readGateViaTable(),
     readPosttestState(),
     readSurveyState(),
@@ -295,9 +297,13 @@ async function LearnerHub() {
     readXpSummaryViaRpc(),
     readChapterProgressData(),
     readFinalTestState(),
-    listPublishedGames(),
   ])
-  const publishedGames = games.status === 'ok' ? (games.games ?? []) : []
+  // GAME-04: the arcade catalog is read ONLY for a learner whose gate is
+  // open (Pre-Test submitted or audited override) - an unconsented or
+  // pre-test-pending learner never sees game links that would dead-end.
+  const arcadeEligible = canShowArcadeHub(gate, role)
+  const games = arcadeEligible ? await listPublishedGames() : null
+  const publishedGames = games?.status === 'ok' ? (games.games ?? []) : []
   const view = buildHubView({
     gate,
     posttest,
@@ -370,34 +376,16 @@ async function LearnerHub() {
           pick={pick}
         />
       ) : null}
-      {publishedGames.length > 0 ? (
-        <section aria-label={tG('dashboardHeading')} className="ppg-hub-games" data-ppg-hub="games">
-          <h2 className="ppg-heading ppg-heading-text ppg-hub-status-title">
-            {tG('dashboardHeading')}
-          </h2>
-          <p className="ppg-card-text">{tG('dashboardIntro')}</p>
-          <ul className="ppg-game-list">
-            {publishedGames.map((game) => (
-              <li key={game.game_key} className="ppg-game-list-item">
-                <Link
-                  className="ppg-game-list-link"
-                  data-ppg-game-link={game.game_key}
-                  href={{
-                    pathname: '/course/[moduleKey]/game' as const,
-                    params: { moduleKey: game.chapter_key },
-                  }}
-                >
-                  <span className="ppg-game-list-title">{game.title_th}</span>
-                  <span className="ppg-game-list-desc">{game.description_th}</span>
-                  <span className="ppg-game-list-cta" aria-hidden="true">
-                    {tG('dashboardCta')} →
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <ArcadeHubSection
+        gate={gate}
+        role={role}
+        games={publishedGames}
+        copy={{
+          heading: tG('dashboardHeading'),
+          intro: tG('dashboardIntro'),
+          cta: tG('dashboardCta'),
+        }}
+      />
       <HubStatusView
         copy={{ tCopy: (key) => t(key as never), htCopy: (key) => ht(key as never), pick }}
         xp={view.xp}
@@ -678,7 +666,7 @@ export default async function HomePage() {
     <Suspense fallback={<PageSkeleton variant="page" label={t('fallbackSuspense')} />}>
       <>
         {role === 'learner' ? (
-          <LearnerHub />
+          <LearnerHub role={role} />
         ) : (
           <StaffHome role={role === 'admin' ? 'admin' : 'teacher'} />
         )}

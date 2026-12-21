@@ -2,7 +2,8 @@
 
 import { useTranslations } from 'next-intl'
 
-import { gameChoiceOptions } from '../../lib/games'
+import { Icon } from '../Icon'
+import { readGameChoiceOptions, readGameSlide } from './gameValidation'
 import type { GameTemplateItemProps } from './itemTypes'
 
 /**
@@ -12,30 +13,12 @@ import type { GameTemplateItemProps } from './itemTypes'
  * instead of crashing. Every option row is at least 44px tall (CSS) and the
  * radio group is named by its prompt through `aria-labelledby`.
  */
-interface SlideShape {
-  title: string
-  lines: string[]
-}
-
-function readSlide(payload: unknown): SlideShape | null {
-  if (!payload || typeof payload !== 'object') return null
-  const raw = (payload as { slide?: unknown }).slide
-  if (!raw || typeof raw !== 'object') return null
-  const title = (raw as { title_th?: unknown }).title_th
-  const rawLines = (raw as { lines?: unknown }).lines
-  if (typeof title !== 'string' || title.trim().length === 0) return null
-  if (!Array.isArray(rawLines)) return null
-  const lines = rawLines.filter((line): line is string => typeof line === 'string')
-  if (lines.length === 0) return null
-  return { title, lines }
-}
-
 export function SlideDoctorItem({ item, value, onChange, disabled, idPrefix }: GameTemplateItemProps) {
   const t = useTranslations('games')
-  const slide = readSlide(item.payload)
-  const options = gameChoiceOptions(item.payload)
+  const slide = readGameSlide(item.payload)
+  const options = readGameChoiceOptions(item.payload)
 
-  if (!slide || options.length === 0) {
+  if (!slide || !options) {
     return (
       <div className="ppg-game-item" data-ppg-game-template="slide_doctor">
         <p className="ppg-state-line" role="alert">{t('itemUnavailable')}</p>
@@ -85,6 +68,13 @@ export function SlideDoctorItem({ item, value, onChange, disabled, idPrefix }: G
                   disabled={disabled}
                   className="ppg-game-radio"
                 />
+                <span
+                  className="ppg-game-option-marker"
+                  aria-hidden="true"
+                  data-ppg-option-marker={value === option.key ? 'selected' : 'unselected'}
+                >
+                  {value === option.key ? <Icon name="check" size={14} /> : null}
+                </span>
                 <span className="ppg-game-option-text">{option.text_th}</span>
               </label>
             )

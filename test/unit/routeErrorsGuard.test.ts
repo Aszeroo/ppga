@@ -23,15 +23,24 @@ test('Thai not-found pages: locale Shell page + root page both carry h1 and back
   expect(rootNotFound).toContain('data-ppg-not-found')
 })
 
-test('course, module and lesson pages do not render raw detail diagnostics', () => {
+test('course, module, lesson and game pages do not render raw detail diagnostics', () => {
   for (const file of [
     'app/[locale]/course/page.tsx',
     'app/[locale]/course/[moduleKey]/page.tsx',
     'app/[locale]/course/[moduleKey]/[lessonKey]/page.tsx',
     'app/[locale]/course/[moduleKey]/chapter-test/[phase]/page.tsx',
+    'app/[locale]/course/[moduleKey]/game/page.tsx',
   ]) {
     const src = read(file)
-    expect(src, file).not.toMatch(/\.detail\b/)
+    if (file === 'app/[locale]/course/[moduleKey]/game/page.tsx') {
+      // The game page compares the stable gate token for state mapping only;
+      // the raw value is never interpolated into JSX.
+      expect(src).toContain("start.detail === 'gate_closed'")
+      expect(src, file).not.toMatch(/\{\s*(?:start|catalog)\.detail\s*\}/)
+    } else {
+      expect(src, file).not.toMatch(/\.detail\b/)
+    }
+    expect(src, file).not.toContain('detail={')
   }
   const hud = read('components/XPHud.tsx')
   expect(hud).not.toMatch(/\.detail\b/)
@@ -49,6 +58,10 @@ test('course routes validate keys and ownership server-side before rendering', (
   expect(lessonPage).toContain('lessonBelongsToModule(moduleKey, lessonKey)')
   expect(lessonPage).toContain('findLessonInModule')
   expect(lessonPage).toContain('notFound()')
+
+  const gamePage = read('app/[locale]/course/[moduleKey]/game/page.tsx')
+  expect(gamePage).toContain('isChapterKey(moduleKey)')
+  expect(gamePage).toContain('notFound()')
 
   const chapterTest = read('lib/sup/chapterTest.ts')
   expect(chapterTest).toContain("m.includes('chapter_missing')")
