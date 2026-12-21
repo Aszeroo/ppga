@@ -39,13 +39,18 @@ export default function LogoutPage() {
           const result = await res.json()
           if (result.ok && result.redirect) {
             window.location.href = result.redirect
-          } else {
-            setMessage(result.detail ?? `HTTP ${res.status}`)
+            return
           }
+          if (result.detail === 'not-configured' || res.status === 503) {
+            setMessage(t('notConfigured'))
+            return
+          }
+          // Raw service details stay out of the UI; the learner sees Thai copy.
+          setMessage(t('error'))
         })
-        .catch(() => setMessage('network error'))
+        .catch(() => setMessage(t('networkError')))
     },
-    [],
+    [t],
   )
 
   /**

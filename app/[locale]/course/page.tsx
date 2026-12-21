@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { getLocale, getTranslations } from 'next-intl/server'
@@ -216,6 +217,14 @@ async function CourseStageMap() {
       {viewStateCopy ? <p className="ppg-state-line">{viewStateCopy}</p> : null}
     </section>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.course.title'),
+    description: t('pages.course.description'),
+  }
 }
 
 export default async function CoursePage() {

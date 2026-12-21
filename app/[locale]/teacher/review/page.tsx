@@ -1,3 +1,5 @@
+import type { Metadata } from 'next'
+import { getTranslations } from 'next-intl/server'
 import { TeacherChapterProgress } from '../../../../components/TeacherChapterProgress'
 
 /**
@@ -7,6 +9,14 @@ import { TeacherChapterProgress } from '../../../../components/TeacherChapterPro
  * session JWT.
  */
 export const dynamic = 'force-dynamic'
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.teacherProgress.title'),
+    description: t('pages.teacherProgress.description'),
+  }
+}
 
 export default async function TeacherReviewPage() {
   return <TeacherChapterProgress />

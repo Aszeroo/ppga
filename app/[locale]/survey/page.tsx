@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { getLocale, getTranslations } from 'next-intl/server'
@@ -59,9 +60,13 @@ async function UnlockStatus({ state }: { state: Awaited<ReturnType<typeof readSu
       {state.status === 'ok' && state.unlocked && !state.submitted ? <p className="ppg-state-line">{t('states.unlocked')}</p> : null}
 
       {state.status === 'ok' && state.submitted ? (
-        <div className="ppg-instr-receipt">
+        <div
+          className="ppg-instr-receipt"
+          data-ppg-instrument-version={state.instrumentVersion}
+          data-ppg-language={state.language}
+        >
           <h2 className="ppg-sc-result-title"><Icon name="check" size={20} className="ppg-inline-icon" />{' '}<span>{t('receiptHeading')}</span></h2>
-          <p>{t('states.submittedOnce')} ({state.instrumentVersion} / {state.language})</p>
+          <p>{t('states.submittedOnce')}</p>
           <p>{t('immutableNote')}</p>
           <StatusPill tone="success" label={t('immutableTag')} />
         </div>
@@ -110,7 +115,7 @@ async function SurveyForm({ locale, hideForm = false }: { locale: string; hideFo
             itemProgress={(n, total) => t('itemProgress', { n: String(n), total: String(total) })}
             answerForQuestion={(n) => t('answerForQuestion', { n: String(n) })}
           />
-          {state.status === 'empty' ? <p className="ppg-state-line">{t('states.itemsEmpty')} {state.detail}</p> : null}
+          {state.status === 'empty' ? <p className="ppg-state-line">{t('states.itemsEmpty')}</p> : null}
           {state.status === 'error' ? <p className="ppg-state-line">{t('states.itemsError')}</p> : null}
           {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')}</p> : null}
           {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')}</p> : null}
@@ -133,6 +138,14 @@ async function SurveyForm({ locale, hideForm = false }: { locale: string; hideFo
       </p>
     </section>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.survey.title'),
+    description: t('pages.survey.description'),
+  }
 }
 
 export default async function SurveyPage() {

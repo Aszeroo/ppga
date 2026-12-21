@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { getTranslations } from 'next-intl/server'
@@ -60,23 +61,23 @@ async function GateStatus() {
       <div className="ppg-status-card ppg-strip-top">
         {state.status === 'ok' && !state.consent ? (
           <p>
-            <StatusPill tone="warning" label={t('states.noConsent')} /> {state.detail}
+            <StatusPill tone="warning" label={t('states.noConsent')} />
           </p>
         ) : null}
         {state.status === 'ok' && state.consent && !state.submitted && !state.override ? (
           <p>
-            <StatusPill tone="locked" label={t('states.locked')} /> {state.detail}
+            <StatusPill tone="locked" label={t('states.locked')} />
           </p>
         ) : null}
         {state.status === 'ok' && (state.submitted || state.override) ? (
           <p>
-            <StatusPill tone="success" label={t('states.unlocked')} /> {state.detail}
+            <StatusPill tone="success" label={t('states.unlocked')} />
           </p>
         ) : null}
-        {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')} {state.detail}</p> : null}
-        {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')} {state.detail}</p> : null}
-        {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')} {state.detail}</p> : null}
-        {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')} {state.detail}</p> : null}
+        {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')}</p> : null}
+        {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')}</p> : null}
+        {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')}</p> : null}
+        {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')}</p> : null}
 
         <p className="ppg-hero-cta-row">
           <Link className="ppg-cta" href="/pre-test">{t('linkPreTest')}</Link>
@@ -87,6 +88,14 @@ async function GateStatus() {
       </div>
     </section>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.content.title'),
+    description: t('pages.content.description'),
+  }
 }
 
 export default async function ContentPage() {

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { getLocale, getTranslations } from 'next-intl/server'
 import { Link } from '../../../../../lib/i18n/routing'
 
@@ -36,6 +37,8 @@ export async function LearnerReviewResult({ moduleKey }: { moduleKey: string }) 
   const tC = await getTranslations('challenge')
   const locale = await getLocale()
   const pick = (th: string, en: string) => (locale === 'th' ? th : en)
+  const decisionLabel = (decision: string) =>
+    decision === 'approved' ? t('approve') : t('needsImprovement')
 
   const latest = await readLatestReviewViaRpc(moduleKey)
   const history = await readSubmissionHistoryViaRpc(moduleKey)
@@ -94,10 +97,10 @@ export async function LearnerReviewResult({ moduleKey }: { moduleKey: string }) 
                   {latest.history.map((row) => (
                     <tr
                       key={`${row.mission_id}-${row.submission_seq}`}
-                      aria-label={`${t('round')} ${row.submission_seq}, ${row.decision}`}
+                      aria-label={`${t('round')} ${row.submission_seq}, ${decisionLabel(row.decision)}`}
                     >
                       <td>{row.submission_seq}</td>
-                      <td>{row.decision}</td>
+                      <td>{decisionLabel(row.decision)}</td>
                       <td>{row.total_score}</td>
                       <td>{pick(row.feedback_th ?? '—', row.feedback_en ?? '—')}</td>
                     </tr>
@@ -114,13 +117,13 @@ export async function LearnerReviewResult({ moduleKey }: { moduleKey: string }) 
       ) : latest.status === 'ok' ? (
         null
       ) : latest.status === 'denied' ? (
-        <p className="ppg-state-line">{t('queueDenied')} {latest.detail}</p>
+        <p className="ppg-state-line">{t('queueDenied')}</p>
       ) : latest.status === 'unauthorized' ? (
-        <p className="ppg-state-line">{t('queueUnauthorized')} {latest.detail}</p>
+        <p className="ppg-state-line">{t('queueUnauthorized')}</p>
       ) : latest.status === 'not-configured' ? (
-        <p className="ppg-state-line">{t('queueNotConfigured')} {latest.detail}</p>
+        <p className="ppg-state-line">{t('queueNotConfigured')}</p>
       ) : (
-        <p className="ppg-state-line">{t('queueError')} {latest.detail}</p>
+        <p className="ppg-state-line">{t('queueError')}</p>
       )}
 
       <p>
@@ -148,6 +151,14 @@ export async function LearnerReviewResult({ moduleKey }: { moduleKey: string }) 
  * direct visit shows the unavailable state; the legacy result component
  * above stays exported for historical reuse and is never rendered.
  */
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.review.title'),
+    description: t('pages.review.description'),
+  }
+}
+
 export default async function ReviewPage() {
   const t = await getTranslations('review')
   return (

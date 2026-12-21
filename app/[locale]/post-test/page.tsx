@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { getLocale, getTranslations } from 'next-intl/server'
@@ -181,6 +182,14 @@ async function PosttestLinks({ submitted }: { submitted: boolean }) {
       </p>
     </section>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.postTest.title'),
+    description: t('pages.postTest.description'),
+  }
 }
 
 export default async function PostTestPage() {

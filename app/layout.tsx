@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 
 import { Noto_Sans_Thai, Press_Start_2P } from 'next/font/google'
 
+import messages from '../messages/th.json'
+
 import './globals.css'
 import './styles/components.css'
 import './styles/pages.css'
@@ -49,15 +51,31 @@ const ppgBody = Noto_Sans_Thai({
 
 
 export const metadata: Metadata = {
-  title: 'PPGA — Gamified Presentation Program',
-  description:
-    'A gamified CAI course for the vocational subject 21910-2006 Presentation Program, delivered as nine chapters with PowerPoint as the primary software example.',
+  title: {
+    default: messages.metadata.rootTitle,
+    template: messages.metadata.titleTemplate,
+  },
+  description: messages.metadata.rootDescription,
 }
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="th" className={ppgDisplay.variable}>
       <body className={ppgBody.variable}>
+        <noscript>
+          <p
+            style={{
+              margin: 0,
+              padding: 'var(--ppg-space-3)',
+              backgroundColor: 'var(--ppg-yellow-tint)',
+              color: 'var(--ppg-ink)',
+              textAlign: 'center',
+              borderBottom: 'var(--ppg-border-2) solid var(--ppg-ink)',
+            }}
+          >
+            {messages.metadata.noscript}
+          </p>
+        </noscript>
         {children}
       </body>
     </html>

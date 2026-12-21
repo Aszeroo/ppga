@@ -48,9 +48,13 @@ export default function ChangePasswordPage() {
       })
       if (!parsed.success) {
         setBusy(false)
-        setMessage(
-          parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join(' · '),
-        )
+        if (parsed.error.issues.some((issue) => issue.path[0] === 'currentPassword')) {
+          setMessage(t('currentPasswordError'))
+        } else if (parsed.error.issues.some((issue) => issue.path[0] === 'newPassword')) {
+          setMessage(t('newPasswordError'))
+        } else {
+          setMessage(t('error'))
+        }
         return
       }
 
@@ -67,15 +71,36 @@ export default function ChangePasswordPage() {
           const result = await res.json()
           if (result.ok && result.redirect) {
             window.location.href = result.redirect
-          } else {
-            setMessage(
-              result.detail === 'current_password_invalid'
-                ? t('currentPasswordInvalid')
-                : (result.detail ?? `HTTP ${res.status}`),
-            )
+            return
           }
+          const detail = typeof result.detail === 'string' ? result.detail : ''
+          if (res.status === 429 || /too many attempts|throttl/i.test(detail)) {
+            const retryAfter = Number.parseInt(res.headers.get('Retry-After') ?? '', 10)
+            const seconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 0
+            setMessage(t('throttled', { seconds }))
+            return
+          }
+          if (detail === 'current_password_invalid') {
+            setMessage(t('currentPasswordInvalid'))
+            return
+          }
+          if (
+            res.status === 401 ||
+            detail === 'no session' ||
+            detail === 'session_revoked' ||
+            detail === 'no-session-email'
+          ) {
+            setMessage(t('sessionExpired'))
+            return
+          }
+          if (detail === 'not-configured' || res.status === 503) {
+            setMessage(t('notConfigured'))
+            return
+          }
+          // Raw service details stay out of the UI; the learner sees Thai copy.
+          setMessage(t('error'))
         })
-        .catch(() => setMessage('network error'))
+        .catch(() => setMessage(t('networkError')))
     },
     [t],
   )

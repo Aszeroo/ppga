@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { notFound } from 'next/navigation'
@@ -331,6 +332,14 @@ async function ChapterOverview({
       </footer>
     </section>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.chapter.title'),
+    description: t('pages.chapter.description'),
+  }
 }
 
 export default async function ModulePage({ params }: { params: Promise<{ moduleKey: string }> }) {

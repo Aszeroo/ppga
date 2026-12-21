@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { getLocale, getTranslations } from 'next-intl/server'
 
 import { readOwnProfile } from '../../../../lib/sup/profile'
@@ -17,6 +18,14 @@ import { AttendanceBoard, type AttendanceChapter } from '../../../../components/
  * read carries the session JWT.
  */
 export const dynamic = 'force-dynamic'
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.teacherAttendance.title'),
+    description: t('pages.teacherAttendance.description'),
+  }
+}
 
 export default async function TeacherAttendancePage() {
   const t = await getTranslations('attendance')
@@ -61,7 +70,6 @@ export default async function TeacherAttendancePage() {
   return (
     <AttendanceBoard
       status={overview.status}
-      detail={overview.detail}
       sessions={overview.sessions}
       roster={(roster.rows ?? []).map((row) => ({
         id: row.id,

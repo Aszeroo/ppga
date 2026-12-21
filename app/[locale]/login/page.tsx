@@ -56,10 +56,10 @@ export default function LoginPage() {
         setBusy(false)
         if (parsed.error.issues.some((issue) => issue.path[0] === 'identifier')) {
           setMessage(t('identifierError'))
+        } else if (parsed.error.issues.some((issue) => issue.path[0] === 'password')) {
+          setMessage(t('passwordError'))
         } else {
-          setMessage(
-            parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join(' · '),
-          )
+          setMessage(t('error'))
         }
         return
       }
@@ -94,10 +94,14 @@ export default function LoginPage() {
             setMessage(t('identifierError'))
             return
           }
-          // Every other server detail stays verbatim (the existing contract).
-          setMessage(result.detail ?? `HTTP ${res.status}`)
+          if (detail === 'not-configured' || res.status === 503) {
+            setMessage(t('notConfigured'))
+            return
+          }
+          // Raw server details stay out of the UI; the learner sees Thai copy.
+          setMessage(t('error'))
         })
-        .catch(() => setMessage('network error'))
+        .catch(() => setMessage(t('networkError')))
     },
     [t],
   )

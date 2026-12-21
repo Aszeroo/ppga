@@ -514,6 +514,61 @@ export function challengeTrackSteps(
   }))
 }
 
+/** The CAI chapter flow track input: the 9-chapter course has no legacy
+ * Self-Check step (its lessons carry formative mini-checks), so the mission
+ * page shows Lesson -> Mission -> Result from the chapter's own reads. */
+export interface ChapterChallengeStepsInput {
+  lessonsVisible: boolean
+  missionAvailable: boolean
+  completed: boolean
+  rewardEventExists: boolean
+}
+
+/**
+ * The CAI chapter flow track: Lesson -> Mission -> Result. The states ride
+ * the SAME read truths as the legacy track (`lessonsVisible`, the server's
+ * mission availability, the learner's own complete Mission row, and the real
+ * reward ledger row); a chapter never fabricates a Self-Check step. Legacy
+ * module-NN pages keep the four-step `buildChallengeSteps` untouched.
+ */
+export function buildChapterChallengeSteps(input: ChapterChallengeStepsInput): ChallengeStep[] {
+  const missionState: StageState = missionStepState(input.completed, input.missionAvailable)
+  const resultState: StageState = input.rewardEventExists
+    ? 'cleared'
+    : input.missionAvailable || input.completed
+      ? 'open'
+      : 'locked'
+  return [
+    { key: 'lesson', orderIndex: 1, state: lessonStepState(input.lessonsVisible) },
+    { key: 'mission', orderIndex: 2, state: missionState },
+    { key: 'result', orderIndex: 3, state: resultState },
+  ]
+}
+
+/**
+ * The chapter track's composed steps: the same view shape and href/state
+ * composition as `challengeTrackSteps`, over the three CAI chapter steps.
+ * The caller picks this for chapter-NN; module-NN stays on the legacy track.
+ */
+export function chapterChallengeTrackSteps(
+  ctx: ChallengeContext,
+  moduleKey: string,
+  copy: Pick<ChallengeCopy, 'title' | 'state' | 'current'>,
+): ChallengeTrackStepView[] {
+  const chapterSteps = buildChapterChallengeSteps({
+    lessonsVisible: ctx.lessonsVisible,
+    missionAvailable: ctx.missionAvailable,
+    completed: ctx.completed,
+    rewardEventExists: ctx.reward !== null,
+  })
+  const chapterCtx: ChallengeContext = {
+    ...ctx,
+    steps: chapterSteps,
+    current: deriveCurrentStep(chapterSteps),
+  }
+  return challengeTrackSteps(chapterCtx, moduleKey, copy)
+}
+
 /** The reward chip's props from the module's OWN ledger row (null when
  * nothing was ever granted — no fake grants). Structural twin of the
  * `XpRewardChip` props; the lib imports no component. */

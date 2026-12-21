@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { getLocale, getTranslations } from 'next-intl/server'
@@ -79,7 +80,7 @@ function HubNextActionView({ tCopy, lines, action, actionLabel, explanation, mis
         <h1 className="ppg-heading ppg-heading-text ppg-hero-title">{tCopy('nextAction')}</h1>
         {lines.map((line) => (
           <p className="ppg-card-text ppg-state-line" key={line.key}>
-            {tCopy(line.key)} {line.detail}
+            {tCopy(line.key)}
           </p>
         ))}
         {explanation ? <p className="ppg-card-text ppg-state-line">{explanation}</p> : null}
@@ -423,7 +424,7 @@ async function TeacherSnapshot() {
     return (
       <section aria-label={t('classSnapshot')} className="ppg-panel">
         <h2 className="ppg-panel-title">{t('classSnapshot')}</h2>
-        <p className="ppg-state-line">{tp(`states.${data.status === 'not-configured' ? 'notConfigured' : data.status}` as never)} {data.detail}</p>
+        <p className="ppg-state-line">{tp(`states.${data.status === 'not-configured' ? 'notConfigured' : data.status}` as never)}</p>
       </section>
     )
   }
@@ -626,6 +627,14 @@ async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
       ))}
     </div>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.home.title'),
+    description: t('pages.home.description'),
+  }
 }
 
 export default async function HomePage() {

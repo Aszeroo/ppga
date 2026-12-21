@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { notFound } from 'next/navigation'
@@ -244,6 +245,14 @@ async function LessonView({
       </div>
     </section>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.lesson.title'),
+    description: t('pages.lesson.description'),
+  }
 }
 
 export default async function LessonPage({ params }: { params: Promise<{ moduleKey: string; lessonKey: string }> }) {

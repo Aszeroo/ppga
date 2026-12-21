@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { getTranslations } from 'next-intl/server'
@@ -98,16 +99,24 @@ async function LeaderTable() {
         </div>
       ) : null}
 
-      {state.status === 'empty' ? <p>{t('states.empty')} {state.detail}</p> : null}
-      {state.status === 'error' ? <p>{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'denied' ? <p>{t('states.denied')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p>{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p>{t('states.notConfigured')} {state.detail}</p> : null}
+      {state.status === 'empty' ? <p>{t('states.empty')}</p> : null}
+      {state.status === 'error' ? <p>{t('states.error')}</p> : null}
+      {state.status === 'denied' ? <p>{t('states.denied')}</p> : null}
+      {state.status === 'unauthorized' ? <p>{t('states.unauthorized')}</p> : null}
+      {state.status === 'not-configured' ? <p>{t('states.notConfigured')}</p> : null}
       <p>
         <Link className="ppg-link" href="/">{t('linkDashboard')}</Link>
       </p>
     </section>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.leaderboard.title'),
+    description: t('pages.leaderboard.description'),
+  }
 }
 
 export default async function LeaderboardPage() {
