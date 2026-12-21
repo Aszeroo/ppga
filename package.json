@@ -9,8 +9,11 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "validate:content": "python3 scripts/validate-content.py",
+    "validate:thai": "python3 scripts/validate-thai.py",
+    "validate:copy": "node scripts/validate-copy.mjs",
     "test": "vitest run",
     "test:watch": "vitest watch",
+    "test:seam": "vitest run test/seam --exclude test/seam/lessonSteps.test.ts --exclude test/seam/archivedAccess.test.ts",
     "backup": "node scripts/backup-production.mjs"
   },
   "dependencies": {

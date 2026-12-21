@@ -23,6 +23,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run validate:thai
+      - run: npm run validate:copy
       # No Postgres here: the validator deterministically replays the
       # migrations and checks the EFFECTIVE seeded Thai copy + placeholder
       # seed markers (#62) plus the CAI assessment blueprints (#77). Content
@@ -47,6 +49,7 @@ jobs:
 
   e2e:
     name: Critical journey E2E (#18)
+    needs: [typecheck, test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,18 +97,34 @@ jobs:
       # the CAI blueprints (#77). Still the staged normal run; no --strict yet.
       - name: Validate seeded content (live local DB, CAI blueprints)
         run: npm run validate:content -- --mode live
+      # Real-database seam coverage: RLS, Phase 0 security, attendance,
+      # content integrity, reviews, provisioning and the CAI flows. These
+      # tests detect the live local stack and skip in the unit `test` job;
+      # here they actually run after the fresh reset. Two pre-existing stale
+      # files (lessonSteps, archivedAccess) stay excluded until repaired —
+      # see docs/testing/ci-pipeline.md.
+      - name: Real-DB seam tests (RLS, security, attendance, content)
+        run: npm run test:seam
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      # playwright.config.ts selects line + html in CI; the HTML report lands
+      # in test/e2e/report and is uploaded below on failure.
       - name: Playwright critical journey (Thai, single shard)
         env:
           PPG_E2E_SKIP_DB_RESET: "true"
-        run: npx playwright test --reporter=line
+        run: npx playwright test
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          # The CI reporter is `line` (the config's HTML report is local-only),
-          # so on failure the traces/screenshots ride Playwright's own
-          # per-test folder — that is the artifact worth keeping.
-          name: playwright-traces
+          name: playwright-report
+          path: test/e2e/report/
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          # Traces/screenshots ride Playwright's own per-test folder.
+          name: test-results
           path: test-results/
+          if-no-files-found: ignore
           retention-days: 7

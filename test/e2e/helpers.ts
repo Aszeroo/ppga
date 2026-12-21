@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process'
 
 import { expect } from '@playwright/test'
 
-import { type Page } from '@playwright/test'
+import { type Browser, type Page } from '@playwright/test'
 
 import thMessages from '../../messages/th.json'
 
@@ -45,12 +45,70 @@ export function tFormat(path: string[], locale: string, values: Record<string, s
  * Shell epic's namespaces (`shell`/`nav`/`challenge`) — the Shell frame + the
  * stage/challenge framing ride EVERY signed-in page, so their keys leak there
  * first. */
-export const RAW_KEY_LEAK = /(?:login|logout|home|course|pretest|posttest|survey|lesson|selfcheck|mission|practical|review|header|leaderboard|badges|gallery|profile|change|admin|content|health|shell|nav|challenge)\.[a-z.]+/i
+export const RAW_KEY_LEAK = /(?:login|logout|home|course|pretest|posttest|survey|lesson|selfcheck|mission|practical|review|header|leaderboard|badges|badge|gallery|profile|change|changePassword|admin|content|health|shell|nav|challenge|reward|slides|chapterTest|lessonPlayer|teacherProgress|studentAdmin|attendance|glossary|notFound|unauthorized|metadata)\.[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/i
+
+/** Raw debug / backend diagnostics that must never render as visible copy. */
+export const DEBUG_COPY_LEAK: readonly RegExp[] = [
+  /\[object Object\]/,
+  /\bundefined\b/i,
+  /not-configured/i,
+  /\bno\s+session\b/i,
+  /permission_denied/i,
+  /NEXT_PUBLIC_/,
+  /\bnetwork\s+error\b/i,
+  /\bHTTP(?:\/\d+(?:\.\d+)?)?[\s:]+[1-5]\d{2}\b/i,
+  /\b(?:status|code)\s*[:=]?\s*[45]\d{2}\b/i,
+]
+
+/** Unfilled ICU placeholders (`{name}`) or the human-readable fallback. */
+export const PLACEHOLDER_LEAK = /\{[A-Za-z][A-Za-z0-9_]*\}/
+export const TEXT_FALLBACK_LEAK = /\(text unavailable\)/i
+
+/** Retired learner-facing flow terms (COPY-01). */
+export const RETIRED_TERM_LEAK = /\b(?:Final\s+Project|Immutable|Self[\s-]?Check|Practical\s+Mission|Worksheet)\b/i
+
+/** Every copy regression found in one visible-text sample. */
+export function copyLeaks(
+  text: string,
+  options: { allowRetiredTerms?: boolean } = {},
+): string[] {
+  const leaks: string[] = []
+  const rawKey = text.match(RAW_KEY_LEAK)
+  if (rawKey) leaks.push(`raw key: ${rawKey[0]}`)
+  const placeholder = text.match(PLACEHOLDER_LEAK)
+  if (placeholder) leaks.push(`placeholder: ${placeholder[0]}`)
+  const fallback = text.match(TEXT_FALLBACK_LEAK)
+  if (fallback) leaks.push(`fallback: ${fallback[0]}`)
+  for (const pattern of DEBUG_COPY_LEAK) {
+    const hit = text.match(pattern)
+    if (hit) leaks.push(`debug: ${hit[0]}`)
+  }
+  if (!options.allowRetiredTerms) {
+    const retired = text.match(RETIRED_TERM_LEAK)
+    if (retired) leaks.push(`retired term: ${retired[0]}`)
+  }
+  return leaks
+}
+
+/** Assert one visible-text sample carries no copy regressions. */
+export function expectCleanCopy(
+  text: string,
+  label: string,
+  options: { allowRetiredTerms?: boolean } = {},
+) {
+  const leaks = copyLeaks(text, options)
+  expect(leaks, `${label}: ${leaks.join('; ')}`).toEqual([])
+}
+
+/** Whether a string contains Thai script (used by metadata/asset checks). */
+export function hasThai(text: string): boolean {
+  return /[\u0e00-\u0e7f]/.test(text)
+}
 
 export const accounts = {
   admin: 'admin',
   teacher: 'teacher',
-  learners: { th: '64110001' } as Record<string, string>,
+  learners: { th: '64110001', two: '64110002' } as Record<string, string>,
 }
 
 /** The seeded display names (the leaderboard rows print them). */
@@ -64,6 +122,7 @@ const PASSWORD = 'ppga-test-2026'
  * console's consent form posts the uuid). */
 export const LEARNER_UUID = {
   th: '64110001-0001-0001-0001-000100010001',
+  two: '64110002-0002-0002-0002-000200020002',
 } as Record<string, string>
 
 export const deckFixture = path.join(__dirname, 'fixtures', 'course-deck.pptx')
@@ -415,5 +474,74 @@ export function seedChapterUnlocksFixture(learnerUuid: string, chapters: string[
      values ${rows}
      on conflict (learner_id, chapter_key) do nothing;`,
   )
+}
+
+/**
+ * TEST-01 route-crawl fixture: open a learner's consent + pre-test gate
+ * through the REAL admin console forms (the same `ppg_set_consent` /
+ * `ppg_prettest_unlock_override` RPCs production uses), so a fresh seeded
+ * learner can reach `/course` and the chapter/lesson routes in isolation.
+ * `closeLearnerGateForE2E` restores the seeded baseline (flags false,
+ * pre-test responses removed, the audit rows this helper wrote removed).
+ */
+export async function setLearnerGateViaAdmin(
+  admin: Page,
+  targetUuid: string,
+  options: { consent: boolean; override: boolean },
+): Promise<void> {
+  await admin.goto('/admin/users')
+  await admin.locator('#admin_consent_target_id').fill(targetUuid)
+  await admin.locator('#admin_consent_flag').selectOption(options.consent ? 'true' : 'false')
+  await submitForm(admin, '[data-ppg-admin-form=consent]', '/api/admin/consent', true)
+  if (options.override) {
+    await admin.goto('/admin/users')
+    await admin.locator('#admin_override_target_id').fill(targetUuid)
+    await submitForm(admin, '[data-ppg-admin-form=override]', '/api/admin/override', true)
+  }
+}
+
+export function resetLearnerGateRows(targetUuid: string): void {
+  dbQuery(`
+    delete from public.ppg_pretest_responses where learner_id = '${targetUuid}';
+    update public.ppg_profiles
+       set consent = false,
+           prettest_unlocked_override = false,
+           must_change_password = false,
+           session_revoked_at = null
+     where id = '${targetUuid}';
+  `)
+}
+
+export function cleanupGateAuditEvents(targetUuid: string, sinceIso: string): void {
+  dbQuery(`
+    delete from public.ppg_audit_events
+     where target_id = '${targetUuid}'
+       and action in ('consent', 'prettest_unlock_override')
+       and created_at >= '${sinceIso}'::timestamptz;
+  `)
+}
+
+/** Open one learner's gate for a spec and return the audit cutoff timestamp. */
+export async function openLearnerGateForE2E(browser: Browser, targetUuid: string): Promise<string> {
+  const since = dbQuery('select now()::text')
+  const context = await browser.newContext()
+  const admin = await context.newPage()
+  try {
+    await signIn(admin, 'th', accounts.admin, '')
+    await setLearnerGateViaAdmin(admin, targetUuid, { consent: true, override: true })
+  } catch (error) {
+    resetLearnerGateRows(targetUuid)
+    cleanupGateAuditEvents(targetUuid, since)
+    throw error
+  } finally {
+    await context.close()
+  }
+  return since
+}
+
+/** Restore the seeded baseline after a spec that opened a learner gate. */
+export function closeLearnerGateForE2E(targetUuid: string, sinceIso: string): void {
+  resetLearnerGateRows(targetUuid)
+  cleanupGateAuditEvents(targetUuid, sinceIso)
 }
 
