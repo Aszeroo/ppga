@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { logUpstreamError } from '../apiErrors'
 
 import {
   ATTENDANCE_AWARD_EVENT_TYPES,
@@ -36,6 +37,7 @@ export async function readAttendanceOverview(): Promise<AttendanceReadState> {
 
   const { data, error } = await sup.rpc('ppg_attendance_overview', {} as never)
   if (error) {
+    logUpstreamError('attendance overview', error.message)
     const message = error.message.toLowerCase()
     if (message.includes('permission_denied') || message.includes('violates row-level security')) {
       return { status: 'denied', detail: 'denied', sessions: [] }
@@ -65,7 +67,10 @@ export async function readAttendanceOverview(): Promise<AttendanceReadState> {
       .order('learner_id', { ascending: true })
       .order('event_type', { ascending: true })
       .range(from, from + pageSize - 1)
-    if (ledgerError) return { status: 'error', detail: 'error', sessions }
+    if (ledgerError) {
+      logUpstreamError('attendance ledger read', ledgerError.message)
+      return { status: 'error', detail: 'error', sessions }
+    }
     const page = (data ?? []) as AttendanceLedgerAwardRow[]
     ledger.push(...page)
     if (page.length < pageSize) break
@@ -143,18 +148,20 @@ export async function saveAttendance(input: {
 
   const payload = (data ?? {}) as AttendanceMutationResult
   if (payload.ok !== true) {
+    logUpstreamError('attendance mutation', 'save returned a non-ok payload')
     return { ok: false, status: 500, code: 'server_error' }
   }
   return { ...payload, ok: true }
 }
 
 function mutationError(message: string): AttendanceMutationResult {
+  logUpstreamError('attendance mutation', message)
   const parsed = attendanceErrorFromMessage(message)
   return {
     ok: false,
     status: parsed.status,
     code: parsed.code,
-    // Keep a private diagnostic for logs only; the route sends Thai copy.
-    detail: message,
+    // The raw diagnostic stays in the server log; the route sends Thai copy.
+    detail: parsed.code,
   }
 }

@@ -4,16 +4,17 @@ import { Suspense } from 'react'
 
 import { useCallback, useState } from 'react'
 
-import { z } from 'zod'
+import { loginFormRules } from '../../../lib/authFormRules'
 
 import { useTranslations } from 'next-intl'
 
-import { LOGIN_HANDLE_PATTERN, normalizeLoginIdentifier } from '../../../lib/loginHandle'
+import { normalizeLoginIdentifier } from '../../../lib/loginHandle'
 import { Icon } from '../../../components/Icon'
 
 /**
  * Ticket #3 login page — client-side submit so the POST body is JSON (the API
- * route parses `req.json()`), with Zod validating before the network call. The
+ * route parses `req.json()`), with the local dependency-free validator mirroring
+ * the server Zod schema before the network call. The
  * observable outcome is one of: signed-in (the response carries `redirect`),
  * a validation error naming the field, or an Auth-service error carried
  * verbatim. Nothing here is a blank screen. `force-dynamic` so `next build`
@@ -27,19 +28,7 @@ import { Icon } from '../../../components/Icon'
  */
 export const dynamic = 'force-dynamic'
 
-const identifierSchema = z
-  .string()
-  .trim()
-  .min(3)
-  .max(50)
-  .regex(LOGIN_HANDLE_PATTERN)
-
-const formSchema = z
-  .object({
-    identifier: identifierSchema,
-    password: z.string().min(8).max(72),
-  })
-  .strict()
+const formSchema = loginFormRules
 
 export default function LoginPage() {
   const t = useTranslations('login')
@@ -67,10 +56,10 @@ export default function LoginPage() {
         setBusy(false)
         if (parsed.error.issues.some((issue) => issue.path[0] === 'identifier')) {
           setMessage(t('identifierError'))
+        } else if (parsed.error.issues.some((issue) => issue.path[0] === 'password')) {
+          setMessage(t('passwordError'))
         } else {
-          setMessage(
-            parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join(' · '),
-          )
+          setMessage(t('error'))
         }
         return
       }
@@ -97,14 +86,28 @@ export default function LoginPage() {
             setMessage(t('throttled', { seconds }))
             return
           }
-          if (/Invalid login credentials/i.test(detail)) {
+          if (/invalid_credentials|Invalid login credentials/i.test(detail)) {
             setMessage(t('invalidCredentials'))
             return
           }
-          // Every other server detail stays verbatim (the existing contract).
-          setMessage(result.detail ?? `HTTP ${res.status}`)
+          if (detail === 'invalid_input') {
+            // Server-side re-validation failures are not field-specific here;
+            // the local validator already names bad identifiers/passwords.
+            setMessage(t('error'))
+            return
+          }
+          if (detail === 'not-configured') {
+            setMessage(t('notConfigured'))
+            return
+          }
+          if (detail === 'auth_unavailable' || res.status === 503) {
+            setMessage(t('authUnavailable'))
+            return
+          }
+          // Raw server details stay out of the UI; the learner sees Thai copy.
+          setMessage(t('error'))
         })
-        .catch(() => setMessage('network error'))
+        .catch(() => setMessage(t('networkError')))
     },
     [t],
   )

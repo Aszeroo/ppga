@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { jsonNoStore } from '../../../../lib/apiResponse'
+import { rejectExportCrossOrigin } from '../../../../lib/authGuard'
 import {
   exportQuerySchema,
   runExportViaRpc,
@@ -40,6 +42,9 @@ const MEDIA_TYPES: Record<ExportFormat, string> = {
 }
 
 export async function GET(req: NextRequest) {
+  const crossOrigin = rejectExportCrossOrigin(req)
+  if (crossOrigin) return crossOrigin
+
   const gate = await callerRoleGate('staff')
   const denied = gateStateResponse(gate)
   if (denied) return denied
@@ -49,7 +54,7 @@ export async function GET(req: NextRequest) {
   })
 
   if (!parsed.success) {
-    return NextResponse.json(
+    return jsonNoStore(
       { status: 'error', detail: 'invalid_input' },
       { status: 400 },
     )
@@ -67,7 +72,7 @@ export async function GET(req: NextRequest) {
           : state.status === 'not-configured'
             ? 503
             : 500
-    return NextResponse.json(
+    return jsonNoStore(
       { status: state.status, detail: state.detail },
       { status: http },
     )

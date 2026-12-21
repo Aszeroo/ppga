@@ -8,6 +8,7 @@ import { cache } from 'react'
 import { z } from 'zod'
 
 import { isLessonKey } from '../contentKeys'
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
 
 /**
  * Ticket #10 XP/self-check server module: the Self-Check questions a SEE-ABLE
@@ -101,13 +102,13 @@ export interface XpSummaryState {
  */
 export async function readSelfCheckQuestionsViaRpc(lessonKey: string): Promise<SelfCheckQuestionsState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!isLessonKey(lessonKey))
-    return { status: 'denied', detail: 'lesson key not in the seeded shape (module/chapter-NN-lesson-NN)' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc(
     'ppg_self_check_questions',
@@ -115,11 +116,10 @@ export async function readSelfCheckQuestionsViaRpc(lessonKey: string): Promise<S
   )
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    if (error.message.toLowerCase().includes('violates row-level security'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('xp self-check questions', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   if (!data || !Array.isArray(data) || data.length === 0)
@@ -144,17 +144,12 @@ export async function checkSelfCheckViaRpc(lessonKey: string, answers: Record<st
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
-  if (!isLessonKey(lessonKey))
-    return { ok: false, detail: 'target lesson key not in the seeded shape (module/chapter-NN-lesson-NN)' }
+  if (!isLessonKey(lessonKey)) return { ok: false, detail: 'invalid_target' }
 
   const parsed = answersSchema.safeParse({ answers })
-  if (!parsed.success)
-    return {
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    }
+  if (!parsed.success) return { ok: false, detail: 'invalid_input' }
 
   const { data, error } = await sup.rpc(
     'ppg_check_self_check',
@@ -165,11 +160,11 @@ export async function checkSelfCheckViaRpc(lessonKey: string, answers: Record<st
   )
 
   if (error) {
-    const m = error.message.toLowerCase()
-    if (m.includes('permission_denied')) return { ok: false, detail: `permission_denied: ${error.message}` }
-    if (m.includes('gate_closed')) return { ok: false, detail: `gate_closed: ${error.message}` }
-    if (m.includes('lesson_not_visible')) return { ok: false, detail: `lesson_not_visible: ${error.message}` }
-    return { ok: false, detail: error.message }
+    logUpstreamError('xp self-check submit', error.message)
+    return {
+      ok: false,
+      detail: rpcErrorToken(error.message, ['gate_closed', 'lesson_not_visible']) ?? 'error',
+    }
   }
 
   const row = data as {
@@ -197,17 +192,18 @@ export async function checkSelfCheckViaRpc(lessonKey: string, answers: Record<st
  */
 async function readXpSummaryViaRpcUncached(): Promise<XpSummaryState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup.rpc('ppg_xp_summary', {} as never)
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied' as never, detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('xp summary', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied' as never, detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   const row = data as {
@@ -258,18 +254,21 @@ export interface XpLedgerRead {
 
 export async function readOwnXpEventsViaTable(): Promise<XpLedgerRead> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
   const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
   if (!session || !session.session || !uid)
-    return { status: 'unauthorized', detail: 'no session' }
+    return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup
     .from('ppg_xp_ledger')
     .select('learner_id, event_type, event_ref, amount')
 
-  if (error) return { status: 'error', detail: error.message }
+  if (error) {
+    logUpstreamError('xp ledger read', error.message)
+    return { status: 'error', detail: 'error' }
+  }
   return { status: 'ok', uid, rows: (data ?? []) as XpLedgerRead['rows'] }
 }
 

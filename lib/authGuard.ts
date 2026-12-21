@@ -10,8 +10,13 @@ import {
   normalizeHandle,
 } from './authAudit'
 import { createRateLimiter, firstLimited, type RateLimiter } from './rateLimit'
-import { isRequestOriginAllowed, parseAllowedOrigins } from './requestOrigin'
+import {
+  isExportRequestOriginAllowed,
+  isRequestOriginAllowed,
+  parseAllowedOrigins,
+} from './requestOrigin'
 import { createSupabaseServerClient } from './sup/server'
+import { jsonNoStore } from './apiResponse'
 
 /**
  * Ticket #63: route-facing guard helpers. Three small units:
@@ -94,12 +99,8 @@ export function getClientIp(req: NextRequest): string {
   return 'unknown'
 }
 
-/**
- * Consistent Origin gate for every mutating route. Returns the 403 response
- * when the request is foreign, or `null` when it may proceed.
- */
-export function rejectCrossOrigin(req: NextRequest): NextResponse | null {
-  const info = {
+function originInfoFromRequest(req: NextRequest) {
+  return {
     origin: req.headers.get('origin'),
     referer: req.headers.get('referer'),
     secFetchSite: req.headers.get('sec-fetch-site'),
@@ -108,16 +109,37 @@ export function rejectCrossOrigin(req: NextRequest): NextResponse | null {
     forwardedProto: req.headers.get('x-forwarded-proto'),
     url: req.url,
   }
+}
+
+/**
+ * Consistent Origin gate for every mutating route. Returns the 403 response
+ * when the request is foreign, or `null` when it may proceed.
+ */
+export function rejectCrossOrigin(req: NextRequest): NextResponse | null {
   const allowlist = parseAllowedOrigins(process.env.PPGA_ALLOWED_ORIGINS)
-  if (isRequestOriginAllowed(info, allowlist)) return null
-  return NextResponse.json({ ok: false, detail: 'origin_not_allowed' }, { status: 403 })
+  if (isRequestOriginAllowed(originInfoFromRequest(req), allowlist)) return null
+  return jsonNoStore({ ok: false, detail: 'origin_not_allowed' }, { status: 403 })
+}
+
+/**
+ * SEC-06: fail-closed same-origin gate for the audited GET export downloads.
+ * Refuses a cross-site fetch metadata signal or foreign Origin/Referer before
+ * the route's role gate or audit-writing RPC can run.
+ */
+export function rejectExportCrossOrigin(req: NextRequest): NextResponse | null {
+  const allowlist = parseAllowedOrigins(process.env.PPGA_ALLOWED_ORIGINS)
+  if (isExportRequestOriginAllowed(originInfoFromRequest(req), allowlist)) return null
+  return jsonNoStore({ ok: false, detail: 'origin_not_allowed' }, { status: 403 })
 }
 
 /** The single 429 shape; identical for existing and non-existing handles. */
 export function throttledResponse(retryAfterSeconds: number): NextResponse {
-  return NextResponse.json(
+  return jsonNoStore(
     { ok: false, detail: 'too many attempts; try again later' },
-    { status: 429, headers: { 'Retry-After': String(Math.max(1, Math.ceil(retryAfterSeconds))) } },
+    {
+      status: 429,
+      headers: { 'Retry-After': String(Math.max(1, Math.ceil(retryAfterSeconds))) },
+    },
   )
 }
 

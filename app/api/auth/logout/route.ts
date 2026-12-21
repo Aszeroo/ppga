@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, withNoStore } from '../../../../lib/apiResponse'
+import { logUpstreamError } from '../../../../lib/apiErrors'
 
 import {
   createSupaSessionClientForRoute,
-  logoutFormSchema,
   signOutViaSupaHttp,
+  type AuthResult,
 } from '../../../../lib/sup/auth'
+import { logoutFormSchema } from '../../../../lib/sup/authSchemas'
 
 /**
  * Ticket #3 logout: the session is revoked at the Supabase Auth service (the
@@ -32,15 +35,13 @@ export async function POST(req: NextRequest) {
 
   const parsed = logoutFormSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json({
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    })
+    logUpstreamError('logout validation', parsed.error.issues.map((i) => i.message).join('; '))
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const sup = await createSupaSessionClientForRoute(req)
   if (!sup) {
-    return NextResponse.json({ ok: false, detail: 'not-configured' })
+    return jsonNoStore({ ok: false, detail: 'not-configured' }, { status: 503 })
   }
 
   // PPGA #49 (the owner preview's `logout failing`): the service revoke is
@@ -50,14 +51,22 @@ export async function POST(req: NextRequest) {
   // service refuses (revoked token, unreachable, expired JWT), because a
   // refused revoke must leave the caller signed OUT with a reported detail,
   // never stuck signed IN.
-  const { data: session } = await sup.auth.getSession()
-  const revoked = session && session.session
-    ? await signOutViaSupaHttp(session.session.access_token)
-    : { ok: true, detail: 'no session to revoke' }
+  let revoked: AuthResult
+  try {
+    const { data: session } = await sup.auth.getSession()
+    revoked = session && session.session
+      ? await signOutViaSupaHttp(session.session.access_token)
+      : { ok: true, detail: 'no session to revoke' }
+  } catch (e) {
+    // A thrown revoke (network/TLS/body-read) must never skip the cookie
+    // clear below: the observable state is still signed out.
+    logUpstreamError('logout revoke', e instanceof Error ? e.message : 'unreachable')
+    revoked = { ok: false, detail: 'revoke_failed' }
+  }
 
-  const res = NextResponse.json(
-    revoked.ok ? revoked : { ok: true, detail: revoked.detail, redirect: '/' },
-  )
+  const res = withNoStore(NextResponse.json(
+    revoked.ok ? revoked : { ok: true, detail: 'revoke_failed', redirect: '/' },
+  ))
   res.cookies.set('ppga_session', '', { path: '/', maxAge: 0 })
   res.cookies.set('ppga_refresh', '', { path: '/', maxAge: 0 })
   // supa-js's own storage key is cleared too so a stale bundle can never be

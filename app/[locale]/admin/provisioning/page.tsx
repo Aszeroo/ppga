@@ -1,3 +1,5 @@
+import type { Metadata } from 'next'
+import { getTranslations } from 'next-intl/server'
 import 'server-only'
 
 import { readOwnProfile } from '../../../../lib/sup/profile'
@@ -15,6 +17,14 @@ import { ProvisioningClient } from './ProvisioningClient'
  * component holds only the paste/single forms and POSTs to the guarded route.
  */
 export const dynamic = 'force-dynamic'
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.adminProvisioning.title'),
+    description: t('pages.adminProvisioning.description'),
+  }
+}
 
 export default async function ProvisioningPage() {
   const profile = await readOwnProfile()

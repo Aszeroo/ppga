@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, resultHttpStatus } from '../../../../lib/apiResponse'
 
 import { submitReviewViaRpc } from '../../../../lib/sup/reviews'
 
@@ -85,10 +86,7 @@ export async function POST(req: NextRequest) {
     feedbackEn === undefined ||
     feedbackEn === null
   ) {
-    return NextResponse.json({
-      status: 'error',
-      detail: 'moduleKey/submissionSeq/scores/decision/feedbackTh/feedbackEn missing',
-    })
+    return jsonNoStore({ status: 'error', detail: 'invalid_input' }, { status: 400 })
   }
 
   const result = await submitReviewViaRpc(
@@ -109,5 +107,5 @@ export async function POST(req: NextRequest) {
     String(feedbackEn),
     typeof learnerId === 'string' && learnerId.length > 0 ? learnerId : undefined
   )
-  return NextResponse.json(result)
+  return jsonNoStore(result, { status: resultHttpStatus(result) })
 }

@@ -15,10 +15,10 @@ export default function RootNotFound() {
         </header>
         <p className="ppg-card-text">ลิงก์อาจไม่ถูกต้องหรือไม่มีเนื้อหานี้แล้ว กลับไปที่แผนที่หลักสูตรหรือหน้าแรกได้</p>
         <p>
-          <Link className="ppg-link" href="/course">กลับไปที่แผนที่หลักสูตร</Link>
+          <Link className="ppg-link" href="/course" prefetch={false}>กลับไปที่แผนที่หลักสูตร</Link>
         </p>
         <p>
-          <Link className="ppg-link" href="/">กลับหน้าแรก</Link>
+          <Link className="ppg-link" href="/" prefetch={false}>กลับหน้าแรก</Link>
         </p>
       </section>
     </main>

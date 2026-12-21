@@ -5,6 +5,7 @@ import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 
 import type { PdfSummaryStats } from '../pdf/summaryReport'
+import { logUpstreamError } from '../apiErrors'
 
 /**
  * Ticket #17 PDF summary server module: the report's ONE RPC call. The
@@ -64,10 +65,90 @@ export async function runPdfSummaryViaRpc(): Promise<PdfSummaryState> {
   const { data, error } = await sup.rpc('ppg_pdf_summary')
 
   if (error) {
+    logUpstreamError('pdf summary', error.message)
     if (error.message.toLowerCase().includes('permission_denied'))
       return { status: 'denied', detail: 'forbidden' }
     return { status: 'error', detail: 'error' }
   }
 
-  return { status: 'ok', stats: data as PdfSummaryStats }
+  if (!isPdfSummaryStats(data)) {
+    logUpstreamError('pdf summary', 'malformed summary payload')
+    return { status: 'error', detail: 'error' }
+  }
+
+  return { status: 'ok', stats: data }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function isNullableNumber(value: unknown): value is number | null {
+  return value === null || isNumber(value)
+}
+
+function isNumberRecord(value: unknown): value is Record<string, number> {
+  return isRecord(value) && Object.values(value).every(isNumber)
+}
+
+function isTestStats(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  return (
+    isNumber(value.submitted_count) &&
+    isNullableNumber(value.mean) &&
+    isNullableNumber(value.min) &&
+    isNullableNumber(value.max)
+  )
+}
+
+function isCriterionStats(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  return (
+    isNumber(value.ordinal) &&
+    typeof value.criterion === 'string' &&
+    typeof value.label_th === 'string' &&
+    typeof value.label_en === 'string' &&
+    isNumber(value.reviews) &&
+    isNullableNumber(value.mean) &&
+    isNumberRecord(value.counts)
+  )
+}
+
+function isSatisfactionItem(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  return typeof value.item === 'string' && isNumberRecord(value.tallies)
+}
+
+/** SEC-06: guard the RPC payload before the renderer dereferences it. */
+export function isPdfSummaryStats(value: unknown): value is PdfSummaryStats {
+  if (!isRecord(value)) return false
+  const { pretest, posttest, rubric, satisfaction } = value
+  if (
+    typeof value.generated_at !== 'string' ||
+    !isNumber(value.participant_count) ||
+    !isTestStats(pretest) ||
+    !isTestStats(posttest) ||
+    !isRecord(rubric) ||
+    !isRecord(satisfaction)
+  ) {
+    return false
+  }
+  const decisions = rubric.decisions
+  return (
+    isNumber(rubric.review_count) &&
+    isNullableNumber(rubric.total_mean) &&
+    isRecord(decisions) &&
+    isNumber(decisions.approved) &&
+    isNumber(decisions.needs_improvement) &&
+    isNumberRecord(rubric.total_distribution) &&
+    Array.isArray(rubric.criteria) &&
+    rubric.criteria.every(isCriterionStats) &&
+    isNumber(satisfaction.submitted_count) &&
+    Array.isArray(satisfaction.items) &&
+    satisfaction.items.every(isSatisfactionItem)
+  )
 }

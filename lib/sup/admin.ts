@@ -5,6 +5,8 @@ import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 
+import { logUpstreamError } from '../apiErrors'
+
 import {
   collectAllUserPages,
   UUID_RE,
@@ -123,6 +125,7 @@ export async function listUsersViaRpc(page: number): Promise<UsersState> {
   )
 
   if (error) {
+    logUpstreamError('admin users list', error.message)
     if (error.message.toLowerCase().includes('permission_denied'))
       return { status: 'denied', detail: 'forbidden' }
     return { status: 'error', detail: 'error' }
@@ -152,6 +155,7 @@ export async function listUsersViaRpcAll(): Promise<UsersState> {
       { p_page: page } as never,
     )
     if (error) {
+      logUpstreamError('admin users list all', error.message)
       if (error.message.toLowerCase().includes('permission_denied'))
         return { status: 'denied', detail: 'forbidden' }
       return { status: 'error', detail: 'error' }
@@ -184,6 +188,7 @@ export async function changeRoleViaRpc(
   )
 
   if (error) {
+    logUpstreamError('admin change role', error.message)
     const m = error.message.toLowerCase()
     if (m.includes('permission_denied')) return { ok: false, detail: 'forbidden' }
     if (m.includes('self_change_denied')) return { ok: false, detail: 'self_change_denied' }
@@ -213,6 +218,7 @@ export async function readAuditViaTable(
   )
 
   if (error) {
+    logUpstreamError('admin audit list', error.message)
     if (error.message.toLowerCase().includes('permission_denied'))
       return { status: 'denied', detail: 'forbidden' }
     return { status: 'error', detail: 'error' }
@@ -249,6 +255,7 @@ export async function setConsentViaRpc(
   )
 
   if (error) {
+    logUpstreamError('admin set consent', error.message)
     const m = error.message.toLowerCase()
     if (m.includes('permission_denied')) return { ok: false, detail: 'forbidden' }
     if (m.includes('target_missing')) return { ok: false, detail: 'not_found' }
@@ -278,6 +285,7 @@ export async function unlockOverrideViaRpc(
   )
 
   if (error) {
+    logUpstreamError('admin unlock override', error.message)
     const m = error.message.toLowerCase()
     if (m.includes('permission_denied')) return { ok: false, detail: 'forbidden' }
     if (m.includes('target_missing')) return { ok: false, detail: 'not_found' }

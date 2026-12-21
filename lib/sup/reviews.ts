@@ -5,6 +5,8 @@ import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
+
 /**
  * The session client factory for a review call (the same pattern as
  * `lib/sup/xp.ts`). The user's JWT (from the request's cookie jar) is the
@@ -38,30 +40,52 @@ async function createSupaSessionClient() {
 // never start for the Final Project.
 const moduleKeySchema = z.string().regex(/^module-(?:0[1-9]|1[01])$/)
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+const REVIEW_SCORE_KEYS = [
+  'content_structure',
+  'text_formatting',
+  'images_visual',
+  'slide_design',
+  'powerpoint_tool_usage',
+  'creativity',
+  'completeness',
+] as const
+
+function isReviewScores(value: unknown): value is Record<(typeof REVIEW_SCORE_KEYS)[number], number> {
+  return isRecord(value) && REVIEW_SCORE_KEYS.every((key) => typeof value[key] === 'number')
+}
+
 // ─── queue ───────────────────────────────────────────────────────────────────
 
 export async function readReviewQueueViaRpc(
   moduleKey: string,
 ): Promise<ReviewQueueState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { status: 'denied', detail: 'module key not in the practical shape (module-08|09|10|11)' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc('ppg_review_queue', { p_mission_id: moduleKey } as never)
 
   if (error) {
-    if (
-      /permission_denied|denied_role|denied_caller/.test(error.message.toLowerCase())
-    )
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('reviews queue', error.message)
+    const token = rpcErrorToken(error.message, [])
+    if (token === 'forbidden') return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
+  if (data === null || data === undefined) return { status: 'empty', detail: 'no queue' }
+  if (!Array.isArray(data) || !data.every(isRecord)) {
+    logUpstreamError('reviews queue', 'malformed review queue payload')
+    return { status: 'error', detail: 'error' }
+  }
   const result = data as Array<{
     learner_id: string
     learner_name: string
@@ -69,9 +93,7 @@ export async function readReviewQueueViaRpc(
     mission_id: string
     submission_seq: number
     reflection: string
-  }> | null
-
-  if (!result) return { status: 'empty', detail: 'no queue' }
+  }>
 
   return {
     status: 'ok',
@@ -109,23 +131,23 @@ export async function submitReviewViaRpc(
   learnerId?: string
 ): Promise<SubmitReviewState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { status: 'denied', detail: 'module key not in the practical shape' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   // Validate scores 1-5
   const scoreValues = Object.values(scores)
   for (const score of scoreValues) {
     if (!Number.isInteger(score) || score < 1 || score > 5)
-      return { status: 'denied', detail: 'scores must be integers 1-5' }
+      return { status: 'denied', detail: 'invalid_input' }
   }
 
   if (!['approved', 'needs_improvement'].includes(decision))
-    return { status: 'denied', detail: 'decision must be approved or needs_improvement' }
+    return { status: 'denied', detail: 'invalid_input' }
 
   // the SERVER-side scores jsonb carries the migration's OWN criterion keys
   // (`powerpoint_tool_usage` — lib's `tool_usage` is the TS-side alias only)
@@ -148,11 +170,20 @@ export async function submitReviewViaRpc(
   } as never)
 
   if (error) {
-    if (
-      /permission_denied|denied_role|denied_caller/.test(error.message.toLowerCase())
-    )
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('reviews submit', error.message)
+    const token = rpcErrorToken(error.message, [
+      'invalid_transition',
+      'submission_missing',
+      'not_pending',
+      'rubric_score_denied',
+      'rubric_total_denied',
+    ])
+    if (token === 'forbidden') return { status: 'denied', detail: 'forbidden' }
+    if (token === 'submission_missing' || token === 'not_pending') {
+      return { status: 'denied', detail: token }
+    }
+    if (token) return { status: 'denied', detail: token }
+    return { status: 'error', detail: 'error' }
   }
 
   const result = data as {
@@ -165,7 +196,10 @@ export async function submitReviewViaRpc(
     module_badge_key: string | null
   } | null
 
-  if (!result) return { status: 'error', detail: 'empty submit result' }
+  if (!result) {
+    logUpstreamError('reviews submit', 'malformed review payload')
+    return { status: 'error', detail: 'error' }
+  }
 
   return {
     status: 'ok',
@@ -183,14 +217,17 @@ export async function submitReviewViaRpc(
 
 export async function readRubricCriteriaViaRpc(): Promise<RubricCriteriaState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup.rpc('ppg_read_rubric_criteria' as never)
 
-  if (error) return { status: 'error', detail: error.message }
+  if (error) {
+    logUpstreamError('reviews criteria', error.message)
+    return { status: 'error', detail: 'error' }
+  }
 
   const result = data as {
     criteria: Array<{
@@ -205,6 +242,16 @@ export async function readRubricCriteriaViaRpc(): Promise<RubricCriteriaState> {
       descriptor_th: string
       descriptor_en: string
     }>
+  } | null
+
+  if (
+    !result ||
+    typeof result !== 'object' ||
+    !Array.isArray(result.criteria) ||
+    !Array.isArray(result.descriptors)
+  ) {
+    logUpstreamError('reviews criteria', 'malformed rubric criteria payload')
+    return { status: 'error', detail: 'error' }
   }
 
   return {
@@ -230,24 +277,24 @@ export async function readReviewHistoryViaRpc(
   moduleKey: string,
 ): Promise<ReviewHistoryState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { status: 'denied', detail: 'module key not in the practical shape' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc('ppg_review_history', { p_mission_id: moduleKey } as never)
 
   if (error) {
-    if (
-      /permission_denied|denied_role|denied_caller/.test(error.message.toLowerCase())
-    )
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('reviews history', error.message)
+    const token = rpcErrorToken(error.message, [])
+    if (token === 'forbidden') return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
+  if (data === null || data === undefined) return { status: 'empty', detail: 'no history' }
   const result = data as {
     history: Array<{
       mission_id: string
@@ -270,7 +317,14 @@ export async function readReviewHistoryViaRpc(
     }>
   } | null
 
-  if (!result) return { status: 'empty', detail: 'no history' }
+  if (
+    !isRecord(result) ||
+    !Array.isArray(result.history) ||
+    result.history.some((row) => !isRecord(row) || !isReviewScores(row.scores))
+  ) {
+    logUpstreamError('reviews history', 'malformed review history payload')
+    return { status: 'error', detail: 'error' }
+  }
 
   return {
     status: 'ok',
@@ -352,10 +406,18 @@ export function latestReviewStateFromRpc(
   result: LatestReviewRpcResult,
 ): LatestReviewState {
   if (!result) return { status: 'empty', detail: 'no review yet' }
+  if (!isRecord(result)) return { status: 'error', detail: 'error' }
 
   const latest = result.latest
-  if (!latest || typeof latest.submission_seq !== 'number')
+  if (!latest || !isRecord(latest) || typeof latest.submission_seq !== 'number')
     return { status: 'empty', detail: 'no review yet' }
+  if (
+    !isReviewScores(latest.scores) ||
+    !Array.isArray(result.history) ||
+    result.history.some((row) => !isRecord(row) || !isReviewScores(row.scores))
+  ) {
+    return { status: 'error', detail: 'error' }
+  }
 
   return {
     status: 'ok',
@@ -401,25 +463,26 @@ export async function readLatestReviewViaRpc(
   moduleKey: string,
 ): Promise<LatestReviewState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { status: 'denied', detail: 'module key not in the practical shape (module-08|09|10|11)' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc('ppg_read_latest_review', { p_mission_id: moduleKey } as never)
 
   if (error) {
-    if (
-      /permission_denied|denied_role|denied_caller/.test(error.message.toLowerCase())
-    )
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('reviews latest', error.message)
+    const token = rpcErrorToken(error.message, [])
+    if (token === 'forbidden') return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
-  return latestReviewStateFromRpc(data as LatestReviewRpcResult)
+  const state = latestReviewStateFromRpc(data as LatestReviewRpcResult)
+  if (state.status === 'error') logUpstreamError('reviews latest', 'malformed review payload')
+  return state
 }
 
 // ─── types ───────────────────────────────────────────────────────────────────

@@ -5,6 +5,8 @@ import { NextResponse } from 'next/server'
 import { roleSatisfiesAdminRequirement, type AdminPathRequirement } from '../adminAccess'
 import { createSupaSessionClient } from './sessionClient'
 import { jwtSubjectFromAccessToken } from '../sessionIdentity'
+import { jsonNoStore } from '../apiResponse'
+import { logUpstreamError } from '../apiErrors'
 
 /**
  * Phase 0 task 9 (ADMIN-01): the explicit server-side role gate every
@@ -33,6 +35,7 @@ export async function callerRoleGate(requirement: AdminPathRequirement): Promise
     .eq('id', uid)
     .limit(1)
 
+  if (error) logUpstreamError('role gate profile read', error.message)
   if (error || !data || data.length === 0) return { kind: 'denied' }
   const role = data[0]?.role as string | undefined
   if (!roleSatisfiesAdminRequirement(role, requirement)) return { kind: 'denied' }
@@ -52,7 +55,7 @@ export function gateHttpStatus(gate: CallerRoleGate): number {
  * mutation/form routes; the HTTP status names the state). */
 export function gateFailureResponse(gate: CallerRoleGate): NextResponse | null {
   if (gate.kind === 'ok') return null
-  return NextResponse.json(
+  return jsonNoStore(
     { ok: false, detail: gateDetail(gate) },
     { status: gateHttpStatus(gate) },
   )
@@ -62,7 +65,7 @@ export function gateFailureResponse(gate: CallerRoleGate): NextResponse | null {
  * shape the read libs return), with HTTP status. */
 export function gateStateResponse(gate: CallerRoleGate): NextResponse | null {
   if (gate.kind === 'ok') return null
-  return NextResponse.json(
+  return jsonNoStore(
     { status: gate.kind === 'denied' ? 'denied' : gate.kind, detail: gateDetail(gate) },
     { status: gateHttpStatus(gate) },
   )

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { getLocale, getTranslations } from 'next-intl/server'
@@ -32,22 +33,8 @@ export const dynamic = 'force-dynamic'
 // an earned badge is named by its real label, the stroke icon rides the key
 // family the design's `#s-badges` cards pair with, never a fabricated award).
 const ICON_BY_KEY: Record<string, IconName> = {
-  first_steps: 'star',
-  mission_ready: 'target',
-  module_01_mission: 'medal',
-  module_02_mission: 'medal',
-  module_03_mission: 'medal',
-  module_04_mission: 'medal',
-  module_05_mission: 'medal',
-  module_06_mission: 'medal',
-  module_07_mission: 'medal',
-  module_08_mission: 'medal',
-  module_09_mission: 'medal',
-  module_10_mission: 'medal',
-  module_11_mission: 'medal',
-  final_boss: 'trophy',
-  level_5: 'crown',
-  course_complete: 'palette',
+  // The 9-chapter CAI badge taxonomy. Retired legacy badge keys (if still
+  // present in old award rows) fall back to the neutral medal icon below.
   first_chapter_cleared: 'book',
   perfect_chapter_posttest: 'percent',
   all_chapters_cleared: 'cap',
@@ -117,16 +104,24 @@ async function GalleryList() {
           : null}
       </div>
 
-      {state.status === 'empty' ? <p>{t('states.empty')} {state.detail}</p> : null}
-      {state.status === 'error' ? <p>{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'denied' ? <p>{t('states.denied')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p>{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p>{t('states.notConfigured')} {state.detail}</p> : null}
+      {state.status === 'empty' ? <p>{t('states.empty')}</p> : null}
+      {state.status === 'error' ? <p>{t('states.error')}</p> : null}
+      {state.status === 'denied' ? <p>{t('states.denied')}</p> : null}
+      {state.status === 'unauthorized' ? <p>{t('states.unauthorized')}</p> : null}
+      {state.status === 'not-configured' ? <p>{t('states.notConfigured')}</p> : null}
       <p>
         <Link className="ppg-link" href="/course">{t('linkMap')}</Link>
       </p>
     </section>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.badges.title'),
+    description: t('pages.badges.description'),
+  }
 }
 
 export default async function BadgeGalleryPage() {

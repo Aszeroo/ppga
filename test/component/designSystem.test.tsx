@@ -223,6 +223,8 @@ test('Tokens live once in app/globals.css and the V3 font swap points are two va
   const fs = await import('node:fs')
   const css = readAppCss()
   const layout = fs.readFileSync('app/layout.tsx', 'utf8')
+  const globalError = fs.readFileSync('app/global-error.tsx', 'utf8')
+  const fonts = fs.readFileSync('lib/fonts.ts', 'utf8')
   // The palette tokens — every colour a component resolves is a `--ppg-*`.
   for (const token of [
     '--ppg-pink-100',
@@ -239,13 +241,20 @@ test('Tokens live once in app/globals.css and the V3 font swap points are two va
     expect(css).toContain(token)
   }
   // The single-token swap point: the V3 type pair is declared once by
-  // `next/font/google` in `app/layout.tsx` (the `variable:` names) and every
+  // `next/font/google` in `lib/fonts.ts` (the `variable:` names) and every
   // heading / button / badge / XP-numeral role resolves the pair only — a
   // swap in one place re-tunes the whole app's type. Ticket #50 / ADR-0004:
   // the display role is Press Start 2P (`--font-ppg-display`, ASCII-only),
-  // the body role Noto Sans Thai (`--font-ppg-body`).
-  expect(layout).toContain("variable: '--font-ppg-display'")
-  expect(layout).toContain("variable: '--font-ppg-body'")
+  // the body role Noto Sans Thai (`--font-ppg-body`). Both the root layout
+  // and the root error document (which replaces the layout) apply the same
+  // font variables so Thai text keeps its family there too.
+  expect(fonts).toContain("variable: '--font-ppg-display'")
+  expect(fonts).toContain("variable: '--font-ppg-body'")
+  for (const [name, src] of [['layout', layout], ['global-error', globalError]]) {
+    expect(src, name).toContain("from '../lib/fonts'")
+    expect(src, name).toMatch(/<html[^>]*className=\{ppgDisplay\.variable\}/)
+    expect(src, name).toMatch(/<body[^>]*className=\{ppgBody\.variable\}/)
+  }
   expect(css).toContain('var(--font-ppg-display)')
   expect(css).toContain('var(--font-ppg-body)')
   // Reduced-motion is respected in the token module.

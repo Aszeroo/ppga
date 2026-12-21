@@ -1,5 +1,7 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 
+import { withNoStore } from '../../../../lib/apiResponse'
+import { rejectExportCrossOrigin } from '../../../../lib/authGuard'
 import { previewExportViaRpc } from '../../../../lib/sup/export'
 import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
 
@@ -14,7 +16,10 @@ import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
  */
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const crossOrigin = rejectExportCrossOrigin(req)
+  if (crossOrigin) return crossOrigin
+
   const gate = await callerRoleGate('staff')
   const denied = gateStateResponse(gate)
   if (denied) return denied
@@ -30,5 +35,5 @@ export async function GET() {
           : state.status === 'error'
             ? 500
             : 200
-  return NextResponse.json(state, { status })
+  return withNoStore(NextResponse.json(state, { status }))
 }

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { notFound } from 'next/navigation'
@@ -19,6 +20,7 @@ import { findLessonInModule, isLessonKey, isModuleKey, lessonBelongsToModule } f
 import { buildChallengeContext, ledgerEvent, ledgerEventAttr } from '../../../../../lib/challengeStages'
 import { LessonPlayer } from '../../../../../components/LessonPlayer'
 import { SelfCheckPanel } from '../../../../../components/SelfCheckPanel'
+import { PageSkeleton } from '../../../../../components/Skeleton'
 
 /**
  * Ticket #9 + #10 lesson view (#52 V3 dressing; #75 turns the body into a
@@ -192,6 +194,7 @@ async function LessonView({
       {row && steps.length > 0
         ? (
           <LessonPlayer
+            key={lessonKey}
             lessonKey={lessonKey}
             steps={steps}
             locale={locale}
@@ -218,6 +221,7 @@ async function LessonView({
           // row, no correct card, the retry card frames every other state.
           outcome={checkEvent ? 'correct' : 'retry'}
           outcomeCopy={tS('passState')}
+          retryOutcomeCopy={tS('retryState')}
           retryCopy={tS('retryHint')}
           reward={checkEvent
             ? {
@@ -227,6 +231,7 @@ async function LessonView({
             }
             : null}
           badgeNote={tS('badgeNote')}
+          retryBadgeNote={tS('retryBadgeNote')}
         />
       ) : null}
       {questionsCopy ? <p className="ppg-state-line">{questionsCopy}</p> : null}
@@ -243,6 +248,14 @@ async function LessonView({
       </div>
     </section>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.lesson.title'),
+    description: t('pages.lesson.description'),
+  }
 }
 
 export default async function LessonPage({ params }: { params: Promise<{ moduleKey: string; lessonKey: string }> }) {
@@ -271,7 +284,7 @@ export default async function LessonPage({ params }: { params: Promise<{ moduleK
   }
   const t = await getTranslations('lesson')
   return (
-    <Suspense fallback={<p>{t('fallbackSuspense')}</p>}>
+    <Suspense fallback={<PageSkeleton variant="lesson" label={t('fallbackSuspense')} />}>
       <LessonView
         moduleKey={moduleKey}
         lessonKey={lessonKey}

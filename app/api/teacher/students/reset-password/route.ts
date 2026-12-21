@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 
 import { rejectCrossOrigin } from '../../../../../lib/authGuard'
+import { jsonNoStore, okResultHttpStatus } from '../../../../../lib/apiResponse'
 import { targetLearnerSchema } from '../../../../../lib/provision/studentAdmin'
 import { resetLearnerPassword, staffGate } from '../../../../../lib/sup/studentAdmin'
 
@@ -20,20 +21,17 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}) as never)
   const parsed = targetLearnerSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json(
-      {
-        ok: false,
-        detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-      },
-      { status: 400 },
-    )
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const gate = await staffGate()
   if (gate.kind !== 'ok') {
-    return NextResponse.json(
+    return jsonNoStore(
       { ok: false, detail: gate.kind },
-      { status: gate.kind === 'unauthorized' ? 401 : 403 },
+      {
+        status:
+          gate.kind === 'unauthorized' ? 401 : gate.kind === 'not-configured' ? 503 : 403,
+      },
     )
   }
 
@@ -42,7 +40,7 @@ export async function POST(req: NextRequest) {
     gate.userId,
     parsed.data.target_id,
   )
-  return NextResponse.json(
+  return jsonNoStore(
     {
       ok: result.ok,
       detail: result.detail,
@@ -51,6 +49,6 @@ export async function POST(req: NextRequest) {
       // Shown once in the UI; only on a successful reset.
       ...(result.ok && result.temp_password ? { temp_password: result.temp_password } : {}),
     },
-    { status: result.status ?? (result.ok ? 200 : 500) },
+    { status: okResultHttpStatus(result) },
   )
 }

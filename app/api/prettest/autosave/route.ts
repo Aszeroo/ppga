@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, okResultHttpStatus } from '../../../../lib/apiResponse'
 
 import {
   prettestFormSchema,
@@ -48,12 +49,9 @@ export async function POST(req: NextRequest) {
   })
 
   if (!parsed.success) {
-    return NextResponse.json({
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    })
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const result = await upsupertAutosaveViaRpc(parsed.data.autosave, parsed.data.language)
-  return NextResponse.json(result)
+  return jsonNoStore(result, { status: okResultHttpStatus(result) })
 }

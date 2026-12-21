@@ -2,10 +2,9 @@ import 'server-only'
 
 import { createClient, type Session } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
-import { z } from 'zod'
-
-import { LOGIN_HANDLE_PATTERN, LOGIN_HANDLE_SUFFIX } from '../loginHandle'
+import { LOGIN_HANDLE_SUFFIX } from '../loginHandle'
 import { looksLikeJwt } from '../sessionIdentity'
+import { logUpstreamError } from '../apiErrors'
 
 /**
  * Ticket #3 server-side Auth module: login, logout and change-password all run
@@ -15,36 +14,69 @@ import { looksLikeJwt } from '../sessionIdentity'
  * "not-configured" instead of crashing.
  */
 
-/** The login identifier scheme (see migration + README): a synthetic
- * `<handle>@ppga.local` email. Learners use their provisioned student-ID,
- * teachers/admin use `<role>@ppga.local`. We never require a real email. */
-const studentIdLoginSchema = z
-  .string()
-  .trim()
-  .min(3)
-  .max(50)
-  .regex(LOGIN_HANDLE_PATTERN)
-
-export const loginFormSchema = z
-  .object({
-    identifier: studentIdLoginSchema,
-    password: z.string().min(8).max(72),
-  })
-  .strict()
-
-export const changePasswordFormSchema = z
-  .object({
-    newPassword: z.string().min(8).max(72),
-    currentPassword: z.string().min(8).max(72),
-  })
-  .strict()
-
-export const logoutFormSchema = z.object({ confirm: z.literal(true) }).strict()
-
 export interface AuthResult {
   ok: boolean
   detail?: string
   redirect?: string
+}
+
+const CREDENTIAL_AUTH_MARKERS = /invalid_credentials|invalid_grant|invalid login credentials/
+const AUTH_HTTP_TIMEOUT_MS = 5000
+
+function hasCredentialAuthMarker(text: string): boolean {
+  return CREDENTIAL_AUTH_MARKERS.test(text.toLowerCase())
+}
+
+/**
+ * SEC-06: classify a supabase-js `signInWithPassword` failure. Only a real
+ * credential refusal counts toward the login lockout and speaks
+ * `invalid_credentials`. The HTTP status alone is NOT enough: a gateway 401
+ * ("Unauthorized" / bad apikey) or a generic 422 validation error is an
+ * upstream/service failure, not wrong credentials. Require an explicit
+ * credential error code/message, and accept it only on the credential
+ * statuses (400/401/422) or when the transport supplied no status.
+ */
+export function isCredentialAuthFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const e = error as { status?: unknown; code?: unknown; message?: unknown }
+  const status = typeof e.status === 'number' ? e.status : null
+  const code = typeof e.code === 'string' ? e.code : ''
+  const message = typeof e.message === 'string' ? e.message : ''
+  if (!hasCredentialAuthMarker(code) && !hasCredentialAuthMarker(message)) return false
+  return status === null || status === 400 || status === 401 || status === 422
+}
+
+/** Collect the lowercase error tokens from a GoTrue error body (JSON when
+ * possible, raw text otherwise) — never returned to the caller. */
+function authErrorTokens(rawBody: string): string {
+  try {
+    const parsed = JSON.parse(rawBody) as Record<string, unknown> | null
+    if (parsed && typeof parsed === 'object') {
+      return ['error_code', 'code', 'error', 'message', 'msg', 'error_description']
+        .map((key) => parsed[key])
+        .filter((value): value is string => typeof value === 'string')
+        .join(' | ')
+        .toLowerCase()
+    }
+  } catch {
+    /* non-JSON upstream body — inspected as raw text below */
+  }
+  return rawBody.toLowerCase()
+}
+
+/** Map the PUT /auth/v1/user failure body to the route's stable detail token. */
+function classifyPasswordUpdateFailure(rawBody: string): string {
+  const tokens = authErrorTokens(rawBody)
+  if (/same_password|same password|should be different from the old password|should not be the same/.test(tokens)) {
+    return 'same_password'
+  }
+  if (/weak_password|weak password|password should be at least|password.*too short/.test(tokens)) {
+    return 'weak_password'
+  }
+  if (/reauthentication_needed|reauthentication|reauth/.test(tokens)) {
+    return 'reauthentication_needed'
+  }
+  return 'update_failed'
 }
 
 /** Synthetic email from a login handle — the whole point of the scheme. */
@@ -74,36 +106,57 @@ export async function changePasswordViaSupaHttp(
   // Hosted Supabase only enforces `current_password` when the project's
   // Security.UpdatePasswordRequireCurrentPassword setting is enabled. Verify
   // it explicitly here so a live session alone can never swap the password.
-  const verify = await fetch(`${url}/auth/v1/token?grant_type=password`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', apikey: anonKey },
-    body: JSON.stringify({ email, password: currentPassword }),
-  })
+  let verify: Response
+  try {
+    verify = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: anonKey },
+      body: JSON.stringify({ email, password: currentPassword }),
+      signal: AbortSignal.timeout(AUTH_HTTP_TIMEOUT_MS),
+    })
+  } catch (e) {
+    console.error('[auth] password verify network failure:', e instanceof Error ? e.message : 'unreachable')
+    return { ok: false, detail: 'verify_failed' }
+  }
   if (!verify.ok) {
-    if (verify.status === 400 || verify.status === 401)
+    const verifyBody = await verify.text().catch(() => '')
+    if (
+      (verify.status === 400 || verify.status === 401 || verify.status === 422) &&
+      hasCredentialAuthMarker(authErrorTokens(verifyBody))
+    ) {
       return { ok: false, detail: 'current_password_invalid' }
-    return { ok: false, detail: `auth_verify_${verify.status}` }
+    }
+    console.error('[auth] password verify failed:', verify.status, verifyBody.slice(0, 200))
+    return { ok: false, detail: 'verify_failed' }
   }
 
-  const resp = await fetch(`${url}/auth/v1/user`, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(anonKey ? { apikey: anonKey } : {}),
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify({
-      password: newPassword,
-      // Belt-and-braces for projects that DO enable the setting.
-      current_password: currentPassword,
-    }),
-  })
+  let resp: Response
+  try {
+    resp = await fetch(`${url}/auth/v1/user`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(anonKey ? { apikey: anonKey } : {}),
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        password: newPassword,
+        // Belt-and-braces for projects that DO enable the setting.
+        current_password: currentPassword,
+      }),
+      signal: AbortSignal.timeout(AUTH_HTTP_TIMEOUT_MS),
+    })
+  } catch (e) {
+    console.error('[auth] password update network failure:', e instanceof Error ? e.message : 'unreachable')
+    return { ok: false, detail: 'update_failed' }
+  }
 
   if (resp.ok) {
     return { ok: true, detail: 'password updated', redirect: '/profile' }
   }
-  const body = await resp.text()
-  return { ok: false, detail: `${resp.status} ${body.slice(0, 200)}` }
+  const body = await resp.text().catch(() => '')
+  console.error('[auth] password update failed:', resp.status, body.slice(0, 200))
+  return { ok: false, detail: classifyPasswordUpdateFailure(body) }
 }
 
 /**
@@ -121,23 +174,31 @@ export async function changePasswordViaSupaHttp(
 export async function signOutViaSupaHttp(accessToken: string): Promise<AuthResult> {
   const url = process.env.NEXT_PUBLIC_SUP_URL
   const anonKey = process.env.NEXT_PUBLIC_SUP_ANON_KEY
-  if (!url) return { ok: false, detail: 'NEXT_PUBLIC_SUP_URL missing' }
+  if (!url) return { ok: false, detail: 'not-configured' }
 
-  const resp = await fetch(`${url}/auth/v1/logout`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(anonKey ? { apikey: anonKey } : {}),
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify({ scope: 'global' }),
-  })
+  let resp: Response
+  try {
+    resp = await fetch(`${url}/auth/v1/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(anonKey ? { apikey: anonKey } : {}),
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ scope: 'global' }),
+      signal: AbortSignal.timeout(AUTH_HTTP_TIMEOUT_MS),
+    })
+  } catch (e) {
+    console.error('[auth] logout revoke network failure:', e instanceof Error ? e.message : 'unreachable')
+    return { ok: false, detail: 'revoke_failed' }
+  }
 
   if (resp.ok || resp.status === 204) {
     return { ok: true, detail: 'signed out', redirect: '/' }
   }
-  const body = await resp.text()
-  return { ok: false, detail: `${resp.status} ${body.slice(0, 200)}` }
+  const body = await resp.text().catch(() => '')
+  console.error('[auth] logout revoke failed:', resp.status, body.slice(0, 200))
+  return { ok: false, detail: 'revoke_failed' }
 }
 
 /**
@@ -183,7 +244,7 @@ export function refreshSessionViaSupaHttp(refreshToken: string): Promise<Session
 async function doRefreshSessionViaSupaHttp(refreshToken: string): Promise<SessionRefreshResult> {
   const url = process.env.NEXT_PUBLIC_SUP_URL
   const anonKey = process.env.NEXT_PUBLIC_SUP_ANON_KEY
-  if (!url) return { ok: false, transient: true, detail: 'NEXT_PUBLIC_SUP_URL missing' }
+  if (!url) return { ok: false, transient: true, detail: 'not-configured' }
 
   let resp: Response
   try {
@@ -194,20 +255,23 @@ async function doRefreshSessionViaSupaHttp(refreshToken: string): Promise<Sessio
         ...(anonKey ? { apikey: anonKey, Authorization: `Bearer ${anonKey}` } : {}),
       },
       body: JSON.stringify({ refresh_token: refreshToken }),
+      signal: AbortSignal.timeout(AUTH_HTTP_TIMEOUT_MS),
     })
   } catch (e) {
-    return { ok: false, transient: true, detail: `network: ${e instanceof Error ? e.message : 'unreachable'}` }
+    console.error('[auth] session refresh failed:', e instanceof Error ? e.message : 'unreachable')
+    return { ok: false, transient: true, detail: 'network_error' }
   }
 
   if (!resp.ok) {
-    const body = await resp.text()
+    const body = await resp.text().catch(() => '')
+    console.error('[auth] session refresh refused:', resp.status, body.slice(0, 200))
     // invalid_grant / a refused signature window — these statuses speak for
     // the TOKEN, not the transport. Everything else (429/5xx) is transient.
     const invalidated = resp.status === 400 || resp.status === 401 || resp.status === 403
     return {
       ok: false,
       ...(invalidated ? { invalidated: true } : { transient: true }),
-      detail: `${resp.status} ${body.slice(0, 200)}`,
+      detail: invalidated ? 'refresh_invalidated' : 'refresh_transient',
     }
   }
   const session = (await resp.json().catch(() => null)) as Session | null
@@ -303,10 +367,18 @@ export async function sessionActiveViaHttp(accessToken: string): Promise<boolean
       body: '{}',
       signal: AbortSignal.timeout(5000),
     })
-    if (!resp.ok) return null
+    if (!resp.ok) {
+      logUpstreamError('auth session active', `session check returned HTTP ${resp.status}`)
+      return null
+    }
     const data = (await resp.json().catch(() => null)) as unknown
-    return typeof data === 'boolean' ? data : null
-  } catch {
+    if (typeof data !== 'boolean') {
+      logUpstreamError('auth session active', 'malformed session check payload')
+      return null
+    }
+    return data
+  } catch (e) {
+    logUpstreamError('auth session active', e instanceof Error ? e.message : 'unreachable')
     return null
   }
 }
@@ -346,9 +418,15 @@ export async function sessionStateViaHttp(accessToken: string): Promise<SessionS
       body: '{}',
       signal: AbortSignal.timeout(5000),
     })
-    if (!resp.ok) return null
+    if (!resp.ok) {
+      logUpstreamError('auth session state', `session state returned HTTP ${resp.status}`)
+      return null
+    }
     const data = (await resp.json().catch(() => null)) as unknown
-    if (!data || typeof data !== 'object') return null
+    if (!data || typeof data !== 'object') {
+      logUpstreamError('auth session state', 'malformed session state payload')
+      return null
+    }
     const row = data as Record<string, unknown>
     if (
       typeof row.active !== 'boolean' ||
@@ -358,6 +436,7 @@ export async function sessionStateViaHttp(accessToken: string): Promise<SessionS
       typeof row.override !== 'boolean' ||
       typeof row.submitted !== 'boolean'
     ) {
+      logUpstreamError('auth session state', 'malformed session state fields')
       return null
     }
     return {
@@ -368,7 +447,8 @@ export async function sessionStateViaHttp(accessToken: string): Promise<SessionS
       override: row.override,
       submitted: row.submitted,
     }
-  } catch {
+  } catch (e) {
+    logUpstreamError('auth session state', e instanceof Error ? e.message : 'unreachable')
     return null
   }
 }

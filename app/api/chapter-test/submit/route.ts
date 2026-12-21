@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, okResultHttpStatus, redirectNoStore } from '../../../../lib/apiResponse'
 import { chapterTestSubmitSchema, submitChapterTestViaRpc } from '../../../../lib/sup/chapterTest'
 
 /**
@@ -49,12 +50,7 @@ export async function POST(req: NextRequest) {
   })
 
   if (!parsed.success) {
-    return NextResponse.json({
-      ok: false,
-      detail: parsed.error.issues
-        .map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`)
-        .join('; '),
-    })
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const result = await submitChapterTestViaRpc(
@@ -70,12 +66,10 @@ export async function POST(req: NextRequest) {
     // (`localhost:3000`) while the app is normally reached at
     // `127.0.0.1:3000`, so the redirect was cross-origin and the session
     // cookies (set for the caller's origin) never reached the test screen.
-    return new NextResponse(null, {
-      status: 303,
-      headers: {
-        Location: `/course/${parsed.data.chapter_key}/chapter-test/${parsed.data.phase}`,
-      },
-    })
+    return redirectNoStore(
+      `/course/${parsed.data.chapter_key}/chapter-test/${parsed.data.phase}`,
+      303,
+    )
   }
-  return NextResponse.json(result)
+  return jsonNoStore(result, { status: okResultHttpStatus(result) })
 }

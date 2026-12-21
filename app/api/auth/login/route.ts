@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { jsonNoStore, withNoStore } from '../../../../lib/apiResponse'
+import { logUpstreamError } from '../../../../lib/apiErrors'
 import {
   auditAuthEvent,
   firstLimited,
@@ -12,10 +14,11 @@ import {
 } from '../../../../lib/authGuard'
 import {
   createSupaSessionClientForRoute,
-  loginFormSchema,
+  isCredentialAuthFailure,
   newSessionCookieJar,
   syntheticEmail,
 } from '../../../../lib/sup/auth'
+import { loginFormSchema } from '../../../../lib/sup/authSchemas'
 import { normalizeLoginIdentifier } from '../../../../lib/loginHandle'
 
 /**
@@ -58,10 +61,8 @@ export async function POST(req: NextRequest) {
   const parsed = loginFormSchema.safeParse(normalizedBody)
 
   if (!parsed.success) {
-    return NextResponse.json({
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    })
+    logUpstreamError('login validation', parsed.error.issues.map((i) => i.message).join('; '))
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   // Ticket #63: per-handle AND per-IP fixed windows, checked BEFORE the Auth
@@ -95,7 +96,7 @@ export async function POST(req: NextRequest) {
   const cookieJar = newSessionCookieJar()
   const sup = await createSupaSessionClientForRoute(req, cookieJar.res)
   if (!sup) {
-    return NextResponse.json({ ok: false, detail: 'not-configured' })
+    return jsonNoStore({ ok: false, detail: 'not-configured' }, { status: 503 })
   }
 
   const { error, data } = await sup.auth.signInWithPassword({
@@ -104,6 +105,16 @@ export async function POST(req: NextRequest) {
   })
 
   if (error || !data) {
+    // SEC-06: only a real credential refusal counts toward lockout. A
+    // network/5xx/429/unknown upstream failure is a service availability
+    // problem — never charge the caller's handle/IP window or audit it as
+    // invalid credentials, and tell the UI the sign-in service is unavailable.
+    if (!isCredentialAuthFailure(error)) {
+      logUpstreamError('login auth', error?.message ?? 'empty session')
+      const res = jsonNoStore({ ok: false, detail: 'auth_unavailable' }, { status: 503 })
+      cookieJar.mergeInto(res)
+      return res
+    }
     // Ticket #63: count the failure and emit the audit signal. The response
     // shape is identical whether or not the handle exists: the Auth service's
     // own message plus a generic throttle once the window is crossed.
@@ -128,10 +139,8 @@ export async function POST(req: NextRequest) {
       cookieJar.mergeInto(throttled)
       return throttled
     }
-    const res = NextResponse.json({
-      ok: false,
-      detail: error?.message ?? 'empty session',
-    })
+    logUpstreamError('login auth', error?.message ?? 'empty session')
+    const res = jsonNoStore({ ok: false, detail: 'invalid_credentials' }, { status: 401 })
     // A guard-rotated old session rides this response (the caller is still
     // signed in with a FRESH token); a guard-deadened one is cleared here.
     cookieJar.mergeInto(res)
@@ -250,7 +259,7 @@ export async function POST(req: NextRequest) {
   // is the allowlist the #3 guard already carries.
 
   const noConsentLearner = gateRole === 'learner' && !consent && !flag
-  const res = NextResponse.json({
+  const res = withNoStore(NextResponse.json({
     ok: true,
     detail:
       gateRedirect === '/change-password'
@@ -261,7 +270,7 @@ export async function POST(req: NextRequest) {
         ? 'signed in; no consent — the explanation is the next action'
         : 'signed in; gate opened (content readable server-side)',
     redirect: gateRedirect,
-  })
+  }))
   // The guard's capture first, the login's own envelope after (same name+path
   // — the last write speaks): a re-login on a spent-but-tradable cookie both
   // persists the fresh session AND leaves nothing stale on the jar.

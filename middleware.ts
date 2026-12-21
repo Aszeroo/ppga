@@ -7,6 +7,8 @@ import {
 } from './lib/sup/auth'
 import { canonicalPath, isPublicAssetPath, legacyLocaleRedirect } from './lib/routePath'
 import { canAccessAdminPath } from './lib/adminAccess'
+import { jsonNoStore, withNoStore } from './lib/apiResponse'
+import { applySecurityHeaders } from './lib/securityHeaders'
 
 /**
  * Session/consent guard and Thai-only routing in one middleware.
@@ -36,6 +38,20 @@ function rewriteToThai(req: NextRequest, pathname: string, requestHeaders: Heade
   return NextResponse.rewrite(url, { request: { headers: requestHeaders } })
 }
 
+/** Build a plain URL for a redirect target (keeps query/hash). NextURL keeps
+ * its parsed `trailingSlash` flag, so cloning and setting `pathname` would
+ * re-format `/course` back to `/course/`. */
+function redirectUrlFor(req: NextRequest, pathname: string): URL {
+  const base = `${req.nextUrl.protocol}//${req.nextUrl.host}`
+  return new URL(`${pathname}${req.nextUrl.search}${req.nextUrl.hash}`, base)
+}
+
+/** One canonicalizing 308 redirect (keeps the query string, private no-store;
+ * the outer applySecurityHeaders wrapper adds the shared security headers). */
+function canonicalRedirect(req: NextRequest, pathname: string) {
+  return withNoStore(NextResponse.redirect(redirectUrlFor(req, pathname), 308))
+}
+
 /** Clear every session/gate cookie on a response (a revoked session must not
  * keep riding the browser). */
 function clearAllCookies(res: NextResponse) {
@@ -52,8 +68,17 @@ function clearAllCookies(res: NextResponse) {
   return res
 }
 
-// fallow-ignore-next-line complexity
+/**
+ * SEC-06: every response this middleware returns (redirects, rewrites, and the
+ * 401 JSON) carries the shared security headers. Wrapping the whole handler
+ * keeps the individual gate branches readable and impossible to forget.
+ */
 export default async function middleware(req: NextRequest) {
+  return applySecurityHeaders(await handleRequest(req))
+}
+
+// fallow-ignore-next-line complexity
+async function handleRequest(req: NextRequest) {
   const rawPathname = new URL(req.url).pathname
 
   // Real root assets (favicon/robots/sitemap/...) pass through untouched.
@@ -72,31 +97,33 @@ export default async function middleware(req: NextRequest) {
   // pathname without a locale prefix.
   const legacyTarget = legacyLocaleRedirect(pathname)
   if (legacyTarget) {
-    const url = req.nextUrl.clone()
-    url.pathname = legacyTarget
-    return NextResponse.redirect(url)
+    return withNoStore(NextResponse.redirect(redirectUrlFor(req, legacyTarget)))
   }
 
   // Anonymous callers land on the login title screen, never the dashboard.
   if (!hasSession && pathname === '/') {
-    return NextResponse.redirect(new URL('/login', req.url))
+    return withNoStore(NextResponse.redirect(new URL('/login', req.url)))
   }
 
   if (!hasSession && protectedRoutes.some((route) => pathname === route || pathname.startsWith(`${route}/`))) {
-    return NextResponse.redirect(new URL('/login', req.url))
+    return withNoStore(NextResponse.redirect(new URL('/login', req.url)))
   }
 
   // API routes pass through after the same revoked-session check: a dead
   // session gets a JSON 401 (and cleared cookies) immediately instead of
   // reaching a route handler. The public auth/health routes stay reachable.
+  // Non-canonical API paths (`/API/health`, `/api/health/`) still get the one
+  // 308 to the canonical form BEFORE the pass-through, so Next's case-sensitive
+  // router never sees them and answers with its default English 404.
   if (pathname === '/api' || pathname.startsWith('/api/')) {
+    if (rawPathname !== pathname) return canonicalRedirect(req, pathname)
     if (hasSession && !publicApiPaths.has(pathname)) {
       // Persist a stale-bundle rotation on API requests too, so the route's
       // read-only session client never discards the rotated token.
       const stale = await refreshStaleSession(req)
       if (stale === 'invalidated') {
         return clearAllCookies(
-          NextResponse.json({ ok: false, detail: 'session_revoked' }, { status: 401 }),
+          jsonNoStore({ ok: false, detail: 'session_revoked' }, { status: 401 }),
         )
       }
       if (stale && stale !== 'transient') {
@@ -111,7 +138,7 @@ export default async function middleware(req: NextRequest) {
         const state = await sessionStateViaHttp(accessToken)
         if (state && !state.active) {
           return clearAllCookies(
-            NextResponse.json({ ok: false, detail: 'session_revoked' }, { status: 401 }),
+            jsonNoStore({ ok: false, detail: 'session_revoked' }, { status: 401 }),
           )
         }
       }
@@ -135,14 +162,14 @@ export default async function middleware(req: NextRequest) {
         const headers = new Headers(req.headers)
         return clearAllCookies(rewriteToThai(req, pathname, headers))
       }
-      return clearAllCookies(NextResponse.redirect(new URL('/login', req.url)))
+      return clearAllCookies(withNoStore(NextResponse.redirect(new URL('/login', req.url))))
     }
   }
 
   // First-login force-change gate.
   const mustChangeEffective = sessionState ? sessionState.must_change_password : mustChange
   if (hasSession && mustChangeEffective && !pathname.startsWith('/change-password') && !pathname.startsWith('/logout') && pathname !== '/') {
-    return NextResponse.redirect(new URL('/change-password', req.url))
+    return withNoStore(NextResponse.redirect(new URL('/change-password', req.url)))
   }
 
   // Admin surface role boundary (Phase 0 task 9 + QA hardening): when the
@@ -156,7 +183,7 @@ export default async function middleware(req: NextRequest) {
     (pathname === '/admin' || pathname.startsWith('/admin/')) &&
     !canAccessAdminPath(sessionState.role, pathname)
   ) {
-    return NextResponse.redirect(new URL('/', req.url))
+    return withNoStore(NextResponse.redirect(new URL('/', req.url)))
   }
 
   // Consent and pre-test gates for learners. The DATABASE state is the
@@ -168,10 +195,10 @@ export default async function middleware(req: NextRequest) {
   const gateRole = sessionState ? sessionState.role : jwtRole(req.cookies.get(sessionCookie)?.value)
   if (hasSession && !mustChangeEffective && (gateRole == null || gateRole === 'learner')) {
     if (!consent && !pathname.startsWith('/login') && !pathname.startsWith('/logout') && !pathname.startsWith('/content') && pathname !== '/') {
-      return NextResponse.redirect(new URL('/', req.url))
+      return withNoStore(NextResponse.redirect(new URL('/', req.url)))
     }
     if (consent && !unlockedGateOpen && (pathname.startsWith('/content') || pathname.startsWith('/course'))) {
-      return NextResponse.redirect(new URL('/pre-test', req.url))
+      return withNoStore(NextResponse.redirect(new URL('/pre-test', req.url)))
     }
   }
 
@@ -179,12 +206,18 @@ export default async function middleware(req: NextRequest) {
   if (hasSession) {
     const stale = await refreshStaleSession(req)
     if (stale === 'invalidated') {
-      const response = NextResponse.redirect(new URL('/login', req.url))
-      response.cookies.set('ppga_session', '', { path: '/', maxAge: 0 })
-      response.cookies.set('ppga_refresh', '', { path: '/', maxAge: 0 })
-      return response
+      return clearAllCookies(withNoStore(NextResponse.redirect(new URL('/login', req.url))))
     }
     if (stale && stale !== 'transient') {
+      // A non-canonical path must still take its one canonical 308 before the
+      // rewrite, with the rotated cookies riding the redirect response so the
+      // traded (spent) refresh token never burns a second time.
+      if (rawPathname !== pathname) {
+        const res = canonicalRedirect(req, pathname)
+        res.cookies.set('ppga_session', stale.bundle, sessionCookieAttrs)
+        res.cookies.set('ppga_refresh', stale.refreshToken, sessionCookieAttrs)
+        return res
+      }
       const headers = new Headers(req.headers)
       headers.set('cookie', swapSessionCookies(headers.get('cookie'), stale.bundle, stale.refreshToken))
       const response = rewriteToThai(req, pathname, headers)
@@ -196,11 +229,7 @@ export default async function middleware(req: NextRequest) {
 
   // A non-canonical path (uppercase / trailing slash / duplicate slash) is
   // redirected once to its canonical form after the gates above.
-  if (rawPathname !== pathname) {
-    const url = req.nextUrl.clone()
-    url.pathname = pathname
-    return NextResponse.redirect(url, 308)
-  }
+  if (rawPathname !== pathname) return canonicalRedirect(req, pathname)
 
   const requestHeaders = new Headers(req.headers)
   return rewriteToThai(req, pathname, requestHeaders)

@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, okResultHttpStatus, redirectNoStore } from '../../../../lib/apiResponse'
 
 import { submitMissionViaRpc } from '../../../../lib/sup/missions'
 
@@ -67,14 +68,14 @@ export async function POST(req: NextRequest) {
 
   if (!safeModuleKey || !answers || Object.keys(answers).length === 0) {
     if (!isJson) {
-      return new NextResponse(null, { status: 303, headers: { Location: formTarget } })
+      return redirectNoStore(formTarget, 303)
     }
-    return NextResponse.json({ ok: false, detail: 'invalid_input' }, { status: 400 })
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const result = await submitMissionViaRpc(safeModuleKey, answers as Record<string, string>)
   if (!isJson) {
-    return new NextResponse(null, { status: 303, headers: { Location: formTarget } })
+    return redirectNoStore(formTarget, 303)
   }
-  return NextResponse.json(result)
+  return jsonNoStore(result, { status: okResultHttpStatus(result) })
 }

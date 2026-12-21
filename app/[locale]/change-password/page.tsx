@@ -4,17 +4,18 @@ import { Suspense } from 'react'
 
 import { useCallback, useState } from 'react'
 
-import { z } from 'zod'
+import { changePasswordFormRules } from '../../../lib/authFormRules'
 
 import { useTranslations } from 'next-intl'
 import { Link } from '../../../lib/i18n/routing'
 
 /**
  * Ticket #3 change-password page: the signed-in user sends their current and
- * new password. Zod validates before the POST; the API route re-validates and
+ * new password. The dependency-free client validator mirrors the server Zod
+ * schema before the POST; the API route re-validates and
  * calls the Supabase Auth service. Every outcome is an observable state — the
  * service's message (weak password / needs reauthentication / same password)
- * renders verbatim, never as a blank screen. `force-dynamic`.
+ * maps to Thai copy, never a blank screen. `force-dynamic`.
  *
  * Ticket #4: the copy moves into messages (`changePassword.intro`,
  * `changePassword.currentPassword`, `changePassword.newPassword`,
@@ -24,12 +25,7 @@ import { Link } from '../../../lib/i18n/routing'
  */
 export const dynamic = 'force-dynamic'
 
-const formSchema = z
-  .object({
-    currentPassword: z.string().min(8).max(72),
-    newPassword: z.string().min(8).max(72),
-  })
-  .strict()
+const formSchema = changePasswordFormRules
 
 export default function ChangePasswordPage() {
   const t = useTranslations('changePassword')
@@ -52,9 +48,13 @@ export default function ChangePasswordPage() {
       })
       if (!parsed.success) {
         setBusy(false)
-        setMessage(
-          parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join(' · '),
-        )
+        if (parsed.error.issues.some((issue) => issue.path[0] === 'currentPassword')) {
+          setMessage(t('currentPasswordError'))
+        } else if (parsed.error.issues.some((issue) => issue.path[0] === 'newPassword')) {
+          setMessage(t('newPasswordError'))
+        } else {
+          setMessage(t('error'))
+        }
         return
       }
 
@@ -71,15 +71,45 @@ export default function ChangePasswordPage() {
           const result = await res.json()
           if (result.ok && result.redirect) {
             window.location.href = result.redirect
-          } else {
-            setMessage(
-              result.detail === 'current_password_invalid'
-                ? t('currentPasswordInvalid')
-                : (result.detail ?? `HTTP ${res.status}`),
-            )
+            return
           }
+          const detail = typeof result.detail === 'string' ? result.detail : ''
+          if (res.status === 429 || /too many attempts|throttl/i.test(detail)) {
+            const retryAfter = Number.parseInt(res.headers.get('Retry-After') ?? '', 10)
+            const seconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 0
+            setMessage(t('throttled', { seconds }))
+            return
+          }
+          if (detail === 'weak_password') {
+            setMessage(t('weakPassword'))
+            return
+          }
+          if (detail === 'same_password') {
+            setMessage(t('samePassword'))
+            return
+          }
+          if (detail === 'current_password_invalid') {
+            setMessage(t('currentPasswordInvalid'))
+            return
+          }
+          if (
+            res.status === 401 ||
+            detail === 'reauthentication_needed' ||
+            detail === 'no session' ||
+            detail === 'session_revoked' ||
+            detail === 'no-session-email'
+          ) {
+            setMessage(t('sessionExpired'))
+            return
+          }
+          if (detail === 'not-configured') {
+            setMessage(t('notConfigured'))
+            return
+          }
+          // Raw service details stay out of the UI; the learner sees Thai copy.
+          setMessage(t('error'))
         })
-        .catch(() => setMessage('network error'))
+        .catch(() => setMessage(t('networkError')))
     },
     [t],
   )

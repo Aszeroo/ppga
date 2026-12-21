@@ -40,6 +40,8 @@ test('isProtectedPath catches case, slash and sub-path variants', () => {
 test('isPublicAssetPath only passes real root assets', () => {
   expect(isPublicAssetPath('/favicon.ico')).toBe(true)
   expect(isPublicAssetPath('/robots.txt')).toBe(true)
+  expect(isPublicAssetPath('/sitemap.xml')).toBe(true)
+  expect(isPublicAssetPath('/manifest.webmanifest')).toBe(true)
   expect(isPublicAssetPath('/Icon.svg')).toBe(true)
   expect(isPublicAssetPath('/assets/v3-icons/check.png')).toBe(true)
   expect(isPublicAssetPath('/x.y/admin/users')).toBe(false)

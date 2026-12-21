@@ -53,6 +53,7 @@ test('export lib + routes: session-JWT clients, Zod guards, no service-role key'
 
   const preview = read('app/api/export/preview/route.ts')
   expect(preview.includes('previewExportViaRpc')).toBe(true)
+  expect(preview.includes('rejectExportCrossOrigin')).toBe(true)
   expect(preview.includes('SUP_SERVICE_ROLE_KEY')).toBe(false)
 })
 
@@ -63,6 +64,10 @@ test('export page + middleware: the page reads via the lib, the pathname is guar
   expect(page.includes('/api/export/research?format=xlsx')).toBe(true)
   expect(page.includes('/api/export/research?format=sql')).toBe(true)
   expect(page.includes('SUP_SERVICE_ROLE_KEY')).toBe(false)
+  // The export page's preview read and download links stay same-origin
+  // (server-side RPC call + relative anchors; no absolute/cross-origin URLs).
+  expect(page).not.toMatch(/https?:\/\//)
+  expect(page).not.toContain('fetch(')
 
   const mw = read('middleware.ts')
   expect(mw.includes("'/admin/export'")).toBe(true)

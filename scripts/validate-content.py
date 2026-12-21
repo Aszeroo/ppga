@@ -17,19 +17,19 @@ only the seed-marker SHAPES are rejected (`placeholder-NN:` /
 `placeholder question` / `option-a (placeholder…`).
 
 The CAI assessment blueprint (#72/#77) rides the same two modes so replay and
-live scan agree on the same seed set. Enforcement is deliberately STAGED,
-because content tickets #78-#84 land after this gate:
+live scan agree on the same seed set. Content tickets #78-#84 have landed, so
+the checks are enforced in CI with `--strict`:
 
-  * Chapter bank checks run for every chapter that HAS bank rows (currently
-    `chapter-01`): pre and post banks both exist, equal item counts, the same
-    `objective_key` set, exactly one correct option per item, no duplicate
-    option keys, and valid phase/form values.
+  * Chapter bank checks run for every chapter that HAS bank rows: pre and post
+    banks both exist, equal item counts, the same `objective_key` set, exactly
+    one correct option per item, no duplicate option keys, and valid
+    phase/form values. A chapter with no bank rows is reported as pending.
   * Knowledge Mission checks run when a chapter has mission rows: one mission,
     5-7 questions, three options each, exactly one correct. A chapter with no
-    mission rows is reported as `pending content #78+`, not a failure.
+    mission rows is reported as `pending content #78+`.
   * Mini-check coverage runs for every chapter lesson that has steps: at least
     one check step with a bilingual explanation and an answer key naming one
-    of 2-4 options. A lesson with no steps is pending, not a failure.
+    of 2-4 options. A lesson with no steps is pending.
   * The global Research Pre-Test and Final Test checks run only when a CAI
     instrument version exists: exactly 50 items, every chapter represented,
     the Final Test interleaved rather than grouped by chapter, and the same
@@ -41,9 +41,9 @@ because content tickets #78-#84 land after this gate:
     `is_correct`, `answer_key` or `check_answer_key` (the discipline
     `test/unit/chapterTestGuard.test.ts` pins for the chapter bank).
 
-`--strict` turns every pending item into a failure. CI runs the normal mode
-until the remaining content tickets land; enabling `--strict` then tightens
-the same job without further code changes.
+`--strict` turns every pending item into a failure. CI runs both the replay
+gate (typecheck job) and the live scan (e2e job) with `--strict`; the current
+seed set has no pending content items.
 
 Usage:
   python3 scripts/validate-content.py                 # auto: live DB if up, else replay
@@ -789,10 +789,10 @@ def instrument_objective_key(item):
 def is_cai_instrument(version, items):
     """True when this instrument row is the CAI research/final instrument.
 
-    The #61 legacy sample (`2026.09.1`, one item, no chapter keys) is exempt so
-    the Chapter 1 pilot keeps passing before #83/#84 land. A different version,
-    a different item count, or an item carrying `chapter_key` marks the row as
-    the CAI instrument under validation.
+    The #61 legacy sample (`2026.09.1`, one item, no chapter keys) is exempt
+    and stays out of scope. A different version, a different item count, or an
+    item carrying `chapter_key` marks the row as the CAI instrument under
+    validation.
     """
     if version != LEGACY_INSTRUMENT_VERSION:
         return True

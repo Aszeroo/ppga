@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, okResultHttpStatus, withNoStore } from '../../../../lib/apiResponse'
 
 import {
   prettestFormSchema,
@@ -72,24 +73,20 @@ export async function POST(req: NextRequest) {
     if (!isJson) {
       // A relative 303 keeps the browser on its own origin (the same #99
       // lesson as the chapter-test submit).
-      return new NextResponse(null, { status: 303, headers: { Location: '/pre-test' } })
+      return withNoStore(new NextResponse(null, { status: 303, headers: { Location: '/pre-test' } }))
     }
-    return NextResponse.json({
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    })
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const result = await submitViaRpc(parsed.data.answers, parsed.data.language)
 
   if (!isJson) {
     if (!result.ok) {
-      return new NextResponse(null, { status: 303, headers: { Location: '/pre-test' } })
+      return withNoStore(new NextResponse(null, { status: 303, headers: { Location: '/pre-test' } }))
     }
-    const res = new NextResponse(null, {
-      status: 303,
-      headers: { Location: '/course' },
-    })
+    const res = withNoStore(
+      new NextResponse(null, { status: 303, headers: { Location: '/course' } }),
+    )
     // Phase 0 LEARN-01: refresh the gate cookies on the success response
     // itself (7-day session lifetime) so the next request is never re-gated
     // even before the middleware's fresh DB state read. Consent is implied by
@@ -98,5 +95,6 @@ export async function POST(req: NextRequest) {
     res.cookies.set('ppga_consent', '1', gateCookieAttrs)
     return res
   }
-  return NextResponse.json(result)
+  if (!result.ok) return jsonNoStore(result, { status: okResultHttpStatus(result) })
+  return withNoStore(NextResponse.json(result))
 }

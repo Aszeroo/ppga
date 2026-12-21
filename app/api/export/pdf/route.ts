@@ -1,5 +1,8 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 
+import { jsonNoStore } from '../../../../lib/apiResponse'
+import { logUpstreamError } from '../../../../lib/apiErrors'
+import { rejectExportCrossOrigin } from '../../../../lib/authGuard'
 import { exportStamp } from '../../../../lib/sup/exportFormat'
 import { runPdfSummaryViaRpc } from '../../../../lib/sup/pdfSummary'
 import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
@@ -22,7 +25,10 @@ import { renderSummaryPdf } from '../../../../lib/pdf/summaryReport'
  */
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const crossOrigin = rejectExportCrossOrigin(req)
+  if (crossOrigin) return crossOrigin
+
   const gate = await callerRoleGate('staff')
   const denied = gateStateResponse(gate)
   if (denied) return denied
@@ -30,21 +36,33 @@ export async function GET() {
   const state = await runPdfSummaryViaRpc()
 
   if (state.status !== 'ok' || !state.stats) {
+    // SEC-06: never return `status: 'ok'` alongside a 500 when the RPC said
+    // ok but carried no usable stats — the JSON body must match the HTTP state.
+    const bodyStatus = state.status === 'ok' ? 'error' : state.status
     const http =
-      state.status === 'denied'
+      bodyStatus === 'denied'
         ? 403
-        : state.status === 'unauthorized'
+        : bodyStatus === 'unauthorized'
           ? 401
-          : state.status === 'not-configured'
+          : bodyStatus === 'not-configured'
             ? 503
             : 500
-    return NextResponse.json(
-      { status: state.status, detail: state.detail },
+    return jsonNoStore(
+      {
+        status: bodyStatus,
+        detail: state.detail ?? (bodyStatus === 'error' ? 'error' : bodyStatus),
+      },
       { status: http },
     )
   }
 
-  const pdf = await renderSummaryPdf(state.stats)
+  let pdf: Uint8Array
+  try {
+    pdf = await renderSummaryPdf(state.stats)
+  } catch (e) {
+    logUpstreamError('export pdf render', e instanceof Error ? e.message : 'render failed')
+    return jsonNoStore({ status: 'error', detail: 'error' }, { status: 500 })
+  }
 
   return new NextResponse(new Uint8Array(pdf), {
     headers: {

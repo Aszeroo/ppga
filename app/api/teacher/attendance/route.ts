@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore } from '../../../../lib/apiResponse'
 import {
   attendanceErrorMessageKey,
   attendanceRequestSchema,
@@ -40,7 +41,7 @@ function errorCopy(code: AttendanceErrorCode): string {
 }
 
 function validationResponse(code: AttendanceErrorCode) {
-  return NextResponse.json(
+  return jsonNoStore(
     { ok: false, code, detail: errorCopy(code) },
     { status: 400 },
   )
@@ -56,8 +57,8 @@ function validationErrorCode(issues: readonly IssueShape[]): AttendanceErrorCode
   return 'invalid_input'
 }
 
-function mutationResponse(result: AttendanceMutationResult): NextResponse {
-  if (result.ok) return NextResponse.json(result, { status: 200 })
+function mutationResponse(result: AttendanceMutationResult) {
+  if (result.ok) return jsonNoStore(result, { status: 200 })
   const status = result.status ?? 500
   const code: AttendanceErrorCode =
     result.code ??
@@ -68,7 +69,7 @@ function mutationResponse(result: AttendanceMutationResult): NextResponse {
         : status === 400
           ? 'invalid_input'
           : 'server_error')
-  return NextResponse.json({ ok: false, code, detail: errorCopy(code) }, { status })
+  return jsonNoStore({ ok: false, code, detail: errorCopy(code) }, { status })
 }
 
 export async function POST(req: NextRequest) {
@@ -89,7 +90,7 @@ export async function POST(req: NextRequest) {
         : gate.kind === 'not-configured'
           ? 'not_configured'
           : 'forbidden'
-    return NextResponse.json(
+    return jsonNoStore(
       { ok: false, code, detail: errorCopy(code) },
       { status: gate.kind === 'unauthorized' ? 401 : gate.kind === 'not-configured' ? 503 : 403 },
     )

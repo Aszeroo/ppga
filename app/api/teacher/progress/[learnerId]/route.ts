@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 
+import { jsonNoStore } from '../../../../../lib/apiResponse'
 import { readLearnerChapterProgress } from '../../../../../lib/sup/chapterProgress'
 
 /**
@@ -19,12 +20,12 @@ export async function GET(
 ) {
   const { learnerId } = await params
   if (!UUID.test(learnerId)) {
-    return NextResponse.json({ ok: false, code: 'invalid_learner' }, { status: 400 })
+    return jsonNoStore({ ok: false, code: 'invalid_learner' }, { status: 400 })
   }
 
   const result = await readLearnerChapterProgress(learnerId)
   if (result.status === 'ok') {
-    return NextResponse.json({ ok: true, chapters: result.chapters ?? [] })
+    return jsonNoStore({ ok: true, chapters: result.chapters ?? [] })
   }
 
   const status =
@@ -37,5 +38,5 @@ export async function GET(
           : result.status === 'not-configured'
             ? 503
             : 500
-  return NextResponse.json({ ok: false, code: result.status }, { status })
+  return jsonNoStore({ ok: false, code: result.status }, { status })
 }

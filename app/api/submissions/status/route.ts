@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, okResultHttpStatus } from '../../../../lib/apiResponse'
 
 import { submitForReviewViaRpc } from '../../../../lib/sup/submissions'
 
@@ -34,5 +35,5 @@ export async function POST(req: NextRequest) {
 
   const { moduleKey, seq } = await readFields(req)
   const result = await submitForReviewViaRpc(moduleKey, Number(seq))
-  return NextResponse.json(result)
+  return jsonNoStore(result, { status: okResultHttpStatus(result) })
 }

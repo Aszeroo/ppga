@@ -5,6 +5,8 @@ import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 
+import { logUpstreamError } from '../apiErrors'
+
 /**
  * Ticket #16 research-export server module: the Export page's three formats
  * (CSV / XLSX / SQL) ride ONE server flow — the browser never reaches the
@@ -104,26 +106,50 @@ export async function runExportViaRpc(format: ExportFormat): Promise<ExportFileS
   )
 
   if (error) {
+    logUpstreamError('export research', error.message)
     if (error.message.toLowerCase().includes('permission_denied'))
       return { status: 'denied', detail: 'forbidden' }
     return { status: 'error', detail: 'error' }
   }
 
-  const payload = data as {
-    participant_count: number
-    columns: string[]
-    rows: Array<Record<string, unknown>>
-    sql_dump: string | null
+  if (!isExportPayload(data)) {
+    logUpstreamError('export research', 'malformed export payload')
+    return { status: 'error', detail: 'error' }
   }
 
   return {
     status: 'ok',
     format,
-    participantCount: payload.participant_count,
-    columns: payload.columns,
-    rows: payload.rows,
-    sqlDump: payload.sql_dump,
+    participantCount: data.participant_count,
+    columns: data.columns,
+    rows: data.rows,
+    sqlDump: data.sql_dump ?? null,
   }
+}
+
+function isExportRow(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** SEC-06: guard the RPC payload before the serializer dereferences it. */
+export function isExportPayload(value: unknown): value is {
+  participant_count: number
+  columns: string[]
+  rows: Array<Record<string, unknown>>
+  sql_dump: string | null | undefined
+} {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const payload = value as Record<string, unknown>
+  return (
+    typeof payload.participant_count === 'number' &&
+    Array.isArray(payload.columns) &&
+    payload.columns.every((column) => typeof column === 'string') &&
+    Array.isArray(payload.rows) &&
+    payload.rows.every(isExportRow) &&
+    (payload.sql_dump === null ||
+      payload.sql_dump === undefined ||
+      typeof payload.sql_dump === 'string')
+  )
 }
 
 /**
@@ -142,8 +168,19 @@ export async function previewExportViaRpc(): Promise<ExportPreviewState> {
   const { data, error } = await sup.rpc('ppg_research_export_preview')
 
   if (error) {
+    logUpstreamError('export preview', error.message)
     if (error.message.toLowerCase().includes('permission_denied'))
       return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
+  }
+
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    Array.isArray(data) ||
+    typeof (data as Record<string, unknown>).participant_count !== 'number'
+  ) {
+    logUpstreamError('export preview', 'malformed preview payload')
     return { status: 'error', detail: 'error' }
   }
 

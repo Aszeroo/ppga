@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, withNoStore } from '../../../../lib/apiResponse'
 
 import {
   uuidSchema,
@@ -51,12 +52,12 @@ export async function POST(req: NextRequest) {
   const parsed = overrideFormSchema.safeParse(body)
 
   if (!parsed.success) {
-    return NextResponse.json(
+    return jsonNoStore(
       { ok: false, detail: 'invalid_input' },
       { status: 400 },
     )
   }
 
   const result = await unlockOverrideViaRpc(parsed.data.target_id)
-  return NextResponse.json(result, { status: adminMutationHttpStatus(result) })
+  return withNoStore(NextResponse.json(result, { status: adminMutationHttpStatus(result) }))
 }

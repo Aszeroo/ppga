@@ -1,7 +1,6 @@
 import 'server-only'
 
 import { getLocale, getMessages, getTranslations } from 'next-intl/server'
-import { NextIntlClientProvider } from 'next-intl'
 
 import { cookies, headers } from 'next/headers'
 import { notFound } from 'next/navigation'
@@ -16,6 +15,7 @@ import { readXpSummaryViaRpc } from '../../lib/sup/xp'
 
 import { hasCourseContext, isStandaloneScreen, localePathSuffix } from '../../lib/shellFrame'
 
+import { ClientIntlProvider } from '../../components/ClientIntlProvider'
 import { Shell } from '../../components/Shell'
 import { IdleLogout } from '../../components/IdleLogout'
 
@@ -60,7 +60,12 @@ import { IdleLogout } from '../../components/IdleLogout'
  */
 export const dynamic = 'force-dynamic'
 
-/** The client components' namespaces; the rest stay server-rendered. */
+/** The client components' namespaces; the rest stay server-rendered.
+ * PERF-01 regression: Next layouts persist across client-side Link navigations,
+ * so the provider must carry the full client subset on every route — scoping
+ * it to the initial pathname leaks raw message keys on later soft navigations.
+ * Keep this list covering every `useTranslations` namespace in a Client
+ * Component (test/unit/layoutClientMessages.test.ts pins that). */
 const CLIENT_MESSAGE_NAMESPACES = [
   'gallery',
   'review',
@@ -87,12 +92,14 @@ export default async function LocaleLayout({
   if (!(locales as readonly string[]).includes(routeLocale)) notFound()
 
   const locale = await getLocale()
+
   const allMessages = await getMessages()
   const clientMessages = Object.fromEntries(
     CLIENT_MESSAGE_NAMESPACES.flatMap((namespace) =>
       allMessages[namespace] ? [[namespace, allMessages[namespace]]] : [],
     ),
   )
+
   const jar = await headers()
   const pathname = jar.get('x-ppga-path') ?? ''
 
@@ -130,9 +137,9 @@ export default async function LocaleLayout({
   const sessioned = Boolean(cookieJar.get('ppga_session')?.value)
 
   return (
-    <NextIntlClientProvider locale={locale} messages={clientMessages}>
+    <ClientIntlProvider locale={locale} messages={clientMessages}>
       <Shell role={role} contextTitle={contextTitle} standalone={standalone} activeSection={suffix} xpSummary={xpSummary}>{children}</Shell>
       {!standalone && sessioned ? <IdleLogout /> : null}
-    </NextIntlClientProvider>
+    </ClientIntlProvider>
   )
 }

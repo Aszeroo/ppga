@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { getTranslations } from 'next-intl/server'
@@ -53,6 +54,14 @@ async function HealthContent() {
       </section>
     </div>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.health.title'),
+    description: t('pages.health.description'),
+  }
 }
 
 export default async function HealthPage() {

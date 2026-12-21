@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { getTranslations } from 'next-intl/server'
@@ -79,6 +80,14 @@ async function UsersContent() {
       ) : null}
     </div>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.adminUsers.title'),
+    description: t('pages.adminUsers.description'),
+  }
 }
 
 export default async function AdminUsersPage() {

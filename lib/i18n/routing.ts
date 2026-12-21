@@ -1,3 +1,5 @@
+import { createElement, type ComponentProps } from 'react'
+
 import { createNavigation } from 'next-intl/navigation'
 import { defineRouting } from 'next-intl/routing'
 
@@ -26,6 +28,7 @@ export const routing = defineRouting({
     '/post-test': '/post-test',
     '/survey': '/survey',
     '/content': '/content',
+    '/gallery': '/gallery',
     '/course': '/course',
     '/course/[moduleKey]': '/course/[moduleKey]',
     '/course/[moduleKey]/chapter-test/[phase]': '/course/[moduleKey]/chapter-test/[phase]',
@@ -45,7 +48,24 @@ export const routing = defineRouting({
   },
 })
 
-export const { Link, usePathname, useRouter } = createNavigation(routing)
+const navigation = createNavigation(routing)
+
+/**
+ * PERF-01: every link in the app goes through this module, so the prefetch
+ * default lives here once. Next's `<Link>` prefetches every visible link in
+ * the viewport (a whole nav rail + a course map of nine cards makes one
+ * navigation fire a wave of dynamic RSC requests); this wrapper defaults
+ * `prefetch` to `false` while keeping every call site's href, class and
+ * keyboard/click behaviour byte-identical. A caller can still opt back in by
+ * passing `prefetch` explicitly.
+ */
+type NavigationLinkProps = ComponentProps<typeof navigation.Link>
+
+export function Link(props: NavigationLinkProps) {
+  return createElement(navigation.Link, { ...props, prefetch: props.prefetch ?? false })
+}
+
+export const { usePathname, useRouter } = navigation
 
 /** Consumers of this module need the names too; re-export them. */
 export { locales }

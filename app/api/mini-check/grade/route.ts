@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { detailHttpStatus, jsonNoStore } from '../../../../lib/apiResponse'
 import { gradeMiniCheckViaRpc } from '../../../../lib/sup/lessonSteps'
 
 /**
@@ -30,16 +31,18 @@ export async function POST(req: NextRequest) {
   const optionKey = typeof body.option_key === 'string' ? body.option_key : ''
 
   if (!lessonKey || !Number.isInteger(orderIndex) || !optionKey) {
-    return NextResponse.json({
-      ok: false,
-      detail: 'lesson_key, order_index and option_key are required',
-    })
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const result = await gradeMiniCheckViaRpc(lessonKey, orderIndex, optionKey)
-  if (!result.ok) return NextResponse.json({ ok: false, detail: result.detail })
+  if (!result.ok) {
+    return jsonNoStore(
+      { ok: false, detail: result.detail },
+      { status: detailHttpStatus(result.detail) },
+    )
+  }
 
-  return NextResponse.json({
+  return jsonNoStore({
     ok: true,
     correct: result.correct === true,
     explanation: result.explanation_th,

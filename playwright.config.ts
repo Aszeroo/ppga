@@ -24,7 +24,9 @@ export default defineConfig({
   globalSetup: './test/e2e/global-setup.ts',
   fullyParallel: false,
   workers: 1,
-  reporter: process.env.CI ? undefined : [['list', { printSteps: true }], ['html', { open: 'never', outputFolder: 'test/e2e/report' }]],
+  reporter: process.env.CI
+    ? [['line'], ['html', { open: 'never', outputFolder: 'test/e2e/report' }]]
+    : [['list', { printSteps: true }], ['html', { open: 'never', outputFolder: 'test/e2e/report' }]],
   projects: [
     {
       name: 'th',

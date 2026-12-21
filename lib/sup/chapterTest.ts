@@ -5,6 +5,7 @@ import { createSupaSessionClient } from './sessionClient'
 import { z } from 'zod'
 
 import { isChapterKey, isChapterTestPhase, type ChapterTestPhase } from '../chapterTest'
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
 
 /**
  * Ticket #74 Chapter pre/post-test server module: the screen state (both
@@ -89,17 +90,17 @@ export interface ChapterTestSubmitResult {
 /** The session client factory (the shipped #8/#15 pattern). Missing env
  * yields null so the page shows "not-configured" instead of crashing. */
 
-function mapError(message: string): { status: 'denied' | 'locked' | 'not-found' | 'error'; detail: string } {
+function mapError(scope: string, message: string): { status: 'denied' | 'locked' | 'not-found' | 'error'; detail: string } {
+  logUpstreamError(scope, message)
   const m = message.toLowerCase()
-  if (m.includes('chapter_missing')) return { status: 'not-found', detail: message }
-  if (m.includes('chapter_locked')) return { status: 'locked', detail: message }
-  if (
-    m.includes('gate_closed') ||
-    m.includes('chapter_denied') ||
-    m.includes('permission_denied')
-  )
-    return { status: 'denied', detail: message }
-  return { status: 'error', detail: message }
+  if (m.includes('chapter_missing')) return { status: 'not-found', detail: 'chapter_missing' }
+  if (m.includes('chapter_locked')) return { status: 'locked', detail: 'chapter_locked' }
+  if (m.includes('gate_closed')) return { status: 'denied', detail: 'gate_closed' }
+  if (m.includes('chapter_denied')) return { status: 'denied', detail: 'chapter_denied' }
+  if (m.includes('permission_denied') || m.includes('row-level security')) {
+    return { status: 'denied', detail: 'forbidden' }
+  }
+  return { status: 'error', detail: 'error' }
 }
 
 /**
@@ -110,19 +111,19 @@ function mapError(message: string): { status: 'denied' | 'locked' | 'not-found' 
  */
 export async function readChapterTestStateViaRpc(chapterKey: string): Promise<ChapterTestState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!isChapterKey(chapterKey))
-    return { status: 'denied', detail: 'chapter key not in the seeded shape (chapter-NN)' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc('ppg_chapter_test_state', {
     p_chapter_key: chapterKey,
   } as never)
 
-  if (error) return mapError(error.message)
+  if (error) return mapError('chapter test state', error.message)
   if (!data || typeof data !== 'object') return { status: 'empty', detail: 'no chapter state' }
 
   const row = data as Record<string, unknown>
@@ -158,10 +159,10 @@ export async function submitChapterTestViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   if (!isChapterKey(chapterKey) || !isChapterTestPhase(phase))
-    return { ok: false, detail: 'chapter/phase not in the seeded shape' }
+    return { ok: false, detail: 'invalid_input' }
 
   const { data, error } = await sup.rpc('ppg_chapter_test_submit', {
     p_chapter_key: chapterKey,
@@ -171,24 +172,28 @@ export async function submitChapterTestViaRpc(
   } as never)
 
   if (error) {
-    const lower = error.message.toLowerCase()
-    for (const code of [
-      'gate_closed',
-      'pre_already_submitted',
-      'chapter_missing',
-      'chapter_denied',
-      'chapter_locked',
-      'phase_denied',
-      'language_denied',
-      'answers_denied',
-      'bank_missing',
-      'permission_denied',
-    ])
-      if (lower.includes(code)) return { ok: false, detail: `${code}: ${error.message}` }
-    return { ok: false, detail: error.message }
+    logUpstreamError('chapter test submit', error.message)
+    return {
+      ok: false,
+      detail:
+        rpcErrorToken(error.message, [
+          'gate_closed',
+          'pre_already_submitted',
+          'chapter_missing',
+          'chapter_denied',
+          'chapter_locked',
+          'phase_denied',
+          'language_denied',
+          'answers_denied',
+          'bank_missing',
+        ]) ?? 'error',
+    }
   }
 
-  if (!data || typeof data !== 'object') return { ok: false, detail: 'empty submit result' }
+  if (!data || typeof data !== 'object') {
+    logUpstreamError('chapter test submit', 'malformed submit payload')
+    return { ok: false, detail: 'error' }
+  }
   const row = data as Record<string, unknown>
   return {
     ok: true,

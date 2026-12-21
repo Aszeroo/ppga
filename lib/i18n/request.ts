@@ -12,6 +12,7 @@ export default getRequestConfig(async () => {
 
   return {
     locale: 'th',
+    timeZone: 'Asia/Bangkok',
     messages,
     getMessageFallback: ({ key, namespace }: { key: string; namespace?: string }) =>
       humanReadableFallback(key, namespace),

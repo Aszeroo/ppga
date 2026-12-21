@@ -3,6 +3,7 @@ import 'server-only'
 import { createSupaSessionClient } from './sessionClient'
 
 import { isModuleKey } from '../contentKeys'
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
 
 /**
  * Lesson slide gallery read: the ordered slide catalog for one chapter.
@@ -38,13 +39,13 @@ export interface SlidesState {
 
 export async function readLessonSlidesViaTable(moduleKey: string): Promise<SlidesState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!isModuleKey(moduleKey))
-    return { status: 'denied', detail: 'module key not in the seeded shape' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup
     .from('ppg_lesson_slides')
@@ -53,11 +54,10 @@ export async function readLessonSlidesViaTable(moduleKey: string): Promise<Slide
     .order('order_index', { ascending: true })
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    if (error.message.toLowerCase().includes('violates row-level security'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('slides read', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   if (!data || data.length === 0)

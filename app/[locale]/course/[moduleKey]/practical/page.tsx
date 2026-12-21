@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { getLocale, getTranslations } from 'next-intl/server'
 import { Link } from '../../../../../lib/i18n/routing'
 
@@ -57,6 +58,7 @@ export async function PracticalAttempt({ moduleKey }: { moduleKey: string }) {
   const t = await getTranslations('practical')
   const tC = await getTranslations('challenge')
   const tR = await getTranslations('reward')
+  const tHome = await getTranslations('home')
   const locale = await getLocale()
   const state = await readPracticalMissionViaRpc(moduleKey)
   const history = await readSubmissionHistoryViaRpc(moduleKey)
@@ -67,6 +69,16 @@ export async function PracticalAttempt({ moduleKey }: { moduleKey: string }) {
     { submissionExists: history.status === 'ok' && (history.submissions ?? []).length > 0 },
   )
   const pick = (th: string, en: string) => (locale === 'th' ? th : en)
+  const statusLabel = (status: string) =>
+    status === 'in_progress'
+      ? tHome('states.inProgress')
+      : status === 'submitted'
+        ? tHome('states.submitted')
+        : status === 'needs_improvement'
+          ? tHome('states.needsImprovement')
+          : status === 'approved'
+            ? tHome('states.approved')
+            : t('historyStatus')
   const copy = challengeCopyFrom(tC)
   const view = challengePanelView(ctx, { status: state.status, hasContent: !!state.mission }, copy, locale)
   const trackSteps = challengeTrackSteps(ctx, moduleKey, copy)
@@ -164,12 +176,10 @@ export async function PracticalAttempt({ moduleKey }: { moduleKey: string }) {
                 </thead>
                 <tbody>
                   {history.submissions.map((s) => (
-                    <tr key={`${s.learner_id}-${s.mission_id}-${s.submission_seq}`} aria-label={`${t('historyRound')} ${s.submission_seq}, ${s.status}`}>
+                    <tr key={`${s.learner_id}-${s.mission_id}-${s.submission_seq}`} aria-label={`${t('historyRound')} ${s.submission_seq}, ${statusLabel(s.status)}`}>
                       <td>{s.submission_seq}</td>
-                      {/* The raw lifecycle status IS the non-colour state cue
-                          (in_progress / submitted / needs_improvement /
-                          approved) — the V3 table face never hues it alone. */}
-                      <td>{s.status}</td>
+                      {/* The localized lifecycle status is the non-colour state cue. */}
+                      <td>{statusLabel(s.status)}</td>
                       <td>
                         {/* PPGA #18 (finding #2): the learner's OWN `in_progress ->
                           submitted` move — the wire #13 left unconnected, without
@@ -209,15 +219,15 @@ export async function PracticalAttempt({ moduleKey }: { moduleKey: string }) {
         )
         : null}
 
-      {state.status === 'empty' ? <p>{t('states.empty')} {state.detail}</p> : null}
-      {state.status === 'error' ? <p>{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'denied' ? <p>{t('states.denied')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p>{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p>{t('states.notConfigured')} {state.detail}</p> : null}
-      {history.status === 'empty' ? <p>{t('states.historyEmpty')} {history.detail}</p> : null}
-      {history.status === 'error' ? <p>{t('states.error')} {history.detail}</p> : null}
-      {history.status === 'not-configured' ? <p>{t('states.notConfigured')} {history.detail}</p> : null}
-      {history.status === 'unauthorized' ? <p>{t('states.unauthorized')} {history.detail}</p> : null}
+      {state.status === 'empty' ? <p>{t('states.empty')}</p> : null}
+      {state.status === 'error' ? <p>{t('states.error')}</p> : null}
+      {state.status === 'denied' ? <p>{t('states.denied')}</p> : null}
+      {state.status === 'unauthorized' ? <p>{t('states.unauthorized')}</p> : null}
+      {state.status === 'not-configured' ? <p>{t('states.notConfigured')}</p> : null}
+      {history.status === 'empty' ? <p>{t('states.historyEmpty')}</p> : null}
+      {history.status === 'error' ? <p>{t('states.error')}</p> : null}
+      {history.status === 'not-configured' ? <p>{t('states.notConfigured')}</p> : null}
+      {history.status === 'unauthorized' ? <p>{t('states.unauthorized')}</p> : null}
 
       <p>
         <Link href={{ pathname: '/course/[moduleKey]', params: { moduleKey } }} className="ppg-link">{t('linkModule')}</Link>
@@ -236,6 +246,14 @@ export async function PracticalAttempt({ moduleKey }: { moduleKey: string }) {
  * historical reuse but is never rendered. No read, no form, no mutation on a
  * direct visit.
  */
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.practical.title'),
+    description: t('pages.practical.description'),
+  }
+}
+
 export default async function PracticalPage() {
   const t = await getTranslations('practical')
   return (

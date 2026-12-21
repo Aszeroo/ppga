@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { notFound } from 'next/navigation'
@@ -10,7 +11,7 @@ import { readChapterTestStateViaRpc } from '../../../../../lib/sup/chapterTest'
 
 import { readMissionViaRpc, readMissionHistoryViaRpc } from '../../../../../lib/sup/missions'
 import { readChallengeReads } from '../../../../../lib/sup/challenge'
-import { buildChallengeContext, challengeCopyFrom, challengePanelView, challengeTrackSteps } from '../../../../../lib/challengeStages'
+import { buildChallengeContext, challengeCopyFrom, challengePanelView, challengeTrackSteps, chapterChallengeTrackSteps } from '../../../../../lib/challengeStages'
 import { Card } from '../../../../../components/Card'
 import { ChallengeTrack } from '../../../../../components/ChallengeTrack'
 import { MissionForm } from '../../../../../components/MissionForm'
@@ -67,7 +68,11 @@ async function MissionAttempt({ moduleKey }: { moduleKey: string }) {
   }
   const copy = challengeCopyFrom(tC)
   const view = challengePanelView(ctx, { status: state.status, hasContent: !!state.instructions }, copy, locale)
-  const trackSteps = challengeTrackSteps(ctx, moduleKey, copy)
+  // The 9-chapter CAI mission shows the chapter flow (Lesson -> Mission ->
+  // Result); the archived module-NN pages keep the legacy four-step track.
+  const trackSteps = isChapterKey(moduleKey)
+    ? chapterChallengeTrackSteps(ctx, moduleKey, copy)
+    : challengeTrackSteps(ctx, moduleKey, copy)
   return (
     <section aria-label={t('section')} className="ppg-page-wrap">
       <ChallengeTrack label={tC('trackLabel')} steps={trackSteps} />
@@ -177,6 +182,14 @@ async function MissionAttempt({ moduleKey }: { moduleKey: string }) {
       </p>
     </section>
   )
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.mission.title'),
+    description: t('pages.mission.description'),
+  }
 }
 
 export default async function MissionPage({ params }: { params: Promise<{ moduleKey: string }> }) {

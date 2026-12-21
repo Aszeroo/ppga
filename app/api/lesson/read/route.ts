@@ -1,7 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { z } from 'zod'
 
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore } from '../../../../lib/apiResponse'
 import { claimLessonReadViaRpc } from '../../../../lib/sup/lessonRead'
 
 /**
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}) as never)
   const parsed = bodySchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json(
+    return jsonNoStore(
       { ok: false, detail: 'invalid_lesson_key', awarded: false, already: false },
       { status: 400 },
     )
@@ -35,19 +36,19 @@ export async function POST(req: NextRequest) {
   const result = await claimLessonReadViaRpc(parsed.data.lesson_key)
 
   if (result.status === 'not-configured') {
-    return NextResponse.json({ ok: false, detail: result.detail ?? 'not-configured', awarded: false, already: false }, { status: 503 })
+    return jsonNoStore({ ok: false, detail: result.detail ?? 'not-configured', awarded: false, already: false }, { status: 503 })
   }
   if (result.status === 'unauthorized') {
-    return NextResponse.json({ ok: false, detail: 'unauthorized', awarded: false, already: false }, { status: 401 })
+    return jsonNoStore({ ok: false, detail: 'unauthorized', awarded: false, already: false }, { status: 401 })
   }
   if (result.status === 'denied') {
-    return NextResponse.json({ ok: false, detail: result.detail, awarded: false, already: false }, { status: 403 })
+    return jsonNoStore({ ok: false, detail: result.detail, awarded: false, already: false }, { status: 403 })
   }
   if (result.status === 'error') {
-    return NextResponse.json({ ok: false, detail: 'error', awarded: false, already: false }, { status: 500 })
+    return jsonNoStore({ ok: false, detail: 'error', awarded: false, already: false }, { status: 500 })
   }
 
-  return NextResponse.json({
+  return jsonNoStore({
     ok: true,
     awarded: result.status === 'ok' && result.awarded === true,
     already: result.status === 'already',

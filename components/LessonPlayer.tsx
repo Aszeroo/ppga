@@ -14,6 +14,13 @@ import {
   lessonReadStateFromResponse,
   type LessonReadClaimState,
 } from '../lib/lessonRead'
+import {
+  clampSlideIndex,
+  lessonStorageKey,
+  readStoredIndex,
+  sessionStorageOrNull,
+  writeStoredIndex,
+} from '../lib/persistPosition'
 
 /**
  * PPGA #75 CAI lesson player, re-composed as a guided reader. The server page
@@ -34,8 +41,14 @@ import {
  * - Keyboard: native buttons, plus ArrowLeft/ArrowRight on the player
  *   surface when the focus is not inside a control that owns those keys
  *   (the radio group keeps its own arrow-key semantics).
+ * - The current step is remembered in `sessionStorage` per lessonKey and
+ *   restored after mount, so a reload or back/forward keeps the reader's
+ *   place. The restore never steals focus; the heading focus only runs for
+ *   a reader-driven step change.
  * - On a step change the step heading receives focus and a `role="status"`
  *   line announces "Step n of total" (and the kind) to screen readers.
+ * - The mini-check radiogroup is named by the prompt's own id
+ *   (`aria-labelledby`), not a duplicated string.
  * - A mini-check posts one option to `/api/mini-check/grade`; the response
  *   is correctness plus a short explanation, never the key. There is no XP
  *   display and no unlock side effect anywhere on this surface.
@@ -127,37 +140,66 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
   const headingRef = useRef<HTMLHeadingElement>(null)
   const activeStepRef = useRef<HTMLButtonElement>(null)
   const mounted = useRef(false)
+  const armFocusRef = useRef(false)
+  const interactedKeyRef = useRef<string | null>(null)
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null)
+  const storageKey = lessonStorageKey(lessonKey)
 
-  const safeIndex = Math.min(index, Math.max(steps.length - 1, 0))
+  const safeIndex = clampSlideIndex(index, steps.length)
   const step = steps[safeIndex]
   const progress = stepProgress(safeIndex, steps.length)
+  const lastScrollIndexRef = useRef(safeIndex)
+
+  // Restore the reader's step after mount (never during SSR/hydration, so
+  // the first client render matches the server HTML). A restore does not arm
+  // the heading focus effect, so focus never moves on page load.
+  useEffect(() => {
+    const restored = readStoredIndex(sessionStorageOrNull(), storageKey, steps.length)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- post-mount restore keeps hydration deterministic
+    setIndex(restored ?? 0)
+    setHydratedKey(storageKey)
+  }, [storageKey, steps.length])
 
   useEffect(() => {
-    // Focus the step heading on every step change after the first paint: the
-    // new step is announced without stealing focus on page load.
+    if (hydratedKey !== storageKey || steps.length <= 0) return
+    writeStoredIndex(sessionStorageOrNull(), storageKey, safeIndex)
+  }, [hydratedKey, safeIndex, storageKey, steps.length])
+
+  useEffect(() => {
+    // Focus the step heading only on a reader-driven step change after the
+    // first paint: the new step is announced without stealing focus on page
+    // load or on a restored position.
     if (!mounted.current) {
       mounted.current = true
       return
     }
+    if (!armFocusRef.current) return
+    armFocusRef.current = false
     headingRef.current?.focus()
   }, [safeIndex])
 
-  const scrollMounted = useRef(false)
   useEffect(() => {
     // On the mobile chip row keep the active step visible inside its own
-    // horizontal scroller. Skip the initial mount (never scroll the page on
-    // hydration) and the desktop sticky index (no horizontal scroller).
-    if (!scrollMounted.current) {
-      scrollMounted.current = true
+    // horizontal scroller. Only a real reader interaction (prev/next, arrow
+    // key, step chip click) may scroll: a restored saved step updates the
+    // baseline without calling scrollIntoView, so opening a lesson never
+    // scrolls the page. Skip the unchanged index (including StrictMode's
+    // repeated effect setup) and the desktop sticky index (no horizontal
+    // scroller).
+    if (hydratedKey !== storageKey) return
+    if (interactedKeyRef.current !== storageKey) {
+      lastScrollIndexRef.current = safeIndex
       return
     }
+    if (lastScrollIndexRef.current === safeIndex) return
+    lastScrollIndexRef.current = safeIndex
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
-        window.matchMedia('(min-width: 1024px)').matches) return
+        window.matchMedia('(min-width: 1024px)').matches) return // ds-allow-hardcode: mirrors the CSS wide-screen breakpoint
     const active = activeStepRef.current
     if (active && typeof active.scrollIntoView === 'function') {
       active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
     }
-  }, [safeIndex])
+  }, [hydratedKey, safeIndex, storageKey])
 
   if (!step) return null
 
@@ -167,10 +209,14 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
   const currentError = errors[step.orderIndex] === true
 
   function goBack() {
+    armFocusRef.current = true
+    interactedKeyRef.current = storageKey
     setIndex((current) => previousStepIndex(current, steps.length))
   }
 
   function goNext() {
+    armFocusRef.current = true
+    interactedKeyRef.current = storageKey
     setIndex((current) => nextStepIndex(current, steps.length))
   }
 
@@ -282,7 +328,11 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
                   className="ppg-step-index-item"
                   aria-label={`${t('stepOf', { current: entryIndex + 1, total: steps.length })} · ${t(`kind.${entry.kind}`)}`}
                   aria-current={entryIndex === safeIndex ? 'step' : undefined}
-                  onClick={() => setIndex(entryIndex)}
+                  onClick={() => {
+                    armFocusRef.current = true
+                    interactedKeyRef.current = storageKey
+                    setIndex(clampSlideIndex(entryIndex, steps.length))
+                  }}
                 >
                   <span className="ppg-step-index-num" aria-hidden="true">
                     {String(entryIndex + 1).padStart(2, '0')}
@@ -354,8 +404,8 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
             {step.check
               ? (
                 <div className="ppg-sc-question-group">
-                  <p className="ppg-sc-question">{step.check.prompt}</p>
-                  <div className="ppg-sc-options" role="radiogroup" aria-label={step.check.prompt}>
+                  <p id={`mini_prompt_${step.orderIndex}`} className="ppg-sc-question">{step.check.prompt}</p>
+                  <div className="ppg-sc-options" role="radiogroup" aria-labelledby={`mini_prompt_${step.orderIndex}`}>
                     {step.check.options.map((option) => {
                       const state = currentFeedback && selectedKey === option.optionKey
                         ? currentFeedback.tone

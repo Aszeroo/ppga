@@ -514,6 +514,78 @@ export function challengeTrackSteps(
   }))
 }
 
+/** The CAI chapter flow track input: the 9-chapter course has no legacy
+ * Self-Check step (its lessons carry formative mini-checks), so the mission
+ * page shows Lesson -> Mission -> Result from the chapter's own reads. */
+export interface ChapterChallengeStepsInput {
+  lessonsVisible: boolean
+  missionAvailable: boolean
+  completed: boolean
+  rewardEventExists: boolean
+}
+
+/**
+ * The CAI chapter flow track: Lesson -> Mission -> Result. The states ride
+ * the SAME read truths as the legacy track (`lessonsVisible`, the server's
+ * mission availability, the learner's own complete Mission row, and the real
+ * reward ledger row); a chapter never fabricates a Self-Check step.
+ *
+ * Honesty rules for the chapter-only mapping:
+ * - These reads carry no lesson-reading evidence (a chapter lesson's only
+ *   completion signal is not part of `ChallengeReadInput`), so a visible
+ *   Lesson stays `open` (readable, actionable) and is never called `cleared`
+ *   just because the Mission became reachable or complete.
+ * - A complete Mission row clears the Result even when the reward ledger row
+ *   is missing or the ledger read degraded: completion IS the pass evidence,
+ *   and the unlinked Result step must never be the current `open` frontier
+ *   with no action. "cleared" is true here; an absent reward chip still
+ *   shows nothing invented.
+ * - With the Lesson always open while visible, the frontier is that Lesson
+ *   (which carries its link), or the Mission when the Lesson is not visible
+ *   and the Mission is attemptable. Legacy module-NN pages keep the four-step
+ *   `buildChallengeSteps` untouched.
+ */
+export function buildChapterChallengeSteps(input: ChapterChallengeStepsInput): ChallengeStep[] {
+  const missionState: StageState = missionStepState(input.completed, input.missionAvailable)
+  const resultState: StageState = input.rewardEventExists || input.completed
+    ? 'cleared'
+    : input.missionAvailable
+      ? 'open'
+      : 'locked'
+  const lessonState: StageState = input.lessonsVisible ? 'open' : 'locked'
+  return [
+    { key: 'lesson', orderIndex: 1, state: lessonState },
+    { key: 'mission', orderIndex: 2, state: missionState },
+    { key: 'result', orderIndex: 3, state: resultState },
+  ]
+}
+
+/**
+ * The chapter track's composed steps: the same view shape and href/state
+ * composition as `challengeTrackSteps`, over the three CAI chapter steps.
+ * The chapter Mission page doubles as the score history (the Result
+ * destination), so the Result step is not linked back to the same page.
+ * The caller picks this for chapter-NN; module-NN stays on the legacy track.
+ */
+export function chapterChallengeTrackSteps(
+  ctx: ChallengeContext,
+  moduleKey: string,
+  copy: Pick<ChallengeCopy, 'title' | 'state' | 'current'>,
+): ChallengeTrackStepView[] {
+  const chapterSteps = buildChapterChallengeSteps({
+    lessonsVisible: ctx.lessonsVisible,
+    missionAvailable: ctx.missionAvailable,
+    completed: ctx.completed,
+    rewardEventExists: ctx.reward !== null,
+  })
+  const chapterCtx: ChallengeContext = {
+    ...ctx,
+    steps: chapterSteps,
+    current: deriveCurrentStep(chapterSteps),
+  }
+  return challengeTrackSteps(chapterCtx, moduleKey, copy, { unlinkedStep: 'result' })
+}
+
 /** The reward chip's props from the module's OWN ledger row (null when
  * nothing was ever granted — no fake grants). Structural twin of the
  * `XpRewardChip` props; the lib imports no component. */

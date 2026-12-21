@@ -112,6 +112,8 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 44px;
+  box-sizing: border-box;
   padding: 10px 12px;
   border: 2px solid transparent;
   border-radius: 8px;
@@ -960,5 +962,211 @@ a.ppg-quest-link:hover {
 
   .ppg-nav .ppg-menu-wrap.ppg-nav-open .ppg-drawer-tools .ppg-logout-chip {
     color: var(--ppg-ink);
+  }
+}
+
+/* Touch targets: footer links on lesson/course pages and the shell footer
+ * keep the same 44px hit area as the primary controls. */
+.ppg-lesson-footer .ppg-link,
+.ppg-shell-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+/* ====================================================================
+ * PERF-01: CLS stabilization + loading skeletons
+ * ==================================================================== */
+
+/* Reserve the viewport below the sticky top bar so the footer starts below
+ * the initial viewport on mobile (and desktop): streamed content then grows an
+ * off-screen footer instead of shifting visible pixels. Normal document flow
+ * only — the footer is never fixed. The footer also reserves its own strip
+ * height so its internal wrapping cannot change the block's size. */
+.ppg-app-body > #ppg-main {
+  min-height: calc(100vh - 32px);
+  min-height: calc(100dvh - 32px);
+}
+
+.ppg-shell-footer {
+  min-height: 92px;
+  box-sizing: border-box;
+}
+
+/* Skeletons reserved to match the final page rhythm: page wrap + title +
+ * card/reader blocks. Token-only colours; static (no animation loop). */
+.ppg-skeleton {
+  min-height: calc(100vh - 32px);
+  min-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.ppg-skeleton-head {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ppg-skeleton-title,
+.ppg-skeleton-sub,
+.ppg-skeleton-line,
+.ppg-skeleton-hero,
+.ppg-skeleton-card,
+.ppg-skeleton-index,
+.ppg-skeleton-reader {
+  display: block;
+  box-sizing: border-box;
+  border: 2px solid var(--ppg-line);
+  border-radius: var(--ppg-radius-2);
+  background-color: var(--ppg-gray-100);
+}
+
+.ppg-skeleton-title {
+  width: min(360px, 72%);
+  height: 42px;
+  border-radius: 10px;
+}
+
+.ppg-skeleton-sub {
+  width: min(520px, 56%);
+  height: 18px;
+  border-radius: 8px;
+}
+
+.ppg-skeleton-hero {
+  width: 100%;
+  min-height: 132px;
+}
+
+.ppg-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+  width: 100%;
+}
+
+.ppg-skeleton-card {
+  min-height: 148px;
+}
+
+.ppg-skeleton-track-grid .ppg-skeleton-card {
+  min-height: 118px;
+}
+
+.ppg-skeleton-course-grid {
+  gap: var(--ppg-space-4);
+}
+
+.ppg-skeleton-course-grid .ppg-skeleton-card-tall {
+  min-height: 208px;
+}
+
+.ppg-skeleton-lesson-grid {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  width: 100%;
+}
+
+.ppg-skeleton-index {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 260px;
+  padding: 14px;
+}
+
+.ppg-skeleton-line {
+  height: 16px;
+  border-width: 0;
+  border-radius: 6px;
+  background-color: var(--ppg-gray-300);
+}
+
+.ppg-skeleton-reader {
+  min-height: 460px;
+}
+
+@media (min-width: 700px) {
+  .ppg-skeleton-course-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1100px) {
+  .ppg-skeleton-course-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1023px) {
+  .ppg-skeleton-lesson-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ppg-skeleton-index {
+    display: none;
+  }
+
+  .ppg-skeleton-reader {
+    min-height: 380px;
+  }
+}
+
+/* Print: hide the app chrome, sidebar and interactive controls; keep the
+ * lesson card and the current slide readable on paper. */
+@media print {
+  .ppg-rail,
+  .ppg-topbar,
+  .ppg-nav,
+  .ppg-menu-wrap,
+  .ppg-menu-toggle,
+  .ppg-skip-link,
+  .ppg-shell-footer,
+  .ppg-step-index,
+  .ppg-step-readall,
+  .ppg-lesson-nav,
+  .ppg-lesson-footer,
+  .ppg-sc-cta-row,
+  .ppg-read-claim,
+  .ppg-slide-controls,
+  .ppg-slide-retry,
+  .ppg-slide-thumbs-wrap,
+  .ppg-slide-thumbs-hint {
+    display: none !important;
+  }
+
+  .ppg-app,
+  .ppg-app-body {
+    background: none;
+    min-height: 0;
+    margin-inline-start: 0;
+  }
+
+  .ppg-app-body > #ppg-main {
+    min-height: 0;
+  }
+
+  .ppg-page-wrap {
+    max-width: none;
+    padding: 0;
+  }
+
+  .ppg-lesson-layout,
+  .ppg-slide-gallery-layout {
+    display: block;
+  }
+
+  .ppg-card,
+  .ppg-slide-viewer {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  .ppg-slide-viewer {
+    max-width: 100%;
   }
 }

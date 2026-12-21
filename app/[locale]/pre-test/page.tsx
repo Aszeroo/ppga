@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { getLocale, getTranslations } from 'next-intl/server'
@@ -68,9 +69,13 @@ async function GateStatus({ state }: { state: Awaited<ReturnType<typeof readGate
       {state.status === 'ok' && (state.submitted || state.override) ? <p className="ppg-state-line">{t('states.gateOpen')}</p> : null}
 
       {state.status === 'ok' && state.submitted ? (
-        <div className="ppg-instr-receipt">
+        <div
+          className="ppg-instr-receipt"
+          data-ppg-instrument-version={state.instrumentVersion}
+          data-ppg-language={state.language}
+        >
           <h2 className="ppg-sc-result-title"><Icon name="check" size={20} className="ppg-inline-icon" />{' '}<span>{t('receiptHeading')}</span></h2>
-          <p>{t('states.score')} ({state.instrumentVersion} / {state.language} / {state.score})</p>
+          <p>{t('states.score')} ({state.score ?? '-'})</p>
           <p>{t('immutableNote')}</p>
           <StatusPill tone="success" label={t('immutableTag')} />
         </div>
@@ -120,7 +125,7 @@ async function PreTestForm({ locale, state, hideForm = false, gateOpen = false }
             itemProgress={(n, total) => t('itemProgress', { n: String(n), total: String(total) })}
             answerForQuestion={(n) => t('answerForQuestion', { n: String(n) })}
           />
-          {state.status === 'empty' ? <p className="ppg-state-line">{t('states.itemsEmpty')} {state.detail}</p> : null}
+          {state.status === 'empty' ? <p className="ppg-state-line">{t('states.itemsEmpty')}</p> : null}
           {state.status === 'error' ? <p className="ppg-state-line">{t('states.itemsError')}</p> : null}
           {state.status === 'denied' ? <p className="ppg-state-line">{t('states.denied')}</p> : null}
           {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')}</p> : null}
@@ -152,11 +157,26 @@ async function PreTestForm({ locale, state, hideForm = false, gateOpen = false }
   )
 }
 
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.preTest.title'),
+    description: t('pages.preTest.description'),
+  }
+}
+
 export default async function PreTestPage() {
   const t = await getTranslations('pretest')
   const locale = await getLocale()
   // Both reads are independent; one round-trip wave instead of two.
   const [gate, items] = await Promise.all([readGateViaTable(), readItemsViaTable()])
+  // Show the form only when the gate is open for this learner and the test is
+  // not yet submitted (the Survey's pattern: a closed/failed gate never shows
+  // a live form).
+  const gateReady =
+    gate.status === 'ok' &&
+    Boolean(gate.consent || gate.override) &&
+    !gate.submitted
   return (
     <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
       <div className="ppg-page-wrap">
@@ -164,7 +184,7 @@ export default async function PreTestPage() {
         <PreTestForm
           locale={locale}
           state={items}
-          hideForm={gate.status === 'ok' && Boolean(gate.submitted)}
+          hideForm={!gateReady}
           gateOpen={gate.status === 'ok' && Boolean(gate.submitted || gate.override)}
         />
       </div>

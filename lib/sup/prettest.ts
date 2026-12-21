@@ -5,6 +5,8 @@ import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import { z } from 'zod'
 
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
+
 /**
  * Ticket #8 Pre-Test server module: the gate status a dashboard's state
  * machine reads, the autosave upsert the debounced save calls speak, and the
@@ -108,8 +110,13 @@ export async function readGateViaTable(): Promise<GateState> {
     .eq('learner_id', uid)
     .limit(1)
 
-  if (gateError || resError)
+  if (gateError || resError) {
+    logUpstreamError(
+      'prettest gate read',
+      [gateError?.message, resError?.message].filter(Boolean).join('; '),
+    )
     return { status: 'error', detail: 'error' }
+  }
 
   const gateRow = gateRows && gateRows.length === 1 ? gateRows[0] : null
   const resRow = resRows && resRows.length === 1 ? resRows[0] : null
@@ -118,8 +125,10 @@ export async function readGateViaTable(): Promise<GateState> {
     gateRow &&
     (typeof gateRow.consent !== 'boolean' ||
       typeof gateRow.prettest_unlocked_override !== 'boolean')
-  )
+  ) {
+    logUpstreamError('prettest gate read', 'malformed gate flags')
     return { status: 'denied', detail: 'denied' }
+  }
 
   // A failed profiles read (RLS deny / not-configured / a PostgREST error) is
   // a `false` by default — the dashboard still stands (no blank screen), the
@@ -156,14 +165,15 @@ export async function readGateViaTable(): Promise<GateState> {
  * (learner-only, consent first, the CURRENT instrument version recorded
  * server-side); a call whose gate fails reaches its exception verbatim.
  */
-/** The RPC's gate-code error mapped to its failure detail verbatim (PPGA #18,
- * one mapper — the RPC's own gate name is the detail's prefix and the service
- * message its body; anything unmapped rides verbatim, never swallowed). */
-function rpcFailureDetail(error: { message: string }, codes: readonly string[]): { ok: false; detail: string } {
-  const lower = error.message.toLowerCase()
-  for (const code of codes)
-    if (lower.includes(code)) return { ok: false, detail: `${code}: ${error.message}` }
-  return { ok: false, detail: error.message }
+/** The RPC's gate-code error becomes a stable token (raw Postgres detail stays
+ * in the server log; never in UI JSON). */
+function rpcFailureDetail(
+  scope: string,
+  error: { message: string },
+  codes: readonly string[],
+): { ok: false; detail: string } {
+  logUpstreamError(scope, error.message)
+  return { ok: false, detail: rpcErrorToken(error.message, codes) ?? 'error' }
 }
 
 async function startPrettestRow(
@@ -171,7 +181,7 @@ async function startPrettestRow(
   language: 'th' | 'en',
 ): Promise<{ ok: true } | { ok: false; detail: string }> {
   const { error } = await sup.rpc('ppg_prettest_start', { p_language: language } as never)
-  if (error) return rpcFailureDetail(error, ['consent_not_yet', 'permission_denied'])
+  if (error) return rpcFailureDetail('prettest start', error, ['consent_not_yet'])
   return { ok: true }
 }
 
@@ -186,7 +196,7 @@ async function openStartedPrettest(language: 'th' | 'en'): Promise<
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session?.session) return { ok: false, detail: 'no session' }
+  if (!session?.session) return { ok: false, detail: 'unauthorized' }
 
   const started = await startPrettestRow(sup, language)
   if (!started.ok) return started
@@ -205,7 +215,7 @@ export async function upsupertAutosaveViaRpc(
     { p_autosave: autosave } as never,
   )
 
-  if (error) return rpcFailureDetail(error, ['already_submitted', 'permission_denied'])
+  if (error) return rpcFailureDetail('prettest upsert', error, ['already_submitted'])
   return { ok: true, detail: 'autosave stored pre-submission (your own row only)' }
 }
 
@@ -230,7 +240,7 @@ export async function submitViaRpc(
   )
 
   if (error)
-    return rpcFailureDetail(error, ['consent_not_yet', 'already_submitted', 'permission_denied', 'response_missing'])
+    return rpcFailureDetail('prettest submit', error, ['consent_not_yet', 'already_submitted', 'response_missing'])
   return {
     ok: true,
     score: typeof data === 'number' ? (data as number) : undefined,
@@ -266,6 +276,7 @@ export async function readItemsViaTable(): Promise<{
     .limit(1)
 
   if (error) {
+    logUpstreamError('prettest items read', error.message)
     if (error.message.toLowerCase().includes('violates row-level security'))
       return { status: 'denied', detail: 'denied' }
     return { status: 'error', detail: 'error' }

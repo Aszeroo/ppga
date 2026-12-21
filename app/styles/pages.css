@@ -164,7 +164,11 @@ a.ppg-work-card:focus-visible {
 .ppg-rubric-score {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--ppg-space-1);
+  min-width: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
   font-family: var(--font-ppg-body);
   font-weight: 800;
   color: var(--ppg-fg-heading);

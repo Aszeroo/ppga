@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { notFound } from 'next/navigation'
@@ -15,6 +16,7 @@ import { Card } from '../../../../components/Card'
 import { ChallengeTrack } from '../../../../components/ChallengeTrack'
 import { SlideGallery } from '../../../../components/SlideGallery'
 import { XpRewardChip } from '../../../../components/XpRewardChip'
+import { PageSkeleton } from '../../../../components/Skeleton'
 
 /**
  * Ticket #9 module detail (#45 stage-4 framing on top): the Lessons an OPEN
@@ -319,6 +321,7 @@ async function ChapterOverview({
       {slides.status === 'ok' && slides.slides && slides.slides.length > 0
         ? (
           <SlideGallery
+            key={chapterKey}
             moduleKey={chapterKey}
             slides={slides.slides}
             locale={locale === 'th' ? 'th' : 'en'}
@@ -332,6 +335,14 @@ async function ChapterOverview({
   )
 }
 
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.chapter.title'),
+    description: t('pages.chapter.description'),
+  }
+}
+
 export default async function ModulePage({ params }: { params: Promise<{ moduleKey: string }> }) {
   const { moduleKey } = await params
   if (!isModuleKey(moduleKey)) notFound()
@@ -340,7 +351,7 @@ export default async function ModulePage({ params }: { params: Promise<{ moduleK
     if (state.status === 'not-found') notFound()
     const t = await getTranslations('lesson')
     return (
-      <Suspense fallback={<p>{t('fallbackSuspense')}</p>}>
+      <Suspense fallback={<PageSkeleton variant="module" label={t('fallbackSuspense')} />}>
         <ChapterOverview chapterKey={moduleKey} state={state} />
       </Suspense>
     )
@@ -355,7 +366,7 @@ export default async function ModulePage({ params }: { params: Promise<{ moduleK
     : null
   const t = await getTranslations('lesson')
   return (
-    <Suspense fallback={<p>{t('fallbackSuspense')}</p>}>
+    <Suspense fallback={<PageSkeleton variant="module" label={t('fallbackSuspense')} />}>
       <LessonsList moduleKey={moduleKey} heading={heading} locked={mapRow?.lock_state === 'locked'} />
     </Suspense>
   )

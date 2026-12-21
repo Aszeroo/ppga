@@ -10,6 +10,7 @@ import { useTranslations } from 'next-intl'
 
 import { test, expect } from 'vitest'
 import { humanReadableFallback } from '../../lib/i18n/fallbackText'
+import { ClientIntlProvider } from '../../components/ClientIntlProvider'
 
 import thMessages from '../../messages/th.json'
 
@@ -45,4 +46,26 @@ test('missing key falls to human-readable text, never a raw key or undefined', (
   expect(th).toContain('(text unavailable)')
   expect(th).not.toContain('profile.notAKey')
   expect(th).not.toContain('undefined')
+})
+
+function ExistingCopy() {
+  const t = useTranslations('changePassword')
+  return <p data-testid="existing">{t('submit')}</p>
+}
+
+test('ClientIntlProvider renders the human fallback for a missing key and Thai copy for an existing key', () => {
+  const { getByTestId } = render(
+    <ClientIntlProvider
+      locale="th"
+      messages={{ changePassword: { submit: 'Send' } }}
+    >
+      <Copy namespace="changePassword" />
+      <ExistingCopy />
+    </ClientIntlProvider>,
+  )
+  const missing = getByTestId('copy').textContent ?? ''
+  expect(missing).toContain('(text unavailable)')
+  expect(missing).not.toContain('changePassword.missingKey')
+  expect(missing).not.toContain('undefined')
+  expect(getByTestId('existing').textContent).toBe('Send')
 })

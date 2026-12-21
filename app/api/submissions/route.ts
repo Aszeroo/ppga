@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { rejectCrossOrigin } from '../../../lib/authGuard'
+import { jsonNoStore, okResultHttpStatus } from '../../../lib/apiResponse'
 
 import { createSubmissionViaRpc } from '../../../lib/sup/submissions'
 
@@ -28,10 +29,7 @@ export async function POST(req: NextRequest) {
   const moduleKey = form.get('module_key')
 
   if (!file || !reflection || !moduleKey) {
-    return NextResponse.json({
-      ok: false,
-      detail: `file/reflection/module_key missing (the form's file + reflection + module_key fields: ${JSON.stringify({ module_key: moduleKey, has_file: !!file })})`,
-    })
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   // PPGA #18 (production verification, finding #5): `file instanceof File`
@@ -50,7 +48,7 @@ export async function POST(req: NextRequest) {
       typeof (file as File).arrayBuffer === 'function' &&
       typeof (file as File).name === 'string')
   if (!fileIsFile)
-    return NextResponse.json({ ok: false, detail: 'upload_type_denied: the file field NEVER rides a non-File value' })
+    return jsonNoStore({ ok: false, detail: 'upload_type_denied' }, { status: 400 })
 
   const buf = new Uint8Array(await (file as File).arrayBuffer())
   const result = await createSubmissionViaRpc(
@@ -60,5 +58,5 @@ export async function POST(req: NextRequest) {
     String(reflection),
   )
 
-  return NextResponse.json(result)
+  return jsonNoStore(result, { status: okResultHttpStatus(result) })
 }

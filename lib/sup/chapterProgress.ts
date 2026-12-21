@@ -3,6 +3,7 @@ import 'server-only'
 import { createSupaSessionClient } from './sessionClient'
 import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 import { staffGate } from './studentAdmin'
+import { logUpstreamError } from '../apiErrors'
 import {
   buildChapterProgress,
   type ChapterAttemptRow,
@@ -119,7 +120,10 @@ export async function readChapterProgressData(
   ])
 
   for (const q of [attempts, missions, modules, learners, responses, retries]) {
-    if (q && q.error) return { status: 'error', detail: 'error' }
+    if (q && q.error) {
+      logUpstreamError('chapter progress read', q.error.message)
+      return { status: 'error', detail: 'error' }
+    }
   }
 
   const result: ChapterProgressData = {
@@ -194,7 +198,10 @@ export async function readLearnerChapterProgress(
     .eq('id', learnerId)
     .eq('role', 'learner')
     .limit(1)
-  if (targetError) return { status: 'error', detail: targetError.message }
+  if (targetError) {
+    logUpstreamError('chapter progress target read', targetError.message)
+    return { status: 'error', detail: 'error' }
+  }
   if (!target || target.length === 0) return { status: 'not-found' }
 
   const data = await readChapterProgressData({ learnerId, modules: true })

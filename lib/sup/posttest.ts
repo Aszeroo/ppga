@@ -5,6 +5,8 @@ import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import { z } from 'zod'
 
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
+
 /**
  * Ticket #15 Post-Test server module: the close-chain screen's state (is the
  * Post-Test unlocked by the Final Project's ACCEPTANCE? is it submitted?),
@@ -102,8 +104,13 @@ export async function readPosttestState(): Promise<PosttestState> {
     .eq('learner_id', uid)
     .limit(1)
 
-  if (unlockedError || resError)
+  if (unlockedError || resError) {
+    logUpstreamError(
+      'posttest state',
+      [unlockedError?.message, resError?.message].filter(Boolean).join('; '),
+    )
     return { status: 'error', detail: 'error' }
+  }
 
   const resRow = resRows && resRows.length === 1 ? resRows[0] : null
   return {
@@ -135,20 +142,26 @@ export async function readFinalTestState(): Promise<FinalTestState | null> {
     'ppg_final_test_state',
     { p_learner: uid } as never,
   )
-  if (error || !data) return null
+  if (error) {
+    logUpstreamError('posttest final test state', error.message)
+    return null
+  }
+  if (!data) {
+    logUpstreamError('posttest final test state', 'missing state payload')
+    return null
+  }
   return data as unknown as FinalTestState
 }
 
 /** The gate error vocabulary the #15 RPCs raise (`final_project_not_accepted`
  * = early access, server-side; the rest mirror the #8 engine's words). */
 function mapPosttestError(message: string): string | null {
-  const m = message.toLowerCase()
-  if (m.includes('final_project_not_accepted')) return `final_project_not_accepted: ${message}`
-  if (m.includes('already_submitted')) return `already_submitted: ${message}`
-  if (m.includes('permission_denied')) return `permission_denied: ${message}`
-  if (m.includes('response_missing')) return `response_missing: ${message}`
-  if (m.includes('language_denied')) return `language_denied: ${message}`
-  return null
+  return rpcErrorToken(message, [
+    'final_project_not_accepted',
+    'already_submitted',
+    'response_missing',
+    'language_denied',
+  ])
 }
 
 /**
@@ -165,7 +178,8 @@ async function startPosttestRow(
 ): Promise<{ ok: true } | { ok: false; detail: string }> {
   const { error } = await sup.rpc('ppg_posttest_start', { p_language: language } as never)
   if (error) {
-    return { ok: false, detail: mapPosttestError(error.message) ?? error.message }
+    logUpstreamError('posttest start', error.message)
+    return { ok: false, detail: mapPosttestError(error.message) ?? 'error' }
   }
   return { ok: true }
 }
@@ -184,7 +198,7 @@ export async function upsertPosttestAutosaveViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   const started = await startPosttestRow(sup, language)
   if (!started.ok) return started
@@ -195,7 +209,8 @@ export async function upsertPosttestAutosaveViaRpc(
   )
 
   if (error) {
-    return { ok: false, detail: mapPosttestError(error.message) ?? error.message }
+    logUpstreamError('posttest upsert', error.message)
+    return { ok: false, detail: mapPosttestError(error.message) ?? 'error' }
   }
   return { ok: true, detail: 'autosave stored pre-submission (your own row only)' }
 }
@@ -216,7 +231,7 @@ export async function submitPosttestViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   const started = await startPosttestRow(sup, language)
   if (!started.ok) return { ok: false, detail: started.detail }
@@ -227,7 +242,8 @@ export async function submitPosttestViaRpc(
   )
 
   if (error) {
-    return { ok: false, detail: mapPosttestError(error.message) ?? error.message }
+    logUpstreamError('posttest submit', error.message)
+    return { ok: false, detail: mapPosttestError(error.message) ?? 'error' }
   }
   return {
     ok: true,
@@ -260,6 +276,7 @@ export async function readPosttestItemsViaTable(): Promise<{
     .limit(1)
 
   if (error) {
+    logUpstreamError('posttest items read', error.message)
     if (error.message.toLowerCase().includes('violates row-level security'))
       return { status: 'denied', detail: 'denied' }
     return { status: 'error', detail: 'error' }

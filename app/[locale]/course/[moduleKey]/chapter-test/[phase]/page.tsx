@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { notFound } from 'next/navigation'
@@ -87,7 +88,7 @@ async function TestScreen({
   const passed = phase === 'post' && (phaseState?.best_score ?? 0) * 100 >= 70 * total
 
   return (
-    <section className="ppg-page-wrap" aria-label={t('label')}>
+    <section className="ppg-page-wrap" aria-label={t('label')} data-ppg-chapter-key={chapterKey}>
       {/** The course/badges header pattern: left-aligned ink title, the
        * intro under it, the chapter meta aligned in the same block. */}
       <div className="ppg-gallery-head">
@@ -99,7 +100,7 @@ async function TestScreen({
         </div>
         <div className="ppg-gallery-counts">
           <Badge
-            text={`${pick(locale, state.title_th, state.title_en)} · ${chapterKey}`}
+            text={pick(locale, state.title_th, state.title_en) || t('label')}
             tone="neutral"
           />
         </div>
@@ -123,7 +124,11 @@ async function TestScreen({
         </div>
       ) : null}
 
-      {state.nextUnlocked ? <p className="ppg-state-line">{t('nextUnlocked')} ({state.nextChapterKey})</p> : null}
+      {state.nextUnlocked ? (
+        <p className="ppg-state-line" data-ppg-next-chapter={state.nextChapterKey}>
+          {t('nextUnlocked')}
+        </p>
+      ) : null}
 
       {questions.length === 0 ? <p className="ppg-state-line">{t('states.empty')}</p> : null}
 
@@ -224,6 +229,21 @@ async function TestScreen({
       </p>
     </section>
   )
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ moduleKey: string; phase: string }>
+}): Promise<Metadata> {
+  const { moduleKey, phase } = await params
+  if (!isChapterKey(moduleKey) || !isChapterTestPhase(phase)) notFound()
+  const t = await getTranslations('metadata')
+  const isPre = phase === 'pre'
+  return {
+    title: isPre ? t('pages.chapterTestPre.title') : t('pages.chapterTestPost.title'),
+    description: isPre ? t('pages.chapterTestPre.description') : t('pages.chapterTestPost.description'),
+  }
 }
 
 export default async function ChapterTestPage({

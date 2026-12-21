@@ -131,7 +131,7 @@ test.describe('PPGA #99 CAI critical journey', () => {
     const pretestReceipt = page.locator('.ppg-instr-receipt')
     await expect(pretestReceipt).toBeVisible()
     await expect(pretestReceipt).toContainText(t(['pretest', 'receiptHeading'], locale))
-    await expect(pretestReceipt).toContainText(/\/ 50\)/)
+    await expect(pretestReceipt).toContainText('(50)')
     // Gate-open links are real destinations (no /pre-test loop).
     await expect(page.locator('.ppg-page-wrap a[href="/course"]')).toBeVisible()
     await expect(page.locator('.ppg-page-wrap a[href="/content"]')).toBeVisible()
@@ -284,9 +284,10 @@ test.describe('PPGA #99 CAI critical journey', () => {
     await expect(passReceipt).toContainText(`${t(['chapterTest', 'firstScore'], locale)}: 0 / 10`)
     await expect(passReceipt).toContainText(`${t(['chapterTest', 'bestScore'], locale)}: 10 / 10`)
     await expect(passReceipt).toContainText(t(['chapterTest', 'passed'], locale))
-    // The unlock line is a page-level state line (outside the receipt card).
-    await expect(page.locator('body')).toContainText(
-      `${t(['chapterTest', 'nextUnlocked'], locale)} (chapter-02)`,
+    // The unlock line is a page-level state line (outside the receipt card);
+    // it carries Thai copy only, with the next chapter key kept as a marker.
+    await expect(page.locator('[data-ppg-next-chapter="chapter-02"]')).toContainText(
+      t(['chapterTest', 'nextUnlocked'], locale),
     )
 
     await page.goto(`/course`)

@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 
+import { jsonNoStore, resultHttpStatus } from '../../../../lib/apiResponse'
 import { readReviewHistoryViaRpc } from '../../../../lib/sup/reviews'
 
 /**
@@ -18,12 +19,9 @@ export async function GET(req: NextRequest) {
   const moduleKey = searchParams.get('moduleKey')
 
   if (!moduleKey) {
-    return NextResponse.json({
-      status: 'error',
-      detail: 'moduleKey missing',
-    })
+    return jsonNoStore({ status: 'error', detail: 'invalid_input' }, { status: 400 })
   }
 
   const result = await readReviewHistoryViaRpc(String(moduleKey))
-  return NextResponse.json(result)
+  return jsonNoStore(result, { status: resultHttpStatus(result) })
 }

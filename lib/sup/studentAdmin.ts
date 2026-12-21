@@ -4,6 +4,8 @@ import { createSupaSessionClient } from './sessionClient'
 import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 import { createSupaServiceClient } from './provision'
 import { genTempPassword, syntheticEmail } from '../provision/roster'
+import { logUpstreamError } from '../apiErrors'
+import { detailHttpStatus } from '../apiResponse'
 import {
   guardStudentMutation,
   isStaffRole,
@@ -55,6 +57,7 @@ export async function staffGate(): Promise<StaffGate> {
     .eq('id', userId)
     .limit(1)
 
+  if (error) logUpstreamError('student admin staff gate', error.message)
   if (error || !data || data.length === 0) return { kind: 'denied' }
   const role = data[0].role as string | undefined
   if (!isStaffRole(role)) return { kind: 'denied' }
@@ -75,7 +78,7 @@ export async function listLearners(): Promise<LearnerListState> {
   if (gate.kind !== 'ok') {
     return {
       status: gate.kind === 'not-configured' ? 'not-configured' : gate.kind,
-      detail: gate.kind === 'denied' ? 'student management is teacher/admin-only' : undefined,
+      detail: gate.kind === 'denied' ? 'denied' : undefined,
     }
   }
 
@@ -89,7 +92,10 @@ export async function listLearners(): Promise<LearnerListState> {
     .order('student_id', { ascending: true })
     .limit(1000)
 
-  if (error) return { status: 'error', detail: error.message }
+  if (error) {
+    logUpstreamError('student admin list', error.message)
+    return { status: 'error', detail: 'error' }
+  }
   const rows = (data ?? []).map((row: {
     id: string
     student_id: string
@@ -130,8 +136,14 @@ async function readGuardTarget(
     .eq('id', targetId)
     .limit(1)
 
-  if (error) return { ok: false, detail: 'error' }
-  if (!data || data.length === 0) return { ok: false, detail: 'target_missing' }
+  if (error) {
+    logUpstreamError('student admin target read', error.message)
+    return { ok: false, detail: 'error' }
+  }
+  if (!data || data.length === 0) {
+    logUpstreamError('student admin target read', 'target profile missing')
+    return { ok: false, detail: 'target_missing' }
+  }
 
   const target = data[0] as TargetProfile
   const verdict = guardStudentMutation(callerRole, target.role)
@@ -152,6 +164,7 @@ async function insertStudentAudit(
   studentId: string,
   details: Record<string, string>,
 ): Promise<boolean> {
+  let lastError: string | undefined
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { error } = await sup.from('ppg_audit_events').insert({
       actor_id: actorId,
@@ -161,8 +174,10 @@ async function insertStudentAudit(
       details,
     } as never)
     if (!error) return true
+    lastError = error.message
     if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)))
   }
+  logUpstreamError('student admin audit insert', lastError ?? 'audit insert failed')
   return false
 }
 
@@ -206,7 +221,9 @@ export async function editLearner(
   fullName: string,
 ): Promise<StudentMutationResult> {
   const guarded = await readGuardTarget(callerRole, targetId)
-  if (!guarded.ok) return { ok: false, detail: guarded.detail, status: 403 }
+  if (!guarded.ok) {
+    return { ok: false, detail: guarded.detail, status: detailHttpStatus(guarded.detail) }
+  }
   const { sup, target } = guarded
 
   const handleChanged = target.student_id !== studentId
@@ -218,7 +235,10 @@ export async function editLearner(
       .eq('student_id', studentId)
       .neq('id', targetId)
       .limit(1)
-    if (clashError) return { ok: false, detail: 'error', status: 500 }
+    if (clashError) {
+      logUpstreamError('student admin edit clash', clashError.message)
+      return { ok: false, detail: 'error', status: 500 }
+    }
     if (clash && clash.length > 0) return { ok: false, detail: 'handle_taken', status: 409 }
 
     // Merge the existing metadata so the trigger's raw-material stays whole;
@@ -235,6 +255,7 @@ export async function editLearner(
       },
     })
     if (authError) {
+      logUpstreamError('student admin edit auth update', authError.message)
       return {
         ok: false,
         detail: mapAuthError(authError.message, 'error'),
@@ -257,6 +278,7 @@ export async function editLearner(
   } as never)
 
   if (profileError) {
+    logUpstreamError('student admin edit rpc', profileError.message)
     if (handleChanged) {
       // Best-effort rollback keeps the auth email and profile handle aligned.
       await sup.auth.admin.updateUserById(targetId, {
@@ -285,7 +307,9 @@ export async function resetLearnerPassword(
   targetId: string,
 ): Promise<StudentMutationResult> {
   const guarded = await readGuardTarget(callerRole, targetId)
-  if (!guarded.ok) return { ok: false, detail: guarded.detail, status: 403 }
+  if (!guarded.ok) {
+    return { ok: false, detail: guarded.detail, status: detailHttpStatus(guarded.detail) }
+  }
   const { sup, target } = guarded
 
   const { data: flagRow, error: flagReadError } = await sup
@@ -293,20 +317,27 @@ export async function resetLearnerPassword(
     .select('must_change_password')
     .eq('id', targetId)
     .limit(1)
-  if (flagReadError) return { ok: false, detail: 'error', status: 500 }
+  if (flagReadError) {
+    logUpstreamError('student admin reset flag read', flagReadError.message)
+    return { ok: false, detail: 'error', status: 500 }
+  }
   const previousFlag = Boolean(flagRow?.[0]?.must_change_password)
 
   const { error: flagError } = await sup
     .from('ppg_profiles')
     .update({ must_change_password: true } as never)
     .eq('id', targetId)
-  if (flagError) return { ok: false, detail: 'error', status: 500 }
+  if (flagError) {
+    logUpstreamError('student admin reset flag write', flagError.message)
+    return { ok: false, detail: 'error', status: 500 }
+  }
 
   const temp = genTempPassword()
   const { error: authError } = await sup.auth.admin.updateUserById(targetId, {
     password: temp,
   })
   if (authError) {
+    logUpstreamError('student admin reset auth update', authError.message)
     await sup
       .from('ppg_profiles')
       .update({ must_change_password: previousFlag } as never)
@@ -330,6 +361,7 @@ export async function resetLearnerPassword(
       sessionsRevoked = true
       break
     }
+    logUpstreamError('student admin reset finalize', finalizeError.message)
     if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 150))
   }
   if (!audit && actorId) {
@@ -353,11 +385,16 @@ export async function deleteLearner(
   targetId: string,
 ): Promise<StudentMutationResult> {
   const guarded = await readGuardTarget(callerRole, targetId)
-  if (!guarded.ok) return { ok: false, detail: guarded.detail, status: 403 }
+  if (!guarded.ok) {
+    return { ok: false, detail: guarded.detail, status: detailHttpStatus(guarded.detail) }
+  }
   const { sup, target } = guarded
 
   const { error } = await sup.auth.admin.deleteUser(targetId, false)
-  if (error) return { ok: false, detail: mapAuthError(error.message, 'error'), status: 500 }
+  if (error) {
+    logUpstreamError('student admin delete', error.message)
+    return { ok: false, detail: mapAuthError(error.message, 'error'), status: 500 }
+  }
 
   // The audit row's target_id is the deleted handle (no FK keeps the stream
   // append-only across the account's retirement); the actor is the caller,
