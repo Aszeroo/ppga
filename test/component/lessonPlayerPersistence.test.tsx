@@ -106,6 +106,50 @@ test('a reused player switches storage keys without writing the old step into th
   expect(window.sessionStorage.getItem(lessonStorageKey(lessonKey))).toBe('2')
 })
 
+test('restoring a saved step on a narrow viewport does not scroll; a real step click does', () => {
+  const scrollIntoView = vi.fn()
+  const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    writable: true,
+    value: scrollIntoView,
+  })
+  const originalMatchMedia = window.matchMedia
+  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia
+  try {
+    window.sessionStorage.setItem(lessonStorageKey(lessonKey), '2')
+    const { container } = renderPlayer()
+    const player = container.querySelector('.ppg-lesson-player')!
+    expect(player.getAttribute('data-ppg-step-index')).toBe('3')
+    expect(scrollIntoView).not.toHaveBeenCalled()
+
+    const indexButtons = [...container.querySelectorAll<HTMLButtonElement>('.ppg-step-index-item')]
+    fireEvent.click(indexButtons[0])
+    expect(player.getAttribute('data-ppg-step-index')).toBe('1')
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
+  } finally {
+    if (originalScrollIntoView) {
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView)
+    } else {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollIntoView
+    }
+    if (originalMatchMedia) {
+      window.matchMedia = originalMatchMedia
+    } else {
+      delete (window as unknown as { matchMedia?: unknown }).matchMedia
+    }
+  }
+})
+
 test('the mini-check radiogroup is named by the prompt element id, not a duplicate string', () => {
   const checkSteps: LessonStep[] = [
     {

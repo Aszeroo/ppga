@@ -528,25 +528,31 @@ export interface ChapterChallengeStepsInput {
  * The CAI chapter flow track: Lesson -> Mission -> Result. The states ride
  * the SAME read truths as the legacy track (`lessonsVisible`, the server's
  * mission availability, the learner's own complete Mission row, and the real
- * reward ledger row); a chapter never fabricates a Self-Check step. Because
- * a chapter Mission opens with the chapter unlock, the Lesson step moves
- * behind the frontier (cleared) once the Mission is reachable or completed,
- * so the current marker advances to Mission and then Result instead of
- * pinning Lesson forever. Legacy module-NN pages keep the four-step
- * `buildChallengeSteps` untouched.
+ * reward ledger row); a chapter never fabricates a Self-Check step.
+ *
+ * Honesty rules for the chapter-only mapping:
+ * - These reads carry no lesson-reading evidence (a chapter lesson's only
+ *   completion signal is not part of `ChallengeReadInput`), so a visible
+ *   Lesson stays `open` (readable, actionable) and is never called `cleared`
+ *   just because the Mission became reachable or complete.
+ * - A complete Mission row clears the Result even when the reward ledger row
+ *   is missing or the ledger read degraded: completion IS the pass evidence,
+ *   and the unlinked Result step must never be the current `open` frontier
+ *   with no action. "cleared" is true here; an absent reward chip still
+ *   shows nothing invented.
+ * - With the Lesson always open while visible, the frontier is that Lesson
+ *   (which carries its link), or the Mission when the Lesson is not visible
+ *   and the Mission is attemptable. Legacy module-NN pages keep the four-step
+ *   `buildChallengeSteps` untouched.
  */
 export function buildChapterChallengeSteps(input: ChapterChallengeStepsInput): ChallengeStep[] {
   const missionState: StageState = missionStepState(input.completed, input.missionAvailable)
-  const resultState: StageState = input.rewardEventExists
+  const resultState: StageState = input.rewardEventExists || input.completed
     ? 'cleared'
-    : input.missionAvailable || input.completed
+    : input.missionAvailable
       ? 'open'
       : 'locked'
-  const lessonState: StageState = !input.lessonsVisible
-    ? 'locked'
-    : input.missionAvailable || input.completed
-      ? 'cleared'
-      : 'open'
+  const lessonState: StageState = input.lessonsVisible ? 'open' : 'locked'
   return [
     { key: 'lesson', orderIndex: 1, state: lessonState },
     { key: 'mission', orderIndex: 2, state: missionState },

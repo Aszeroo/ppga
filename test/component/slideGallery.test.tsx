@@ -26,6 +26,20 @@ const slides = [1, 2, 3].map((n) => ({
   alt_en: `Unit 1 slide ${n}`,
 }))
 
+function rect(left: number, width: number): DOMRect {
+  return {
+    left,
+    right: left + width,
+    width,
+    top: 0,
+    bottom: 0,
+    height: 0,
+    x: left,
+    y: 0,
+    toJSON: () => ({}),
+  } as DOMRect
+}
+
 function renderGallery() {
   return render(
     <NextIntlClientProvider locale="th" messages={thMessages}>
@@ -246,8 +260,7 @@ test('thumbnail failure shows a placeholder and retry remounts it with a cache-b
   expect(gallery.querySelectorAll('.ppg-slide-thumbs img')).toHaveLength(3)
 })
 
-test('restoring a saved slide does not scroll; interaction scrolls only the thumbnail wrapper', () => {
-  window.sessionStorage.setItem('ppg:slides:chapter-01', '2')
+function installScrollSpies() {
   const scrollIntoView = vi.fn()
   const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
@@ -269,39 +282,105 @@ test('restoring a saved slide does not scroll; interaction scrolls only the thum
       this.__testScrollLeft = value
     },
   })
+  return {
+    scrollIntoView,
+    windowScrollTo,
+    windowScroll,
+    scrollWrites,
+    restore() {
+      Object.defineProperty(Element.prototype, 'scrollLeft', originalScrollLeft)
+      if (originalScrollIntoView) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView)
+      } else {
+        delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollIntoView
+      }
+      windowScrollTo.mockRestore()
+      windowScroll.mockRestore()
+    },
+  }
+}
+
+test('restoring a saved slide does not scroll; interaction scrolls only the thumbnail wrapper', () => {
+  window.sessionStorage.setItem('ppg:slides:chapter-01', '2')
+  const spies = installScrollSpies()
   try {
     const { container } = renderGallery()
     const gallery = container.querySelector('[data-ppg-slide-gallery="chapter-01"]')! as HTMLElement
     expect(gallery.getAttribute('data-ppg-slide-index')).toBe('2')
-    expect(scrollWrites).toHaveLength(0)
-    expect(scrollIntoView).not.toHaveBeenCalled()
-    expect(windowScrollTo).not.toHaveBeenCalled()
-    expect(windowScroll).not.toHaveBeenCalled()
+    expect(spies.scrollWrites).toHaveLength(0)
+    expect(spies.scrollIntoView).not.toHaveBeenCalled()
+    expect(spies.windowScrollTo).not.toHaveBeenCalled()
+    expect(spies.windowScroll).not.toHaveBeenCalled()
 
     const region = gallery.querySelector('[data-ppg-slide-thumbs-region="true"]') as HTMLElement
     const thumbs = gallery.querySelectorAll<HTMLElement>('.ppg-slide-thumb')
     Object.defineProperty(region, 'clientWidth', { configurable: true, value: 200 })
-    Object.defineProperty(thumbs[0], 'offsetLeft', { configurable: true, value: 240 })
+    Object.defineProperty(region, 'scrollWidth', { configurable: true, value: 1000 })
+    // Non-zero viewport offsets: rail (264px) + page padding (28px), plus an
+    // already-scrolled wrapper. `offsetLeft` is body-relative (772), so the
+    // rect-based math must ignore it and center the item inside the scroller.
+    region.getBoundingClientRect = () => rect(292, 200)
+    ;(region as HTMLElement & { __testScrollLeft?: number }).__testScrollLeft = 40
+    Object.defineProperty(thumbs[0], 'offsetLeft', { configurable: true, value: 772 })
     Object.defineProperty(thumbs[0], 'offsetWidth', { configurable: true, value: 80 })
+    // Content position 480 -> viewport left 292 + 480 - 40 = 732.
+    thumbs[0].getBoundingClientRect = () => rect(732, 80)
     fireEvent.click(thumbs[0])
 
     expect(gallery.getAttribute('data-ppg-slide-index')).toBe('0')
-    expect(scrollIntoView).not.toHaveBeenCalled()
-    expect(windowScrollTo).not.toHaveBeenCalled()
-    expect(windowScroll).not.toHaveBeenCalled()
-    expect(scrollWrites).toHaveLength(1)
-    expect(scrollWrites[0].el).toBe(region)
-    expect(scrollWrites[0].value).toBe(180)
+    expect(spies.scrollIntoView).not.toHaveBeenCalled()
+    expect(spies.windowScrollTo).not.toHaveBeenCalled()
+    expect(spies.windowScroll).not.toHaveBeenCalled()
+    expect(spies.scrollWrites).toHaveLength(1)
+    expect(spies.scrollWrites[0].el).toBe(region)
+    // 480 - (200 - 80) / 2 = 420
+    expect(spies.scrollWrites[0].value).toBe(420)
   } finally {
-    Object.defineProperty(Element.prototype, 'scrollLeft', originalScrollLeft)
-    if (originalScrollIntoView) {
-      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView)
-    } else {
-      delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollIntoView
-    }
-    windowScrollTo.mockRestore()
-    windowScroll.mockRestore()
+    spies.restore()
   }
+})
+
+test('thumbnail scroll clamps the centered target to the wrapper scroll range', () => {
+  const spies = installScrollSpies()
+  try {
+    const { container } = renderGallery()
+    const gallery = container.querySelector('[data-ppg-slide-gallery="chapter-01"]')! as HTMLElement
+    const region = gallery.querySelector('[data-ppg-slide-thumbs-region="true"]') as HTMLElement
+    const thumbs = gallery.querySelectorAll<HTMLElement>('.ppg-slide-thumb')
+    Object.defineProperty(region, 'clientWidth', { configurable: true, value: 200 })
+    Object.defineProperty(region, 'scrollWidth', { configurable: true, value: 1000 })
+    region.getBoundingClientRect = () => rect(264, 200)
+
+    // Last thumbnail at content left 950: centered target 890 clamps to 800.
+    thumbs[2].getBoundingClientRect = () => rect(264 + 950, 80)
+    fireEvent.click(thumbs[2])
+    expect(spies.scrollWrites.at(-1)?.value).toBe(800)
+
+    // First thumbnail at content left 10, with the wrapper now scrolled 800:
+    // viewport left 264 + 10 - 800, centered target -50 clamps to 0.
+    thumbs[0].getBoundingClientRect = () => rect(264 + 10 - 800, 80)
+    fireEvent.click(thumbs[0])
+    expect(spies.scrollWrites.at(-1)?.value).toBe(0)
+  } finally {
+    spies.restore()
+  }
+})
+
+test('retrying a failed image moves focus from the unmounted retry button to the viewer group', () => {
+  const { container } = renderGallery()
+  const gallery = container.querySelector('[data-ppg-slide-gallery="chapter-01"]')!
+  const img = gallery.querySelector('.ppg-slide-image') as HTMLImageElement
+  fireEvent.error(img)
+
+  const retry = gallery.querySelector('[data-ppg-slide-retry="true"]') as HTMLButtonElement
+  const viewer = gallery.querySelector('.ppg-slide-viewer') as HTMLElement
+  expect(viewer.getAttribute('tabindex')).toBe('-1')
+  retry.focus()
+  expect(document.activeElement).toBe(retry)
+  fireEvent.click(retry)
+
+  expect(gallery.querySelector('.ppg-slide-error')).toBeNull()
+  expect(document.activeElement).toBe(viewer)
 })
 
 test('a reused gallery hydrates the new key without writing the old index into it', () => {

@@ -975,61 +975,6 @@ a.ppg-quest-link:hover {
   box-sizing: border-box;
 }
 
-/* Print: hide the app chrome, sidebar and interactive controls; keep the
- * lesson card and the current slide readable on paper. */
-@media print {
-  .ppg-rail,
-  .ppg-topbar,
-  .ppg-nav,
-  .ppg-menu-wrap,
-  .ppg-menu-toggle,
-  .ppg-skip-link,
-  .ppg-shell-footer,
-  .ppg-step-index,
-  .ppg-step-readall,
-  .ppg-lesson-nav,
-  .ppg-lesson-footer,
-  .ppg-sc-cta-row,
-  .ppg-read-claim,
-  .ppg-slide-controls,
-  .ppg-slide-retry,
-  .ppg-slide-thumbs-wrap,
-  .ppg-slide-thumbs-hint {
-    display: none !important;
-  }
-
-  .ppg-app,
-  .ppg-app-body {
-    background: none;
-    min-height: 0;
-    margin-inline-start: 0;
-  }
-
-  .ppg-app-body > #ppg-main {
-    min-height: 0;
-  }
-
-  .ppg-page-wrap {
-    max-width: none;
-    padding: 0;
-  }
-
-  .ppg-lesson-layout,
-  .ppg-slide-gallery-layout {
-    display: block;
-  }
-
-  .ppg-card,
-  .ppg-slide-viewer {
-    box-shadow: none;
-    break-inside: avoid;
-  }
-
-  .ppg-slide-viewer {
-    max-width: 100%;
-  }
-}
-
 /* ====================================================================
  * PERF-01: CLS stabilization + loading skeletons
  * ==================================================================== */
@@ -1168,5 +1113,60 @@ a.ppg-quest-link:hover {
 
   .ppg-skeleton-reader {
     min-height: 380px;
+  }
+}
+
+/* Print: hide the app chrome, sidebar and interactive controls; keep the
+ * lesson card and the current slide readable on paper. */
+@media print {
+  .ppg-rail,
+  .ppg-topbar,
+  .ppg-nav,
+  .ppg-menu-wrap,
+  .ppg-menu-toggle,
+  .ppg-skip-link,
+  .ppg-shell-footer,
+  .ppg-step-index,
+  .ppg-step-readall,
+  .ppg-lesson-nav,
+  .ppg-lesson-footer,
+  .ppg-sc-cta-row,
+  .ppg-read-claim,
+  .ppg-slide-controls,
+  .ppg-slide-retry,
+  .ppg-slide-thumbs-wrap,
+  .ppg-slide-thumbs-hint {
+    display: none !important;
+  }
+
+  .ppg-app,
+  .ppg-app-body {
+    background: none;
+    min-height: 0;
+    margin-inline-start: 0;
+  }
+
+  .ppg-app-body > #ppg-main {
+    min-height: 0;
+  }
+
+  .ppg-page-wrap {
+    max-width: none;
+    padding: 0;
+  }
+
+  .ppg-lesson-layout,
+  .ppg-slide-gallery-layout {
+    display: block;
+  }
+
+  .ppg-card,
+  .ppg-slide-viewer {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  .ppg-slide-viewer {
+    max-width: 100%;
   }
 }

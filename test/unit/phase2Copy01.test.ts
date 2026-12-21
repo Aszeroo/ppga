@@ -186,7 +186,10 @@ test('CAI chapters use the Lesson -> Mission -> Result track; legacy modules kee
   })
   expect(fresh.map((s) => s.key)).toEqual(['lesson', 'mission', 'result'])
   expect(fresh.map((s) => s.orderIndex)).toEqual([1, 2, 3])
-  expect(fresh.map((s) => s.state)).toEqual(['cleared', 'open', 'open'])
+  // The Lesson has no reading evidence in these reads: visible content stays
+  // open (actionable), never falsely cleared just because the Mission opened.
+  expect(fresh.map((s) => s.state)).toEqual(['open', 'open', 'open'])
+  expect(fresh.find((s) => s.state === 'cleared')).toBeUndefined()
 
   const beforeMission = buildChapterChallengeSteps({
     lessonsVisible: true,
@@ -196,13 +199,16 @@ test('CAI chapters use the Lesson -> Mission -> Result track; legacy modules kee
   })
   expect(beforeMission.map((s) => s.state)).toEqual(['open', 'locked', 'locked'])
 
+  // Completion clears the Result even when the reward ledger row is missing
+  // or its read degraded: a completed Mission IS pass evidence, and the
+  // unlinked Result step must not sit as an open frontier with no action.
   const resultOpen = buildChapterChallengeSteps({
     lessonsVisible: true,
     missionAvailable: true,
     completed: true,
     rewardEventExists: false,
   })
-  expect(resultOpen.map((s) => s.state)).toEqual(['cleared', 'cleared', 'open'])
+  expect(resultOpen.map((s) => s.state)).toEqual(['open', 'cleared', 'cleared'])
 
   const cleared = buildChapterChallengeSteps({
     lessonsVisible: true,
@@ -210,7 +216,7 @@ test('CAI chapters use the Lesson -> Mission -> Result track; legacy modules kee
     completed: true,
     rewardEventExists: true,
   })
-  expect(cleared.map((s) => s.state)).toEqual(['cleared', 'cleared', 'cleared'])
+  expect(cleared.map((s) => s.state)).toEqual(['open', 'cleared', 'cleared'])
 
   const locked = buildChapterChallengeSteps({
     lessonsVisible: false,
@@ -238,8 +244,10 @@ test('CAI chapters use the Lesson -> Mission -> Result track; legacy modules kee
   const track = chapterChallengeTrackSteps(ctx, 'chapter-01', copy)
   expect(track.map((s) => s.key)).toEqual(['lesson', 'mission', 'result'])
   expect(track.some((s) => s.title.includes('selfcheck'))).toBe(false)
-  expect(track.map((s) => s.state)).toEqual(['cleared', 'open', 'open'])
-  expect(track.find((s) => s.isCurrent)?.key).toBe('mission')
+  expect(track.map((s) => s.state)).toEqual(['open', 'open', 'open'])
+  // The frontier is the open Lesson, which carries an actionable link.
+  expect(track.find((s) => s.isCurrent)?.key).toBe('lesson')
+  expect(track.find((s) => s.isCurrent)?.href).toBeDefined()
   expect(track[0].href).toEqual({
     pathname: '/course/[moduleKey]/[lessonKey]',
     params: { moduleKey: 'chapter-01', lessonKey: 'chapter-01-lesson-01' },
@@ -256,8 +264,12 @@ test('CAI chapters use the Lesson -> Mission -> Result track; legacy modules kee
     completed: { status: 'ok', uid: me, rows: [{ module_key: 'chapter-01', learner_id: me }] },
   })
   const completedTrack = chapterChallengeTrackSteps(completedCtx, 'chapter-01', copy)
-  expect(completedTrack.map((s) => s.state)).toEqual(['cleared', 'cleared', 'open'])
-  expect(completedTrack.find((s) => s.isCurrent)?.key).toBe('result')
+  expect(completedTrack.map((s) => s.state)).toEqual(['open', 'cleared', 'cleared'])
+  // Even with the reward ledger row missing, the unlinked Result is cleared
+  // (not the current open frontier); the current step has a real action link.
+  expect(completedTrack.find((s) => s.isCurrent)?.key).toBe('lesson')
+  expect(completedTrack.find((s) => s.isCurrent)?.href).toBeDefined()
+  expect(completedTrack[2].state).toBe('cleared')
   expect(completedTrack[2].href).toBeUndefined()
 
   const allClearedCtx = buildChallengeContext('chapter-01', {
@@ -270,8 +282,10 @@ test('CAI chapters use the Lesson -> Mission -> Result track; legacy modules kee
     completed: { status: 'ok', uid: me, rows: [{ module_key: 'chapter-01', learner_id: me }] },
   })
   const allCleared = chapterChallengeTrackSteps(allClearedCtx, 'chapter-01', copy)
-  expect(allCleared.map((s) => s.state)).toEqual(['cleared', 'cleared', 'cleared'])
-  expect(allCleared.some((s) => s.isCurrent)).toBe(false)
+  expect(allCleared.map((s) => s.state)).toEqual(['open', 'cleared', 'cleared'])
+  expect(allCleared.find((s) => s.isCurrent)?.key).toBe('lesson')
+  expect(allCleared.find((s) => s.isCurrent)?.href).toBeDefined()
+  expect(allCleared.some((s) => s.isCurrent && s.key === 'result')).toBe(false)
 
   const missionPage = read('app/[locale]/course/[moduleKey]/mission/page.tsx')
   expect(missionPage).toContain('isChapterKey(moduleKey)')
@@ -364,10 +378,20 @@ test('Thai metadata: root layout metadata + noscript + per-page generateMetadata
 test('metadata titles are distinct and validated per route', () => {
   const pages = thMessages.metadata.pages as Record<string, { title: string; description: string }>
   expect(pages.chapter.title).not.toBe(pages.lesson.title)
+  expect(pages.chapter.title).toBe('\u0e20\u0e32\u0e1e\u0e23\u0e27\u0e21\u0e1a\u0e17')
   expect(pages.chapter.description).not.toBe(pages.lesson.description)
   expect(pages.preTest.title).not.toBe(pages.chapterTestPre.title)
-  expect(pages.teacherReview.title.length).toBeGreaterThan(0)
-  expect(pages.teacherReview.description.length).toBeGreaterThan(0)
+  // Retired teacher review metadata must match the UnavailableSurface copy,
+  // not describe an active review queue.
+  expect(pages.teacherReview.title).toBe(thMessages.review.unavailableTitle)
+  expect(pages.teacherReview.description).toBe(thMessages.review.unavailableBody)
+  // No bilingual "in your language" phrasing remains in gallery/badges copy.
+  const bilingual = '\u0e43\u0e19\u0e20\u0e32\u0e29\u0e32\u0e02\u0e2d\u0e07\u0e04\u0e38\u0e13'
+  expect(pages.gallery.description).not.toContain(bilingual)
+  expect(pages.badges.description).not.toContain(bilingual)
+  expect(thMessages.gallery.intro).not.toContain(bilingual)
+  expect(thMessages.badge.intro).not.toContain(bilingual)
+  expect(thMessages.metadata.errorTitle.length).toBeGreaterThan(0)
 
   const chapterTest = read('app/[locale]/course/[moduleKey]/chapter-test/[phase]/page.tsx')
   const start = chapterTest.indexOf('export async function generateMetadata')

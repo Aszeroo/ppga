@@ -1,8 +1,7 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 
-import { Noto_Sans_Thai, Press_Start_2P } from 'next/font/google'
-
+import { ppgBody, ppgDisplay } from '../lib/fonts'
 import messages from '../messages/th.json'
 
 import './globals.css'
@@ -15,41 +14,8 @@ import './styles/quest-console.css'
  * Vercel plan allows region selection. */
 export const preferredRegion = 'sin1'
 
-/**
- * ADR-0004 / ticket #50 fonts: the V3 design system's type pair, loaded via
- * `next/font/google`.
- *
- * `Press_Start_2P` is the **display** role (logo, headings, labels, numerals)
- * and is ASCII-only by design — a Thai display string falls through to the
- * body family per glyph in the stack (`--font-ppg-display, --font-ppg-body`,
- * `app/globals.css`), which is native browser behaviour, not a hand-written
- * `unicode-range` clone. `Noto_Sans_Thai` is the **body** role (the `thai`
- * subset carries every Thai glyph; `latin` covers ASCII body copy and the
- * display fallback). Body copy never uses the display font (brief §8).
- *
- * The classes ride `<html>` + `<body>` so both variables are inline-set once
- * on the document; every token a component consumes comes from
- * `app/globals.css` (`--ppg-*`), never an ad-hoc colour.
- */
-const ppgDisplay = Press_Start_2P({
-  weight: '400',
-  style: 'normal',
-  display: 'swap',
-  preload: true,
-  subsets: ['latin'],
-  variable: '--font-ppg-display',
-})
-
-const ppgBody = Noto_Sans_Thai({
-  weight: ['400', '600', '700', '800'],
-  style: 'normal',
-  display: 'swap',
-  preload: true,
-  subsets: ['thai', 'latin'],
-  variable: '--font-ppg-body',
-})
-
-
+// ADR-0004 / ticket #50 fonts: the shared next/font pair in `lib/fonts.ts`,
+// applied once on the document so both `--font-ppg-*` variables resolve.
 export const metadata: Metadata = {
   title: {
     default: messages.metadata.rootTitle,

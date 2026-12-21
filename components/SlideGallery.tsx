@@ -84,8 +84,10 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
   const [attempts, setAttempts] = useState<Record<string, number>>({})
   const activeThumbRef = useRef<HTMLButtonElement>(null)
   const thumbsWrapRef = useRef<HTMLDivElement>(null)
+  const viewerRef = useRef<HTMLElement>(null)
   const viewerImgRef = useRef<HTMLImageElement>(null)
   const interactedKeyRef = useRef<string | null>(null)
+  const pendingViewerFocusRef = useRef(false)
   const storageKey = slideStorageKey(moduleKey)
   const total = slides.length
   const safeIndex = clampSlideIndex(index, total)
@@ -140,9 +142,28 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
     const active = activeThumbRef.current
     const wrap = thumbsWrapRef.current
     if (!active || !wrap) return
-    const targetLeft = Math.max(0, active.offsetLeft - (wrap.clientWidth - active.offsetWidth) / 2)
-    wrap.scrollLeft = targetLeft
+    // Measure both rects in viewport coordinates: `offsetLeft` is relative to
+    // the nearest positioned ancestor (the body here, because the wrapper
+    // and its ancestors are not positioned), so it includes the rail margin
+    // and page padding. Rect math plus the current scroll offset yields the
+    // thumbnail's position inside the scroll content only.
+    const activeRect = active.getBoundingClientRect()
+    const wrapRect = wrap.getBoundingClientRect()
+    const activeContentLeft = activeRect.left - wrapRect.left + wrap.scrollLeft
+    const targetLeft = activeContentLeft - (wrap.clientWidth - activeRect.width) / 2
+    const maxScrollLeft = Math.max(0, wrap.scrollWidth - wrap.clientWidth)
+    wrap.scrollLeft = Math.min(Math.max(0, targetLeft), maxScrollLeft)
   }, [hydratedKey, safeIndex, storageKey])
+
+  // Retrying unmounts the focused retry button; once the viewer remounts,
+  // move focus to the labelled viewer group (a programmatic, non-tabbable
+  // target) so keyboard and screen-reader readers are not dropped to body.
+  useEffect(() => {
+    if (!pendingViewerFocusRef.current) return
+    pendingViewerFocusRef.current = false
+    if (showError || !currentPath) return
+    viewerRef.current?.focus()
+  }, [showError, currentPath])
 
   function commitIndex(update: (currentIndex: number) => number) {
     setIndex((currentIndex) => clampSlideIndex(update(clampSlideIndex(currentIndex, total)), total))
@@ -180,6 +201,7 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
   function retryCurrent() {
     if (!current) return
     const path = current.storage_path
+    pendingViewerFocusRef.current = true
     setFailedPaths((currentPaths) => {
       if (!(path in currentPaths)) return currentPaths
       const next = { ...currentPaths }
@@ -242,9 +264,11 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
 
       <div className="ppg-slide-gallery-layout">
         <figure
+          ref={viewerRef}
           className="ppg-slide-viewer"
           role="group"
           aria-label={t('viewerLabel')}
+          tabIndex={-1}
           data-ppg-slide-viewer-state={showError ? 'error' : 'ready'}
         >
           {showError

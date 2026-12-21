@@ -68,12 +68,18 @@ export interface SelfCheckPanelProps {
   outcome: 'correct' | 'retry'
   /** The correct card's heading (`selfcheck.passState`). */
   outcomeCopy: string
+  /** The retry card's forward-looking state note (`selfcheck.retryState`) —
+   * never the pass-state copy, so a pre-pass view claims no grant. */
+  retryOutcomeCopy?: string
   /** The retry card's encouraging note (`selfcheck.retryHint`). */
   retryCopy: string
   /** The REAL ledger reward — null renders NO chip (no fake grants). */
   reward?: XpRewardChipProps | null
   /** The localized badge note (`selfcheck.badgeNote`) — null renders none. */
   badgeNote?: string | null
+  /** The retry card's forward-looking badge note (`selfcheck.retryBadgeNote`)
+   * — rendered on the neutral tone, only when a pass has not landed yet. */
+  retryBadgeNote?: string | null
 }
 
 /** Group the flat RPC rows by `order_index`, preserving the RPC's order —
@@ -100,9 +106,11 @@ export function SelfCheckPanel({
   submitLabel,
   outcome,
   outcomeCopy,
+  retryOutcomeCopy,
   retryCopy,
   reward,
   badgeNote,
+  retryBadgeNote,
 }: SelfCheckPanelProps) {
   return (
     <section aria-label={sectionLabel} className="ppg-sc-panel">
@@ -174,11 +182,15 @@ export function SelfCheckPanel({
               <Icon name="bolt" size={48} />
             </span>
             <p className="ppg-sc-result-note">{retryCopy}</p>
-            <p className="ppg-sc-result-line">
-              {outcomeCopy}
-              {' '}
-              {badgeNote ? <Badge text={badgeNote} tone="success" /> : null}
-            </p>
+            {retryOutcomeCopy || retryBadgeNote
+              ? (
+                <p className="ppg-sc-result-line">
+                  {retryOutcomeCopy}
+                  {retryOutcomeCopy && retryBadgeNote ? ' ' : null}
+                  {retryBadgeNote ? <Badge text={retryBadgeNote} tone="neutral" /> : null}
+                </p>
+              )
+              : null}
           </div>
         )}
     </section>

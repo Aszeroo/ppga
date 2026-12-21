@@ -5,6 +5,116 @@ import { readAppCss } from '../helpers/appCss'
 
 const read = (file: string) => fs.readFileSync(file, 'utf8')
 
+interface CssRule {
+  selectors: string[]
+  declarations: string
+  media: string[]
+}
+
+function splitSelectors(prelude: string): string[] {
+  const parts: string[] = []
+  let current = ''
+  let depth = 0
+  for (const ch of prelude) {
+    if (ch === '(' || ch === '[') depth++
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1)
+    if (ch === ',' && depth === 0) {
+      parts.push(current.trim())
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  if (current.trim()) parts.push(current.trim())
+  return parts
+}
+
+function normalizeSelector(selector: string): string {
+  return selector.trim().replace(/\s+/g, ' ').replace(/\s*>\s*/g, ' > ')
+}
+
+/** Small balanced-brace CSS rule parser for the cascade assertion (handles
+ * nested @media and skips @keyframes/@font-face bodies). */
+function parseCssRules(css: string): CssRule[] {
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules: CssRule[] = []
+  let i = 0
+  const skipBlock = () => {
+    let depth = 1
+    while (i < clean.length && depth > 0) {
+      if (clean[i] === '{') depth++
+      else if (clean[i] === '}') depth--
+      i++
+    }
+  }
+  const parseBlock = (media: string[]) => {
+    while (i < clean.length) {
+      while (i < clean.length && /\s/.test(clean[i])) i++
+      if (i >= clean.length) return
+      if (clean[i] === '}') {
+        i++
+        return
+      }
+      const start = i
+      let paren = 0
+      let bracket = 0
+      while (i < clean.length) {
+        const ch = clean[i]
+        if (ch === '(') paren++
+        else if (ch === ')') paren = Math.max(0, paren - 1)
+        else if (ch === '[') bracket++
+        else if (ch === ']') bracket = Math.max(0, bracket - 1)
+        else if (paren === 0 && bracket === 0 && (ch === '{' || ch === ';' || ch === '}')) break
+        i++
+      }
+      if (i >= clean.length) return
+      const prelude = clean.slice(start, i).trim()
+      if (clean[i] === ';' || clean[i] === '}') {
+        i++
+        continue
+      }
+      i++ // consume '{'
+      if (prelude.startsWith('@media')) {
+        parseBlock([...media, prelude])
+      } else if (prelude.startsWith('@supports') || prelude.startsWith('@layer')) {
+        parseBlock(media)
+      } else if (prelude.startsWith('@')) {
+        skipBlock()
+      } else {
+        const blockStart = i
+        let depth = 1
+        while (i < clean.length && depth > 0) {
+          if (clean[i] === '{') depth++
+          else if (clean[i] === '}') depth--
+          if (depth === 0) break
+          i++
+        }
+        const declarations = clean.slice(blockStart, i)
+        i++ // consume '}'
+        rules.push({ selectors: splitSelectors(prelude).map(normalizeSelector), declarations, media })
+      }
+    }
+  }
+  parseBlock([])
+  return rules
+}
+
+function cascadeMinHeight(rules: CssRule[], mode: 'print' | 'screen', selector: string): string | undefined {
+  const applicable = (media: string[]) =>
+    media.every((query) => (mode === 'print'
+      ? /\bprint\b/.test(query) && !/\bscreen\b/.test(query)
+      : !/\bprint\b/.test(query)))
+  let value: string | undefined
+  for (const rule of rules) {
+    if (!applicable(rule.media)) continue
+    if (!rule.selectors.includes(selector)) continue
+    for (const match of rule.declarations.matchAll(/(?:^|;)\s*min-height\s*:\s*([^;]+)/g)) {
+      value = match[1].trim()
+    }
+  }
+  return value
+}
+
 test('gallery CSS: dead viewer focus rule is gone, thumbnail region fades & focus, reduced motion covered', () => {
   const css = readAppCss()
   expect(css).not.toContain('.ppg-slide-viewer:focus-visible')
@@ -53,6 +163,13 @@ test('print styles hide shell chrome, sidebar and controls while keeping lesson 
   expect(printBlock).toContain('.ppg-slide-viewer')
   expect(printBlock).toContain('.ppg-lesson-layout')
   expect(printBlock).toMatch(/\.ppg-app-body\s*>\s*#ppg-main\s*\{\s*min-height:\s*0;/)
+})
+
+test('CSS cascade: print main min-height override beats the screen reservation, which still applies on screen', () => {
+  const rules = parseCssRules(readAppCss())
+  const selector = normalizeSelector('.ppg-app-body > #ppg-main')
+  expect(cascadeMinHeight(rules, 'print', selector)).toBe('0')
+  expect(cascadeMinHeight(rules, 'screen', selector)).toBe('calc(100dvh - 32px)')
 })
 
 test('teacher review rubric uses Thai labels/descriptors and meaningful score names', () => {

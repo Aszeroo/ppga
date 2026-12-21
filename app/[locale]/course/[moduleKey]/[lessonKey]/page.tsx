@@ -221,6 +221,7 @@ async function LessonView({
           // row, no correct card, the retry card frames every other state.
           outcome={checkEvent ? 'correct' : 'retry'}
           outcomeCopy={tS('passState')}
+          retryOutcomeCopy={tS('retryState')}
           retryCopy={tS('retryHint')}
           reward={checkEvent
             ? {
@@ -230,6 +231,7 @@ async function LessonView({
             }
             : null}
           badgeNote={tS('badgeNote')}
+          retryBadgeNote={tS('retryBadgeNote')}
         />
       ) : null}
       {questionsCopy ? <p className="ppg-state-line">{questionsCopy}</p> : null}

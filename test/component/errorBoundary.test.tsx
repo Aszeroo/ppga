@@ -10,6 +10,14 @@ vi.mock('next/navigation', () => ({
   permanentRedirect: () => undefined,
 }) as never)
 
+// next/font/google is a build-time transform; in Vitest it resolves to a
+// non-callable stub. Return the two CSS-variable classes the real loaders
+// expose so the global-error markup can be asserted.
+vi.mock('next/font/google', () => ({
+  Press_Start_2P: () => ({ variable: 'font-display-var' }),
+  Noto_Sans_Thai: () => ({ variable: 'font-body-var' }),
+}))
+
 import { cleanup, fireEvent, render } from '@testing-library/react'
 // @ts-expect-error react-dom/server has no bundled types in this repo
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -17,6 +25,7 @@ import { afterEach, test, expect } from 'vitest'
 
 import LocaleError from '../../app/[locale]/error'
 import GlobalError from '../../app/global-error'
+import thMessages from '../../messages/th.json'
 
 afterEach(() => cleanup())
 
@@ -55,8 +64,10 @@ test('global error boundary ships its own html/body document with alert and retr
   const markup = renderToStaticMarkup(
     <GlobalError error={error} retry={() => undefined} reset={() => undefined} />,
   )
-  expect(markup).toContain('<html lang="th">')
-  expect(markup).toContain('<body>')
+  expect(markup).toContain('<html lang="th"')
+  expect(markup).toContain('font-display-var')
+  expect(markup).toMatch(/<body[^>]*class="font-body-var"/)
+  expect(markup).toContain(`<title>${thMessages.metadata.errorTitle}</title>`)
   expect(markup).toContain('role="alert"')
   expect(markup).toContain('g1')
   expect(markup).toMatch(/<button[^>]*type="button"/)

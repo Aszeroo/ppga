@@ -141,6 +141,7 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
   const activeStepRef = useRef<HTMLButtonElement>(null)
   const mounted = useRef(false)
   const armFocusRef = useRef(false)
+  const interactedKeyRef = useRef<string | null>(null)
   const [hydratedKey, setHydratedKey] = useState<string | null>(null)
   const storageKey = lessonStorageKey(lessonKey)
 
@@ -179,9 +180,17 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
 
   useEffect(() => {
     // On the mobile chip row keep the active step visible inside its own
-    // horizontal scroller. Skip the unchanged index (never scroll the page
-    // on hydration, including StrictMode's repeated effect setup) and the
-    // desktop sticky index (no horizontal scroller).
+    // horizontal scroller. Only a real reader interaction (prev/next, arrow
+    // key, step chip click) may scroll: a restored saved step updates the
+    // baseline without calling scrollIntoView, so opening a lesson never
+    // scrolls the page. Skip the unchanged index (including StrictMode's
+    // repeated effect setup) and the desktop sticky index (no horizontal
+    // scroller).
+    if (hydratedKey !== storageKey) return
+    if (interactedKeyRef.current !== storageKey) {
+      lastScrollIndexRef.current = safeIndex
+      return
+    }
     if (lastScrollIndexRef.current === safeIndex) return
     lastScrollIndexRef.current = safeIndex
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
@@ -190,7 +199,7 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
     if (active && typeof active.scrollIntoView === 'function') {
       active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
     }
-  }, [safeIndex])
+  }, [hydratedKey, safeIndex, storageKey])
 
   if (!step) return null
 
@@ -201,11 +210,13 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
 
   function goBack() {
     armFocusRef.current = true
+    interactedKeyRef.current = storageKey
     setIndex((current) => previousStepIndex(current, steps.length))
   }
 
   function goNext() {
     armFocusRef.current = true
+    interactedKeyRef.current = storageKey
     setIndex((current) => nextStepIndex(current, steps.length))
   }
 
@@ -319,6 +330,7 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
                   aria-current={entryIndex === safeIndex ? 'step' : undefined}
                   onClick={() => {
                     armFocusRef.current = true
+                    interactedKeyRef.current = storageKey
                     setIndex(clampSlideIndex(entryIndex, steps.length))
                   }}
                 >
