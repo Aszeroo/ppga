@@ -11,7 +11,7 @@
  * Pure markup, no hooks/server APIs: renderable in the loading.tsx route
  * boundaries, in route Suspense fallbacks, and in the component tests.
  */
-export type SkeletonVariant = 'page' | 'course' | 'module' | 'lesson'
+export type SkeletonVariant = 'page' | 'course' | 'module' | 'lesson' | 'panel'
 
 export interface PageSkeletonProps {
   variant?: SkeletonVariant
@@ -20,9 +20,16 @@ export interface PageSkeletonProps {
 }
 
 export function PageSkeleton({ variant = 'page', label }: PageSkeletonProps) {
+  // The `panel` variant reserves an inline staff panel (no page-wrap, no
+  // viewport-height reservation) so an inner dashboard Suspense boundary does
+  // not flash a full-page skeleton inside the already-rendered page.
+  const className =
+    variant === 'panel'
+      ? 'ppg-panel ppg-skeleton-panel'
+      : `ppg-page-wrap ppg-skeleton ppg-skeleton-${variant}`
   return (
     <div
-      className={`ppg-page-wrap ppg-skeleton ppg-skeleton-${variant}`}
+      className={className}
       data-ppg-skeleton={variant}
       aria-busy="true"
       role={label ? 'status' : undefined}
@@ -74,6 +81,13 @@ export function PageSkeleton({ variant = 'page', label }: PageSkeletonProps) {
             ))}
           </div>
         </>
+      ) : null}
+      {variant === 'panel' ? (
+        <div className="ppg-skeleton-grid" aria-hidden="true">
+          {Array.from({ length: 5 }).map((_, index) => (
+            <span className="ppg-skeleton-card" key={index} />
+          ))}
+        </div>
       ) : null}
     </div>
   )

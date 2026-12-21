@@ -11,7 +11,7 @@ import '../attendance.css'
 import { type ReactNode } from 'react'
 
 import { locales } from '../../lib/i18n/locales'
-import { clientNamespacesForSuffix } from '../../lib/i18n/clientNamespaces'
+import { humanReadableFallback } from '../../lib/i18n/fallbackText'
 import { readOwnProfile } from '../../lib/sup/profile'
 import { readXpSummaryViaRpc } from '../../lib/sup/xp'
 
@@ -61,6 +61,30 @@ import { IdleLogout } from '../../components/IdleLogout'
  */
 export const dynamic = 'force-dynamic'
 
+/** The client components' namespaces; the rest stay server-rendered.
+ * PERF-01 regression: Next layouts persist across client-side Link navigations,
+ * so the provider must carry the full client subset on every route — scoping
+ * it to the initial pathname leaks raw message keys on later soft navigations.
+ * Keep this list covering every `useTranslations` namespace in a Client
+ * Component (test/unit/layoutClientMessages.test.ts pins that). */
+const CLIENT_MESSAGE_NAMESPACES = [
+  'gallery',
+  'review',
+  'login',
+  'logout',
+  'changePassword',
+  'admin',
+  'studentAdmin',
+  'nav',
+  'shell',
+  'course',
+  'challenge',
+  'lessonPlayer',
+  'slides',
+  'attendance',
+  'teacherProgress',
+] as const
+
 export default async function LocaleLayout({
   children,
   params,
@@ -70,10 +94,13 @@ export default async function LocaleLayout({
 
   const locale = await getLocale()
 
-  /** PERF-01: resolve the pathname suffix BEFORE reading the messages so only
-   * the client namespaces this route's Client Components actually translate
-   * are serialized into the RSC payload. Unknown routes keep the full list
-   * (conservative fallback — a raw key can never leak). */
+  const allMessages = await getMessages()
+  const clientMessages = Object.fromEntries(
+    CLIENT_MESSAGE_NAMESPACES.flatMap((namespace) =>
+      allMessages[namespace] ? [[namespace, allMessages[namespace]]] : [],
+    ),
+  )
+
   const jar = await headers()
   const pathname = jar.get('x-ppga-path') ?? ''
 
@@ -81,13 +108,6 @@ export default async function LocaleLayout({
    * already resolved the prefix before this render). The root carries a bare
    * `/`; a sub-path carries NO leading slash (`login`, `course`). */
   const suffix = localePathSuffix(pathname, locale)
-  const clientNamespaces = clientNamespacesForSuffix(suffix)
-  const allMessages = await getMessages()
-  const clientMessages = Object.fromEntries(
-    clientNamespaces.flatMap((namespace) =>
-      allMessages[namespace] ? [[namespace, allMessages[namespace]]] : [],
-    ),
-  )
 
   /** The three frame questions (suffix / standalone / contextual title) are
    * PURE string logic in `lib/shellFrame` - unit-tested there (a Server
@@ -118,7 +138,11 @@ export default async function LocaleLayout({
   const sessioned = Boolean(cookieJar.get('ppga_session')?.value)
 
   return (
-    <NextIntlClientProvider locale={locale} messages={clientMessages}>
+    <NextIntlClientProvider
+      locale={locale}
+      messages={clientMessages}
+      getMessageFallback={({ key, namespace }) => humanReadableFallback(key, namespace)}
+    >
       <Shell role={role} contextTitle={contextTitle} standalone={standalone} activeSection={suffix} xpSummary={xpSummary}>{children}</Shell>
       {!standalone && sessioned ? <IdleLogout /> : null}
     </NextIntlClientProvider>

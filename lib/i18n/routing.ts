@@ -28,6 +28,7 @@ export const routing = defineRouting({
     '/post-test': '/post-test',
     '/survey': '/survey',
     '/content': '/content',
+    '/gallery': '/gallery',
     '/course': '/course',
     '/course/[moduleKey]': '/course/[moduleKey]',
     '/course/[moduleKey]/chapter-test/[phase]': '/course/[moduleKey]/chapter-test/[phase]',

@@ -35,6 +35,25 @@ const LOGIN_CASES: unknown[] = [
   { password: 'ppga-test-2026' },
   { identifier: 123, password: 'ppga-test-2026' },
   { identifier: '64110000', password: 123 },
+  { identifier: '', password: '' },
+  { identifier: '   ', password: '        ' },
+  { identifier: 'A', password: 'short' },
+  { identifier: 'a b', password: 'short' },
+  { identifier: 'aa', password: '\u{1F600}'.repeat(8) },
+  { identifier: '\u{1F600}'.repeat(4), password: 'ppga-test-2026' },
+  { identifier: '64110000', password: '\u{1F600}'.repeat(71) + 'a' },
+  { identifier: '64110000', password: '\u{1F600}'.repeat(72) },
+  { identifier: '64110000', password: '\u{1F600}'.repeat(73) },
+  { identifier: [], password: 'ppga-test-2026' },
+  { identifier: ['a', 'b'], password: 'ppga-test-2026' },
+  { identifier: ['a', 'b', 'c', 'd'], password: 'ppga-test-2026' },
+  { identifier: Array(51).fill('a'), password: 'ppga-test-2026' },
+  { identifier: true, password: {} },
+  { identifier: '64110000', password: [] },
+  { identifier: '64110000', password: Array(9).fill('a') },
+  { identifier: '64110000', password: Array(73).fill('a') },
+  { identifier: undefined, password: undefined },
+  { identifier: 'a b', password: 'short', extra: true },
   null,
   [],
   'not-an-object',
@@ -52,6 +71,16 @@ const CHANGE_PASSWORD_CASES: unknown[] = [
   { newPassword: 'new-password-123' },
   { currentPassword: 1, newPassword: 'new-password-123' },
   { currentPassword: 'right-password-123', newPassword: null },
+  { currentPassword: '', newPassword: '' },
+  { currentPassword: '        ', newPassword: '        ' },
+  { currentPassword: 'short', newPassword: 'tiny' },
+  { currentPassword: '\u{1F600}'.repeat(71) + 'a', newPassword: '\u{1F600}'.repeat(72) },
+  { currentPassword: '\u{1F600}'.repeat(72), newPassword: '\u{1F600}'.repeat(73) },
+  { currentPassword: [], newPassword: 'new-password-123' },
+  { currentPassword: 'right-password-123', newPassword: Array(9).fill('a') },
+  { currentPassword: Array(73).fill('a'), newPassword: 'new-password-123' },
+  { currentPassword: 'short', newPassword: 'tiny', extra: 1 },
+  { currentPassword: 'right-password-123', newPassword: {} },
   null,
   [],
 ]
@@ -63,8 +92,8 @@ test('loginFormRules mirrors the server Zod schema rule-for-rule (success, paths
     expect(local.success, JSON.stringify(input)).toBe(zod.success)
     if (!zod.success && !local.success) {
       expect(issuePaths(local.error.issues)).toEqual(issuePaths(zod.error.issues))
-      expect(local.error.issues.map((issue) => issue.message).sort()).toEqual(
-        zod.error.issues.map((issue) => issue.message).sort(),
+      expect(local.error.issues.map((issue) => issue.message)).toEqual(
+        zod.error.issues.map((issue) => issue.message),
       )
     }
   }
@@ -91,8 +120,8 @@ test('changePasswordFormRules mirrors the server Zod schema rule-for-rule (succe
     expect(local.success, JSON.stringify(input)).toBe(zod.success)
     if (!zod.success && !local.success) {
       expect(issuePaths(local.error.issues)).toEqual(issuePaths(zod.error.issues))
-      expect(local.error.issues.map((issue) => issue.message).sort()).toEqual(
-        zod.error.issues.map((issue) => issue.message).sort(),
+      expect(local.error.issues.map((issue) => issue.message)).toEqual(
+        zod.error.issues.map((issue) => issue.message),
       )
     }
   }

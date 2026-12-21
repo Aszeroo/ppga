@@ -35,6 +35,15 @@ test('PageSkeleton reserves a status region with the route variant marker and bl
   expect(region.getAttribute('role')).toBeNull()
   expect(region.querySelectorAll('.ppg-skeleton-card')).toHaveLength(8)
   cleanup()
+
+  const panel = render(<PageSkeleton variant="panel" label="Loading snapshot" />)
+  const panelStatus = panel.getByRole('status', { name: 'Loading snapshot' })
+  expect(panelStatus.getAttribute('data-ppg-skeleton')).toBe('panel')
+  expect(panelStatus.className).toContain('ppg-panel')
+  expect(panelStatus.className).not.toContain('ppg-page-wrap')
+  expect(panelStatus.getAttribute('aria-busy')).toBe('true')
+  expect(panelStatus.querySelectorAll('.ppg-skeleton-card')).toHaveLength(5)
+  cleanup()
 })
 
 test('loading.tsx boundaries exist for the locale and the course route hierarchy', () => {
@@ -62,6 +71,12 @@ test('loading.tsx boundaries exist for the locale and the course route hierarchy
     expect(src).toContain('<PageSkeleton')
     expect(src).not.toMatch(/fallback=\{<p>\{t\('fallbackSuspense'\)\}<\/p>\}/)
   }
+  // The dashboard's outer + teacher-snapshot Suspense fallbacks are skeletons too.
+  const home = read('app/[locale]/page.tsx')
+  expect(home).toContain("<PageSkeleton variant=\"page\" label={t('fallbackSuspense')} />")
+  expect(home).toContain("<PageSkeleton variant=\"panel\" label={tHome('fallbackSuspense')} />")
+  expect(home).not.toContain("<div>{t('fallbackSuspense')}</div>")
+  expect(home).not.toContain("<p className=\"ppg-state-line\">{tHome('fallbackSuspense')}</p>")
 })
 
 test('CSS reserves main/footer space and defines the skeleton blocks without fixing the footer', () => {

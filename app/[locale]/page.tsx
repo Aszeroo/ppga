@@ -26,6 +26,7 @@ import { Badge } from '../../components/Badge'
 import { Icon, type IconName } from '../../components/Icon'
 import { RewardCelebration } from '../../components/RewardCelebration'
 import { StatusPill } from '../../components/StatusPill'
+import { PageSkeleton } from '../../components/Skeleton'
 
 /**
  * Ticket #8 dashboard (the home): the next action per state, always shown
@@ -556,7 +557,7 @@ async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
           </div>
         </section>
 
-        <Suspense fallback={<p className="ppg-state-line">{tHome('fallbackSuspense')}</p>}>
+        <Suspense fallback={<PageSkeleton variant="panel" label={tHome('fallbackSuspense')} />}>
           <TeacherSnapshot />
         </Suspense>
 
@@ -642,7 +643,7 @@ export default async function HomePage() {
   const profile = await readOwnProfile()
   const role = profile.status === 'ok' ? profile.row?.role : undefined
   return (
-    <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
+    <Suspense fallback={<PageSkeleton variant="page" label={t('fallbackSuspense')} />}>
       <>
         {role === 'learner' ? (
           <LearnerHub />
