@@ -73,26 +73,28 @@ export async function POST(req: NextRequest) {
   // and a single-add form (`{ student_id, full_name }`). Type/shape guards
   // prevent a non-string body from crashing the route; the client maxLength is
   // mirrored server-side.
+  const hasRoster = rosterText !== undefined && rosterText.trim() !== ''
+  const hasSingle = singleId !== undefined || singleName !== undefined
   if (
     (rosterText !== undefined && rosterText.length > 8192) ||
-    (singleId !== undefined && (singleId.length > 50 || singleName === undefined || singleName.length > 80)) ||
-    (!rosterText && (!singleId || !singleName))
+    (hasSingle && (singleId === undefined || singleId.length > 50 || singleName === undefined || singleName.length > 80)) ||
+    (!hasRoster && !hasSingle)
   ) {
     return NextResponse.json(
       { status: 'error', detail: 'invalid_input' },
       { status: 400 },
     )
   }
-  if (rosterText !== undefined && rosterText.trim() === '' && !singleId) {
+  if (rosterText !== undefined && rosterText.trim() === '' && !hasSingle) {
     return NextResponse.json({ status: 'empty', detail: 'empty', lines: [] } as ProvisionState)
   }
 
-  const existing = new Set(await existingHandles())
-  const lines = rosterText
+  const existing = new Set((await existingHandles()).map((handle) => handle.toLowerCase()))
+  const lines = hasRoster && rosterText !== undefined
     ? parseRoster(rosterText)
     : (() => {
-      const id = (singleId ?? '').toLowerCase()
-      const name = singleName ?? ''
+      const id = (singleId ?? '').trim().toLowerCase()
+      const name = (singleName ?? '').trim()
       const parsed = provisionLineSchema.safeParse({
         student_id: id,
         full_name: name,
@@ -108,15 +110,14 @@ export async function POST(req: NextRequest) {
   // side, the audit still records the rejected line's result.
   const results: ProvisionState['lines'] = []
   for (const line of lines) {
-    const isDuplicateAgainst = line.result !== 'malformed' && existing.has(line.student_id)
+    const isDuplicateAgainst = line.result !== 'malformed' && existing.has(line.student_id.toLowerCase())
     const verdict = line.result === 'malformed' ? 'malformed' : isDuplicateAgainst ? 'duplicate' : line.result
 
     if (verdict === 'malformed' || verdict === 'duplicate') {
       // Rejected line: no create. The audit write still happens (the report
       // stream proves every attempt) — the finalize RPC's null-target UPDATE is
       // a harmless 0-row UPDATE (no target given; gotrue never created anyone).
-      const audit = await provisionFinalizeViaRpc(null, line.student_id, line.full_name, verdict)
-      void audit
+      await provisionFinalizeViaRpc(null, line.student_id, line.full_name, verdict)
       results.push({
         student_id: line.student_id,
         full_name: line.full_name,
@@ -128,6 +129,9 @@ export async function POST(req: NextRequest) {
     const temp = genTempPassword()
     const created = await createUserViaAdminApi(line.student_id, line.full_name, temp)
     if (!created.ok) {
+      // A failed create is still an audited line outcome: record the rejected
+      // attempt with a null target (no account exists to finalize).
+      await provisionFinalizeViaRpc(null, line.student_id, line.full_name, 'malformed')
       results.push({ student_id: line.student_id, full_name: line.full_name, result: 'malformed' })
       continue
     }

@@ -159,7 +159,18 @@ async function CourseStageMap() {
             </p>
           ) : null}
           <StageMap stages={nodes} mapLabel={t('mapLabel')} />
-          <section className="ppg-work-card" data-ppg-final-test-state={finalTest ? 'present' : 'absent'}>
+          {/** LEARN-03/LEARN-05: the Final Test card itself is the link to the
+           * gated route (the labels follow the real reads: submitted /
+           * unlocked / locked); a locked route speaks its locked state itself,
+           * never a fake unlock. Survey + Pre-Test receipt stay one tap away. */}
+          <Link
+            className="ppg-work-card"
+            href="/post-test"
+            data-ppg-final-test-state={finalTest ? 'present' : 'absent'}
+            data-ppg-final-test-link="true"
+            data-ppg-link-state={closeLinks.finalTest}
+            aria-label={`${t('finalTest.title')}: ${finalTestLinkLabel}`}
+          >
             <h2 className="ppg-list-title">{t('finalTest.title')}</h2>
             {finalTest ? (
               <>
@@ -180,31 +191,22 @@ async function CourseStageMap() {
             ) : (
               <p className="ppg-card-text">{t('finalTest.unavailable')}</p>
             )}
-            {/** LEARN-03: the close objectives stay reachable from the map.
-             * The labels follow the real reads (submitted / unlocked / locked);
-             * a locked link still points at the gated route, which speaks the
-             * locked state itself, never a fake unlock. */}
-            <p className="ppg-card-text">
-              <Link
-                className="ppg-link"
-                href="/post-test"
-                data-ppg-final-test-link="true"
-                data-ppg-link-state={closeLinks.finalTest}
-              >
-                {finalTestLinkLabel}
-              </Link>
-            </p>
-            <p className="ppg-card-text">
-              <Link
-                className="ppg-link"
-                href="/survey"
-                data-ppg-survey-link="true"
-                data-ppg-link-state={closeLinks.survey}
-              >
-                {surveyLinkLabel}
-              </Link>
-            </p>
-          </section>
+            <span className="ppg-link">{finalTestLinkLabel}</span>
+          </Link>
+          <p className="ppg-card-text" data-ppg-hub="course-close-links">
+            <Link
+              className="ppg-link"
+              href="/survey"
+              data-ppg-survey-link="true"
+              data-ppg-link-state={closeLinks.survey}
+            >
+              {surveyLinkLabel}
+            </Link>
+            {' · '}
+            <Link className="ppg-link" href="/pre-test" data-ppg-pretest-link="true">
+              {t('finalTest.pretestLink')}
+            </Link>
+          </p>
         </>
       ) : null}
       {chapterData.status !== 'ok' && view.status === 'ok' ? (

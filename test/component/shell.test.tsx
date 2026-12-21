@@ -15,7 +15,9 @@ vi.mock('next/navigation', () => ({
   permanentRedirect: () => undefined,
 }) as never)
 
-import { render, cleanup } from '@testing-library/react'
+import { type ReactNode } from 'react'
+
+import { act, render, cleanup, fireEvent } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { afterEach, test, expect } from 'vitest'
 
@@ -58,22 +60,123 @@ test('MenuWrap collapse affordance carries its ARIA state + keyboard focus', () 
   cleanup()
 })
 
-test('MenuWrap toggle announces the OPEN state by aria-expanded, never hue-shift', () => {
-  const { getByRole } = render(
+const labels = {
+  menuLabel: thMessages.shell.menuLabel,
+  openLabel: thMessages.shell.menuOpenLabel,
+  closeLabel: thMessages.shell.menuCollapseLabel,
+}
+
+function renderDrawer(children?: ReactNode) {
+  return render(
     <NextIntlClientProvider locale="th" messages={thMessages}>
-      <MenuWrap
-        labels={{
-          menuLabel: thMessages.shell.menuLabel,
-          openLabel: thMessages.shell.menuOpenLabel,
-          closeLabel: thMessages.shell.menuCollapseLabel,
-        }}
-      >
-        <span>pixel</span>
+      <MenuWrap labels={labels}>
+        {children ?? (
+          <>
+            <button id="drawer-first" type="button">home</button>
+            <button id="drawer-last" type="button">course</button>
+          </>
+        )}
       </MenuWrap>
+      <button id="outside-control" type="button">outside</button>
     </NextIntlClientProvider>,
   )
-  const toggle = getByRole('button')
+}
+
+test('MenuWrap open state: aria-expanded, label, icon, focus move, and menu container id', () => {
+  const { getByRole } = renderDrawer()
+  const toggle = getByRole('button', { name: labels.menuLabel })
+  const menu = document.getElementById('ppg-nav-menu')
+  expect(menu).not.toBeNull()
+  expect(toggle.getAttribute('aria-controls')).toBe('ppg-nav-menu')
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(toggle.querySelector('[data-ppg-icon]')?.getAttribute('data-ppg-icon')).toBe('menu')
+
+  fireEvent.click(toggle)
+
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(toggle.getAttribute('aria-label')).toBe(labels.closeLabel)
+  expect(toggle.querySelector('[data-ppg-icon]')?.getAttribute('data-ppg-icon')).toBe('close')
+  expect(menu?.getAttribute('class')).toContain('ppg-nav-open')
+  // Focus moved into the menu (first menu item).
+  expect(document.activeElement?.id).toBe('drawer-first')
+  cleanup()
+})
+
+test('MenuWrap Escape closes the drawer and restores focus to the toggle', () => {
+  renderDrawer()
+  const toggle = document.getElementById('ppg-menu-toggle') as HTMLButtonElement
+  fireEvent.click(toggle)
+  expect(document.activeElement?.id).toBe('drawer-first')
+
+  fireEvent.keyDown(document, { key: 'Escape' })
+
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(toggle.getAttribute('aria-label')).toBe(labels.menuLabel)
+  expect(toggle.querySelector('[data-ppg-icon]')?.getAttribute('data-ppg-icon')).toBe('menu')
+  expect(document.getElementById('ppg-nav-menu')?.getAttribute('class')).not.toContain('ppg-nav-open')
+  expect(document.activeElement).toBe(toggle)
+  cleanup()
+})
+
+test('MenuWrap locks background scroll while open and restores the previous value', () => {
+  document.body.style.overflow = 'clip'
+  renderDrawer()
+  const toggle = document.getElementById('ppg-menu-toggle') as HTMLButtonElement
+
+  fireEvent.click(toggle)
+  expect(document.body.style.overflow).toBe('hidden')
+
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(document.body.style.overflow).toBe('clip')
+  document.body.style.overflow = ''
+  cleanup()
+})
+
+test('MenuWrap closes on an outside pointer press', () => {
+  renderDrawer()
+  const toggle = document.getElementById('ppg-menu-toggle') as HTMLButtonElement
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+
+  fireEvent.pointerDown(document.getElementById('outside-control')!)
+
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(document.body.style.overflow).toBe('')
+  cleanup()
+})
+
+test('MenuWrap closes when focus moves outside the drawer', () => {
+  renderDrawer()
+  const toggle = document.getElementById('ppg-menu-toggle') as HTMLButtonElement
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+
+  const outside = document.getElementById('outside-control') as HTMLButtonElement
+  act(() => outside.focus())
+
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  cleanup()
+})
+
+test('MenuWrap traps Tab between the toggle and the menu items', () => {
+  renderDrawer()
+  const toggle = document.getElementById('ppg-menu-toggle') as HTMLButtonElement
+  fireEvent.click(toggle)
+
+  const first = document.getElementById('drawer-first') as HTMLButtonElement
+  const last = document.getElementById('drawer-last') as HTMLButtonElement
+  expect(document.activeElement).toBe(first)
+
+  last.focus()
+  fireEvent.keyDown(document, { key: 'Tab' })
+  expect(document.activeElement).toBe(toggle)
+
+  fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+  expect(document.activeElement).toBe(last)
+
+  // Shift+Tab from the first menu item naturally reaches the toggle (the
+  // toggle precedes the menu section in DOM order); Shift+Tab from the
+  // toggle wraps back to the last item (asserted above).
   cleanup()
 })
 
@@ -146,4 +249,19 @@ test('shellFrame: the locale suffix, standalone screens and course context are p
   expect(hasCourseContext('course/module-08/module-08-lesson-01')).toBe(true)
   expect(hasCourseContext('')).toBe(false)
   expect(hasCourseContext('teacher/review')).toBe(false)
+})
+
+test('MenuWrap backdrop closes on click and does not let pointerdown fall through', () => {
+  renderDrawer()
+  const toggle = document.getElementById('ppg-menu-toggle') as HTMLButtonElement
+  fireEvent.click(toggle)
+  const backdrop = document.querySelector('[data-ppg-menu-backdrop]') as HTMLElement
+  expect(backdrop).toBeTruthy()
+
+  // pointerdown on the backdrop is left for the click handler (no click-through)
+  fireEvent.pointerDown(backdrop)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+
+  fireEvent.click(backdrop)
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
 })

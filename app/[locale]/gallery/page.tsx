@@ -222,7 +222,7 @@ export default function GalleryPage() {
          * server-side — this is the design-system demo).
          */}
         <section>
-          <nav aria-label={tShell('navLabel')} id="ppg-nav-menu-demo">
+          <nav aria-label={tShell('navLabel')}>
             <MenuWrap
               menuId="ppg-nav-menu-demo"
               toggleId="ppg-menu-toggle-demo"

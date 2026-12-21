@@ -333,12 +333,17 @@ async function LearnerHub() {
         explanation={action?.explanationKey ? tRaw(action.explanationKey, actionValues) : null}
         missionLink={missionLink}
       />
-      {/** LEARN-03: stable secondary access to the close objectives for a
-       * learner past the gate. The primary CTA stays the single `.ppg-cta`
-       * action; these links never replace it and never fake an unlock (the
-       * target routes enforce their own gates). */}
+      {/** LEARN-03/LEARN-05: stable secondary access to the close objectives
+       * AND the Pre-Test receipt for a learner past the gate — including a
+       * completed learner whose loop has no primary CTA left. The primary CTA
+       * stays the single `.ppg-cta` action; these links never replace it and
+       * never fake an unlock (the target routes enforce their own gates). */}
       {gate.status === 'ok' && (gate.submitted || gate.override) ? (
         <nav aria-label={t('loop.finalLinksLabel')} className="ppg-state-line" data-ppg-hub="final-links">
+          <Link className="ppg-link" href="/pre-test" data-ppg-pretest-link="true">
+            {t('loop.pretestLink')}
+          </Link>
+          {' · '}
           <Link className="ppg-link" href="/post-test" data-ppg-final-test-link="true">
             {t('loop.finalTestLink')}
           </Link>
@@ -545,14 +550,6 @@ async function StaffHome({ role }: { role: 'teacher' | 'admin' }) {
                 href: '/teacher/students',
                 icon: 'users',
                 title: tNav('students'),
-              }}
-            />
-            <StaffCard
-              card={{
-                key: 'review',
-                href: '/teacher/review',
-                icon: 'inbox',
-                title: tNav('reviewQueue'),
               }}
             />
           </div>

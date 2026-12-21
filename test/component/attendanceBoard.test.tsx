@@ -8,7 +8,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => undefined,
 }) as never)
 
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { afterEach, expect, test } from 'vitest'
 
@@ -22,7 +22,7 @@ const SESSION = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
 
 afterEach(() => cleanup())
 
-function renderBoard() {
+function renderBoard(overrides: Partial<Parameters<typeof AttendanceBoard>[0]> = {}) {
   return render(
     <NextIntlClientProvider locale="th" messages={thMessages}>
       <AttendanceBoard
@@ -47,6 +47,7 @@ function renderBoard() {
         chapters={[{ moduleKey: 'chapter-01', titleTh: 'บทที่ 1', titleEn: 'Chapter 1' }]}
         today="2026-11-20"
         locale="th"
+        {...overrides}
       />
     </NextIntlClientProvider>,
   )
@@ -164,4 +165,70 @@ test('the history table renders one row per saved session', () => {
   const { container } = renderBoard()
   expect(container.querySelectorAll('[data-ppg-attendance-history]')).toHaveLength(1)
   expect(container.querySelector('[data-ppg-attendance-save]')).not.toBeNull()
+})
+
+test('create controls live in a real form, chapter select starts on a placeholder, and missing chapter shows Thai copy', async () => {
+  const fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+  try {
+    const { container } = renderBoard()
+    const form = container.querySelector('form.ppg-attendance-create')
+    expect(form).not.toBeNull()
+    const chapter = container.querySelector('#attendance_chapter') as HTMLSelectElement
+    expect(chapter.value).toBe('')
+    const placeholder = chapter.querySelector('option[value=""]')
+    expect(placeholder?.textContent).toBe(thMessages.attendance.chapterPlaceholder)
+    expect(placeholder?.hasAttribute('disabled')).toBe(true)
+    const button = container.querySelector('[data-ppg-attendance-create]') as HTMLButtonElement
+    expect(button.type).toBe('submit')
+
+    fireEvent.submit(form!)
+    await waitFor(() => {
+      const error = container.querySelector('[role="alert"]')
+      expect(error?.textContent).toBe(thMessages.attendance.chapterRequired)
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('awarded behaviour points are locked in the UI and the preview matches the ledger', () => {
+  const { container } = renderBoard({
+    sessions: [{
+      id: SESSION,
+      module_key: 'chapter-01',
+      session_date: '2026-11-20',
+      label_th: 'บทที่ 1',
+      label_en: 'Chapter 1',
+      present_count: 1,
+      early_count: 1,
+      early_submission_count: 0,
+      behavior_total: 10,
+      xp_total: 25,
+      records: [{
+        learner_id: LEARNER_A,
+        present: true,
+        early_bird: true,
+        early_submission: false,
+        behavior_points: 10,
+        awarded: { present: true, early: true, earlySubmission: false, behavior: 10 },
+      }],
+    }],
+  })
+  const preview = container.querySelector('[data-ppg-attendance-xp]')?.textContent ?? ''
+  expect(preview).toContain('25 XP')
+  const behavior = container.querySelector(
+    `[data-ppg-attendance-behavior="${LEARNER_A}"]`,
+  ) as HTMLSelectElement
+  expect(behavior.value).toBe('10')
+  expect(behavior.disabled).toBe(true)
+  expect(behavior.getAttribute('data-ppg-attendance-behavior-locked')).toBe('true')
+  expect(container.textContent).toContain(thMessages.attendance.awardedNote)
+
+  // Un-ticking early-bird edits the record but keeps the earned +5 in the
+  // preview because the ledger award is never revoked.
+  const early = container.querySelector(`[data-ppg-attendance-early="${LEARNER_A}"]`) as HTMLInputElement
+  fireEvent.click(early)
+  expect(container.querySelector('[data-ppg-attendance-xp]')?.textContent).toContain('25 XP')
 })

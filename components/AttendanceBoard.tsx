@@ -7,14 +7,18 @@ import { useTranslations } from 'next-intl'
 
 import {
   ATTENDANCE_BEHAVIOR_VALUES,
+  attendanceErrorMessageKey,
   buildDraftRows,
+  isRealIsoDate,
   sessionXpPreview,
   toAttendancePayload,
   updateDraftRow,
   updateDraftRows,
   type AttendanceDraftRow,
+  type AttendanceErrorCode,
   type AttendanceSessionRow,
 } from '../lib/attendance'
+import { isDemoStudentId } from '../lib/demoAccounts'
 
 /**
  * PPGA #141 teacher attendance console.
@@ -57,6 +61,7 @@ export interface AttendanceBoardProps {
 
 interface MutationResponse {
   ok: boolean
+  code?: string
   detail?: string
   session_id?: string
   saved?: number
@@ -68,7 +73,6 @@ interface MutationResponse {
 
 export function AttendanceBoard({
   status,
-  detail,
   sessions,
   roster,
   chapters,
@@ -77,12 +81,22 @@ export function AttendanceBoard({
 }: AttendanceBoardProps) {
   const t = useTranslations('attendance')
   const router = useRouter()
+  const errorCopy = (code: string | undefined, fallback: string): string => {
+    if (!code) return fallback
+    const key = attendanceErrorMessageKey(code as AttendanceErrorCode)
+    const message = t(key as never)
+    return typeof message === 'string' && message && !message.startsWith('errors.')
+      ? message
+      : fallback
+  }
 
   const [selectedId, setSelectedId] = useState<string | null>(sessions[0]?.id ?? null)
   const [extraSessions, setExtraSessions] = useState<AttendanceSessionRow[]>([])
   const [draftOverrides, setDraftOverrides] = useState<Record<string, AttendanceDraftRow[]>>({})
   const [createDate, setCreateDate] = useState(today)
-  const [createChapter, setCreateChapter] = useState(chapters[0]?.moduleKey ?? '')
+  // Deliberately empty: the teacher must pick a chapter explicitly instead of
+  // silently creating a session for chapter-01.
+  const [createChapter, setCreateChapter] = useState('')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -171,16 +185,29 @@ export function AttendanceBoard({
   }
 
   async function createSession() {
-    if (creating || !createChapter) return
-    setCreating(true)
+    if (creating) return
     setCreateError('')
+    const date = createDate.trim()
+    if (!date) {
+      setCreateError(t('dateRequired'))
+      return
+    }
+    if (!isRealIsoDate(date)) {
+      setCreateError(t('dateInvalid'))
+      return
+    }
+    if (!createChapter) {
+      setCreateError(t('chapterRequired'))
+      return
+    }
+    setCreating(true)
     try {
       const response = await fetch('/api/teacher/attendance', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           action: 'create',
-          session_date: createDate,
+          session_date: date,
           module_key: createChapter,
           label_th: chapterTitle(createChapter),
           label_en: chapterTitle(createChapter),
@@ -188,7 +215,7 @@ export function AttendanceBoard({
       })
       const data = (await response.json().catch(() => ({}))) as MutationResponse
       if (!response.ok || data.ok !== true || !data.session_id) {
-        setCreateError(t('createError'))
+        setCreateError(errorCopy(data.code, t('createError')))
         return
       }
       setSelectedId(data.session_id)
@@ -233,7 +260,7 @@ export function AttendanceBoard({
       })
       const data = (await response.json().catch(() => ({}))) as MutationResponse
       if (!response.ok || data.ok !== true) {
-        setSaveError(t('saveError'))
+        setSaveError(errorCopy(data.code, t('saveError')))
         return
       }
       setSavedLine(
@@ -276,7 +303,6 @@ export function AttendanceBoard({
         </div>
         <div className="ppg-work-card">
           <p className="ppg-state-line" role="alert">{copy}</p>
-          {detail ? <p className="ppg-state-line">{detail}</p> : null}
         </div>
       </div>
     )
@@ -291,12 +317,20 @@ export function AttendanceBoard({
 
       <section aria-label={t('createTitle')} className="ppg-work-card">
         <h2 className="ppg-list-title">{t('createTitle')}</h2>
-        <div className="ppg-attendance-create">
+        <form
+          className="ppg-attendance-create"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault()
+            void createSession()
+          }}
+        >
           <div className="ppg-work-form">
             <label className="ppg-field-label" htmlFor="attendance_date">{t('dateLabel')}</label>
             <input
               className="ppg-input"
               id="attendance_date"
+              name="session_date"
               type="date"
               aria-label={t('dateLabel')}
               value={createDate}
@@ -310,10 +344,12 @@ export function AttendanceBoard({
             <select
               className="ppg-input"
               id="attendance_chapter"
+              name="module_key"
               value={createChapter}
               onChange={(event) => setCreateChapter(event.target.value)}
               required
             >
+              <option value="" disabled>{t('chapterPlaceholder')}</option>
               {chapters.map((chapter) => (
                 <option key={chapter.moduleKey} value={chapter.moduleKey}>
                   {locale === 'th' ? chapter.titleTh : chapter.titleEn}
@@ -322,15 +358,14 @@ export function AttendanceBoard({
             </select>
           </div>
           <button
-            type="button"
+            type="submit"
             className="ppg-cta"
-            onClick={createSession}
-            disabled={creating || !createChapter}
+            disabled={creating}
             data-ppg-attendance-create="true"
           >
             {creating ? t('creating') : t('createAction')}
           </button>
-        </div>
+        </form>
         {createError ? <p className="ppg-inline-error" role="alert">{createError}</p> : null}
       </section>
 
@@ -378,6 +413,7 @@ export function AttendanceBoard({
             {t('xpPreview', { xp: xpPreview })}
           </p>
         </div>
+        {selected ? <p className="ppg-state-line ppg-attendance-award-note">{t('awardedNote')}</p> : null}
 
         {!selected
           ? <p className="ppg-state-line">{t('selectSession')}</p>
@@ -420,7 +456,12 @@ export function AttendanceBoard({
                       <li className="ppg-attendance-row" key={row.learnerId} data-ppg-attendance-row={row.learnerId}>
                         <div className="ppg-attendance-identity">
                           <span className="ppg-attendance-name">{learner.fullName}</span>
-                          <span className="ppg-attendance-handle">{learner.studentId}</span>
+                          <span className="ppg-attendance-handle">
+                            {learner.studentId}
+                            {isDemoStudentId(learner.studentId)
+                              ? ` · ${t('testAccount')}`
+                              : null}
+                          </span>
                         </div>
                         <div className="ppg-attendance-controls">
                           <label className="ppg-attendance-toggle" htmlFor={`att_present_${row.learnerId}`}>
@@ -469,11 +510,13 @@ export function AttendanceBoard({
                               className="ppg-input ppg-attendance-select"
                               id={`att_behavior_${row.learnerId}`}
                               value={row.behaviorPoints}
+                              disabled={row.awarded.behavior > 0}
                               onChange={(event) =>
                                 patchRow(row.learnerId, {
                                   behaviorPoints: Number(event.target.value) as 0 | 5 | 10,
                                 })}
                               data-ppg-attendance-behavior={row.learnerId}
+                              data-ppg-attendance-behavior-locked={row.awarded.behavior > 0 ? 'true' : 'false'}
                             >
                               {ATTENDANCE_BEHAVIOR_VALUES.map((value) => (
                                 <option key={value} value={value}>
@@ -481,6 +524,9 @@ export function AttendanceBoard({
                                 </option>
                               ))}
                             </select>
+                            {row.awarded.behavior > 0
+                              ? <span className="ppg-attendance-locked">{t('behaviorLocked')}</span>
+                              : null}
                           </label>
                         </div>
                       </li>

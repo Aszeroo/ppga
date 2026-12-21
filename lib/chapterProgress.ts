@@ -69,6 +69,8 @@ export interface FinalTestProgress {
   best_score: number | null
   attempts: number
   instrument_version: string | null
+  /** The most recent submitted attempt timestamp (ISO), for staff summaries. */
+  last_submitted_at?: string | null
 }
 
 /** One raw `ppg_posttest_responses` row (the first attempt). */
@@ -208,12 +210,23 @@ export function buildFinalTestProgress(
     ...submittedRetries.map((r) => r.score).filter((s): s is number => s !== null),
   ]
   const first = submitted.length > 0 ? submitted[0]!.score : null
+  const submittedAt = [
+    ...submitted.map((r) => r.submitted_at),
+    ...submittedRetries.map((r) => r.submitted_at),
+  ].filter((value): value is string => typeof value === 'string' && value.length > 0)
+  const lastSubmittedAt =
+    submittedAt.length > 0
+      ? submittedAt.reduce((latest, current) =>
+          Date.parse(current) > Date.parse(latest) ? current : latest,
+        )
+      : null
   return {
     completed: submitted.length + submittedRetries.length > 0,
     first_score: first,
     best_score: scores.length > 0 ? Math.max(...scores) : null,
     attempts: submitted.length + submittedRetries.length,
     instrument_version: submitted.length > 0 ? submitted[0]!.instrument_version : null,
+    last_submitted_at: lastSubmittedAt,
   }
 }
 

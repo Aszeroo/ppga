@@ -5,6 +5,7 @@ import {
   usersPageSchema,
 } from '../../../../lib/sup/admin'
 import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
+import { adminStateHttpStatus } from '../../../../lib/admin/actionResult'
 
 /**
  * Ticket #6 user list: the admin console's roster, paginated (page-20, ordered
@@ -20,8 +21,10 @@ export async function GET(req: NextRequest) {
   const denied = gateStateResponse(gate)
   if (denied) return denied
 
+  const rawPage = new URL(req.url).searchParams.get('page')
+  const pageText = rawPage === null ? '0' : rawPage.trim()
   const parsed = usersPageSchema.safeParse({
-    page: Number(new URL(req.url).searchParams.get('page') ?? 0),
+    page: /^\d+$/.test(pageText) ? Number(pageText) : NaN,
   })
 
   if (!parsed.success) {
@@ -32,5 +35,5 @@ export async function GET(req: NextRequest) {
   }
 
   const state = await listUsersViaRpc(parsed.data.page)
-  return NextResponse.json(state)
+  return NextResponse.json(state, { status: adminStateHttpStatus(state.status) })
 }

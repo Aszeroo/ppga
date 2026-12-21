@@ -24,7 +24,9 @@ export interface InstrumentItemsProps {
   locale: string
   questionTag: (n: number) => string
   itemProgress: (n: number, total: number) => string
-  answerForQuestion: (n: number) => string
+  /** Fallback group label used only when an item has no prompt text. The
+   * radiogroup is normally named by the visible prompt via `aria-labelledby`. */
+  answerForQuestion?: (n: number) => string
   /** The id stem: `prettest` keeps the shipped `prettest_answer_item_<n>_<key>`
    * selector; the Final Test passes `posttest` for
    * `posttest_answer_item_<n>_<key>`. */
@@ -38,8 +40,10 @@ export interface InstrumentItemsProps {
  * choice rows stay identical, so the submit route and the server-side key are
  * unchanged.
  *
- * Accessibility: each item is one native `radiogroup` labelled by
- * `answerForQuestion(n)`; the native radios keep arrow-key semantics and the
+ * Accessibility: each item is one native `radiogroup` named by its visible
+ * question prompt (`aria-labelledby` pointing at the prompt's own paragraph),
+ * so a screen reader announces the actual question instead of a generic
+ * "answer N" label. The native radios keep arrow-key semantics and the
  * `required` flag, so the browser blocks the single submit until all 50 are
  * answered. The `<label>` wraps the whole row (44px touch target) and the
  * checked/focus treatment lives in `app/globals.css` behind `:has(...)`,
@@ -59,19 +63,22 @@ export function InstrumentItems({
       {items.map((item, i) => {
         const n = i + 1
         const choiceSet = locale === 'th' ? item.th.choices : item.en.choices
+        const promptText = locale === 'th' ? item.th.prompt : item.en.prompt
+        const promptId = `${answerIdPrefix}_question_${n}`
         return (
           <div key={item.id} className="ppg-instr-item">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--ppg-space-2)', flexWrap: 'wrap' }}>
               <Badge text={questionTag(n)} tone="neutral" />
               <Badge text={itemProgress(n, total)} tone="neutral" />
             </div>
-            <p className="ppg-sc-question">
-              {locale === 'th' ? item.th.prompt : item.en.prompt}
+            <p className="ppg-sc-question" id={promptId}>
+              {promptText}
             </p>
             <div
               className="ppg-sc-options"
               role="radiogroup"
-              aria-label={answerForQuestion(n)}
+              aria-labelledby={promptText.trim() ? promptId : undefined}
+              aria-label={promptText.trim() ? undefined : answerForQuestion?.(n)}
             >
               {Object.entries(choiceSet ?? {}).map(([key, text]) => {
                 const value = key.toUpperCase()

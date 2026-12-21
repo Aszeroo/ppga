@@ -34,16 +34,22 @@ async function HealthContent() {
       : result.status === 'error'
         ? { tone: 'error', label: t('statusDown') }
         : { tone: 'warning', label: t('statusNotConfigured') }
+  const copyKey =
+    result.status === 'ok'
+      ? 'connectivityOk'
+      : result.status === 'error'
+        ? 'connectivityError'
+        : 'connectivityNotConfigured'
   return (
-    <div className="ppg-page-wrap">
+    <div className="ppg-page-wrap" data-ppg-health="true">
       <div className="ppg-work-head">
         <h1 className="ppg-heading ppg-heading-text ppg-work-head-title">{t('systemTitle')}</h1>
         <p className="ppg-work-head-sub">{t('systemSub')}</p>
         <StatusPill tone={pill.tone} label={pill.label} />
       </div>
       <section aria-label={t('systemTitle')} className="ppg-work-card">
-        <p className="ppg-state-line">{t('connectivity')} {result.status}</p>
-        {result.detail ? <p className="ppg-state-line">{t('detail')} {result.detail}</p> : null}
+        <p className="ppg-state-line" role="status">{t(copyKey)}</p>
+        <p className="ppg-card-text">{t('privacyNote')}</p>
       </section>
     </div>
   )

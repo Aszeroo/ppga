@@ -684,6 +684,11 @@ body {
 .ppg-menu-toggle {
   font-family: var(--font-ppg-body);
   font-size: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
   padding: 6px 12px;
   border-width: 3px;
   border-style: solid;
@@ -723,6 +728,10 @@ body {
 .ppg-logout-chip {
   font-family: var(--font-ppg-body);
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
   background-color: var(--ppg-gold);
   border-width: 2px;
   border-style: solid;
@@ -799,6 +808,10 @@ body {
 :where(.ppg-button, .ppg-cta, .ppg-menu-toggle, .ppg-nav-pill, .ppg-logout-chip) {
   cursor: pointer;
   touch-action: manipulation;
+}
+
+.ppg-button {
+  min-height: 44px;
 }
 
 .ppg-cta {

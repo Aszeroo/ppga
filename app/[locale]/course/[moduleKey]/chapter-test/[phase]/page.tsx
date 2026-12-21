@@ -137,7 +137,9 @@ async function TestScreen({
                   <Badge text={t('questionTag', { n: String(q.order_index) })} tone="neutral" />
                   <Badge text={t('itemProgress', { n: String(index + 1), total: String(total) })} tone="neutral" />
                 </div>
-                <p className="ppg-sc-question">{pick(locale, q.prompt_th, q.prompt_en)}</p>
+                <p className="ppg-sc-question" id={`chapter_${phase}_question_${q.order_index}`}>
+                  {pick(locale, q.prompt_th, q.prompt_en)}
+                </p>
                 {feedbackByOrder.has(q.order_index) ? (
                   <p className="ppg-card-text">
                     {t('yourAnswer')}: {feedbackByOrder.get(q.order_index)?.chosen || t('notAnswered')} ·{' '}
@@ -145,7 +147,11 @@ async function TestScreen({
                   </p>
                 ) : null}
                 {showForm ? (
-                  <div className="ppg-sc-options">
+                  <div
+                    className="ppg-sc-options"
+                    role="radiogroup"
+                    aria-labelledby={`chapter_${phase}_question_${q.order_index}`}
+                  >
                     {(q.options ?? []).map((option) => (
                       <label key={option.option_key} className="ppg-instr-opt">
                         <input

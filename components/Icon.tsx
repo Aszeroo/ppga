@@ -27,6 +27,7 @@ export type IconName =
   | 'cap'
   | 'globe'
   | 'menu'
+  | 'close'
   | 'check'
   | 'play'
   | 'lock'
@@ -67,6 +68,7 @@ const PATHS: Record<IconName, string> = {
   cap: 'M2 9l10-5 10 5-10 5zM6 12v4c0 2 3 3 6 3s6-1 6-3v-4',
   globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   menu: 'M4 7h16M4 12h16M4 17h16',
+  close: 'M6 6l12 12M18 6L6 18',
   check: 'M4 12l5 5L20 6',
   play: 'M8 4l12 8-12 8z',
   lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',

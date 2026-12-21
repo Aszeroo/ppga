@@ -115,6 +115,20 @@ export async function submitForm(
   // again yields `[[data-ppg-...]]` — an invalid CSS selector the browser
   // never resolves (the suite's own first live round caught it).
   await page.locator(formAttr).locator('button[type=submit]').click()
+  // ADMIN-04: admin forms confirm inline (an accessible in-form step, never a
+  // blocking window.confirm). If the click armed that step, click its confirm
+  // button; if the request is already in flight, the response wins the race.
+  const confirmButton = page.locator(`${formAttr} [data-ppg-confirm-submit]`)
+  const next = await Promise.race([
+    response.then(() => 'response' as const),
+    confirmButton
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => 'confirm' as const)
+      .catch(() => 'timeout' as const),
+  ])
+  if (next === 'confirm') {
+    await confirmButton.click()
+  }
   const landed = await response
   await page.waitForLoadState()
   let body: Record<string, unknown>

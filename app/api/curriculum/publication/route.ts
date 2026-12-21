@@ -7,6 +7,7 @@ import {
   togglePublicationViaRpc,
 } from '../../../../lib/sup/curriculum'
 import { callerRoleGate, gateFailureResponse } from '../../../../lib/sup/roleGate'
+import { adminMutationHttpStatus } from '../../../../lib/admin/actionResult'
 
 import { z } from 'zod'
 
@@ -40,26 +41,17 @@ export async function POST(req: NextRequest) {
   if (denied) return denied
 
   const ct = req.headers.get('content-type') ?? ''
-  let body: { target_key?: string | null; new_state?: string | null }
-  // The console's toggle form posts form-encoded (the native submit); a
-  // later bulk UI may post JSON; both ride the same RPC gate.
+  let body: unknown
+  // JSON callers send the exact schema shape (strict validation catches extra
+  // fields); native form submissions build the schema object from FormData.
   if (ct.includes('application/json')) {
-    const raw = await req.json().catch(() => null)
-    body = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as typeof body) : {}
+    body = await req.json().catch(() => null)
   } else {
-    const form = await req
-      .formData()
-      .catch(() => new FormData() as never)
-    body = {
-      target_key: form.get('target_key') as string | null,
-      new_state: form.get('new_state') as string | null,
-    }
+    const form = await req.formData().catch(() => new FormData() as never)
+    body = { target_key: form.get('target_key'), new_state: form.get('new_state') }
   }
 
-  const parsed = publicationFormSchema.safeParse({
-    target_key: body.target_key ?? undefined,
-    new_state: body.new_state ?? undefined,
-  })
+  const parsed = publicationFormSchema.safeParse(body)
 
   if (!parsed.success) {
     return NextResponse.json(
@@ -72,5 +64,5 @@ export async function POST(req: NextRequest) {
     parsed.data.target_key,
     parsed.data.new_state,
   )
-  return NextResponse.json(result)
+  return NextResponse.json(result, { status: adminMutationHttpStatus(result) })
 }

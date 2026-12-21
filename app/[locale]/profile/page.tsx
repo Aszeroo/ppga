@@ -65,7 +65,7 @@ async function ProfileContent() {
               {row.full_name || t('heroTitle')}
             </h1>
             <p className="ppg-card-text">
-              {t('heroTitle')}: {t('enrolled')}, {row.student_id}
+              {t('enrolled')} · {row.student_id}
             </p>
             <p style={{ display: 'flex', gap: 'var(--ppg-space-2)', flexWrap: 'wrap' }}>
               <Badge
@@ -75,6 +75,30 @@ async function ProfileContent() {
             </p>
           </div>
         </div>
+      ) : null}
+      {state.status === 'ok' && row && row.role === 'learner' ? (
+        <section
+          className="ppg-status-card ppg-strip-top"
+          data-ppg-profile-documents="true"
+          aria-label={t('documentsLabel')}
+        >
+          <h2 className="ppg-status-card-title">{t('documentsLabel')}</h2>
+          <p className="ppg-hero-cta-row">
+            <Link className="ppg-link" href="/pre-test" data-ppg-pretest-link="true">
+              {t('documentsPretest')}
+            </Link>
+          </p>
+          <p className="ppg-hero-cta-row">
+            <Link className="ppg-link" href="/post-test" data-ppg-final-test-link="true">
+              {t('documentsFinalTest')}
+            </Link>
+          </p>
+          <p className="ppg-hero-cta-row">
+            <Link className="ppg-link" href="/survey" data-ppg-survey-link="true">
+              {t('documentsSurvey')}
+            </Link>
+          </p>
+        </section>
       ) : null}
       {state.status === 'ok' && row ? (
         <div className="ppg-status-card ppg-strip-top">
@@ -93,7 +117,7 @@ async function ProfileContent() {
               <dd>{ts(ROLE_COPY[row.role])}</dd>
             </div>
             <div className="ppg-account-row">
-              <dt>{tAdmin('users.studentId')}</dt>
+              <dt>{t('accountId')}</dt>
               <dd>{row.student_id}</dd>
             </div>
           </dl>
@@ -105,10 +129,10 @@ async function ProfileContent() {
           </p>
         </div>
       ) : null}
-      {state.status === 'empty' ? <p className="ppg-state-line">{t('states.empty')} {state.detail}</p> : null}
-      {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')} {state.detail}</p> : null}
+      {state.status === 'empty' ? <p className="ppg-state-line">{t('states.empty')}</p> : null}
+      {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')}</p> : null}
+      {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')}</p> : null}
+      {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')}</p> : null}
     </section>
   )
 }

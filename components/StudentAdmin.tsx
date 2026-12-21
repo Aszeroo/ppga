@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useId, useMemo, useState } from 'react'
+import {useCallback, useId, useMemo, useRef, useState} from 'react'
 
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
@@ -12,6 +12,19 @@ import {
   type LearnerRow,
 } from '../lib/provision/studentAdmin'
 import type { ProvisionLine, ProvisionState } from '../lib/sup/provision'
+import {
+  ROSTER_MAX_CHARS,
+  previewRoster,
+  previewSingle,
+  type ProvisionPreviewCounts,
+} from '../lib/provision/preview'
+
+interface AddPending {
+  kind: 'roster' | 'single'
+  body: { roster?: string; student_id?: string; full_name?: string }
+  lines: ProvisionLine[]
+  counts: ProvisionPreviewCounts
+}
 
 type LearnerListStatus = 'ok' | 'empty' | 'denied' | 'unauthorized' | 'not-configured' | 'error'
 
@@ -58,9 +71,10 @@ const DETAIL_KEYS: Record<string, string> = {
   'not-configured': 'states.notConfigured',
 }
 
-export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
+export function StudentAdmin({ rows, status }: StudentAdminProps) {
   const t = useTranslations('studentAdmin')
   const tProv = useTranslations('admin.provisioning')
+  const tProvErrors = useTranslations('admin.errors')
   const router = useRouter()
 
   const [query, setQuery] = useState('')
@@ -72,8 +86,24 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
 
   // Add block
   const [addBusy, setAddBusy] = useState(false)
+  const addInFlightRef = useRef(false)
   const [addError, setAddError] = useState('')
   const [report, setReport] = useState<ProvisionLine[] | undefined>(undefined)
+  const [rosterText, setRosterText] = useState('')
+  const [addStudentId, setAddStudentId] = useState('')
+  const [addFullName, setAddFullName] = useState('')
+  const [addSucceeded, setAddSucceeded] = useState(false)
+  const [addPending, setAddPending] = useState<AddPending | null>(null)
+
+  const existingHandles = useMemo(() => rows.map((row) => row.student_id), [rows])
+  const rosterPreview = useMemo(
+    () => previewRoster(rosterText, existingHandles),
+    [rosterText, existingHandles],
+  )
+  const singlePreview = useMemo(
+    () => previewSingle(addStudentId, addFullName, existingHandles),
+    [addStudentId, addFullName, existingHandles],
+  )
 
   // Edit fields
   const [editName, setEditName] = useState('')
@@ -137,51 +167,107 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
       },
     ) => {
       event.preventDefault()
+      if (addBusy) return
       const form = new FormData(event.currentTarget)
-      const kind = form.get('ppg_provision_kind') ?? 'roster'
-      const roster = String(form.get('roster') ?? '')
-      const studentId = String(form.get('student_id') ?? '')
-      const fullName = String(form.get('full_name') ?? '')
+      const kind = String(form.get('ppg_provision_kind') ?? 'roster')
 
-      if (kind === 'roster' && roster.trim() === '') {
-        setAddError(tProv('states.empty'))
-        setReport([])
+      if (kind === 'roster') {
+        if (rosterText.trim() === '') {
+          setAddError(tProv('states.empty'))
+          setReport([])
+          setAddSucceeded(false)
+          setAddPending(null)
+          return
+        }
+        if (rosterPreview.tooLong) {
+          setAddError(tProv('tooLong'))
+          setReport([])
+          setAddSucceeded(false)
+          setAddPending(null)
+          return
+        }
+        if (rosterPreview.lines.length === 0) {
+          setAddError(tProv('states.empty'))
+          setReport([])
+          setAddSucceeded(false)
+          setAddPending(null)
+          return
+        }
+        setAddError('')
+        setReport(undefined)
+        setAddSucceeded(false)
+        setAddPending({
+          kind: 'roster',
+          body: { roster: rosterText },
+          lines: rosterPreview.lines,
+          counts: rosterPreview.counts,
+        })
         return
       }
-      if (kind === 'single' && (studentId.trim() === '' || fullName.trim() === '')) {
-        setAddError(tProv('states.error'))
+
+      if (addStudentId.trim() === '' || addFullName.trim() === '') {
+        setAddError(tProvErrors('invalidInput'))
         setReport([])
+        setAddSucceeded(false)
+        setAddPending(null)
         return
       }
+      if (singlePreview.line.result === 'malformed') {
+        setAddError(tProvErrors('invalidInput'))
+        setReport([])
+        setAddSucceeded(false)
+        setAddPending(null)
+        return
+      }
+      setAddError('')
+      setReport(undefined)
+      setAddSucceeded(false)
+      setAddPending({
+        kind: 'single',
+        body: { student_id: addStudentId.trim(), full_name: addFullName.trim() },
+        lines: singlePreview.lines,
+        counts: singlePreview.counts,
+      })
+    },
+    [addBusy, addFullName, addStudentId, rosterPreview, rosterText, singlePreview, tProv, tProvErrors],
+  )
 
+  const executeAdd = useCallback(
+    async (confirm: AddPending) => {
+      if (addInFlightRef.current) return
+      addInFlightRef.current = true
       setAddBusy(true)
       setAddError('')
-      const body = kind === 'roster' ? { roster } : { student_id: studentId, full_name: fullName }
-      fetch('/api/admin/provision', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-        .then(async (response) => {
-          const state = (await response.json()) as ProvisionState
-          setReport(state.lines)
-          if (state.status === 'ok' || state.status === 'empty') {
-            setStatusLine('')
-            if (state.status === 'ok') router.refresh()
-          } else {
-            const stateKey =
-              state.status === 'not-configured'
-                ? 'notConfigured'
-                : state.status === 'error'
-                  ? 'error'
-                  : state.status === 'denied'
-                    ? 'denied'
-                    : 'unauthorized'
-            setAddError(tProv(`states.${stateKey}`))
-          }
+      try {
+        const response = await fetch('/api/admin/provision', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(confirm.body),
         })
-        .catch(() => setAddError(t('errors.failed')))
-        .finally(() => setAddBusy(false))
+        const state = (await response.json()) as ProvisionState
+        setReport(state.lines)
+        setAddSucceeded(state.status === 'ok')
+        if (state.status === 'ok' || state.status === 'empty') {
+          setStatusLine('')
+          if (state.status === 'ok') router.refresh()
+        } else {
+          const stateKey =
+            state.status === 'not-configured'
+              ? 'notConfigured'
+              : state.status === 'error'
+                ? 'error'
+                : state.status === 'denied'
+                  ? 'denied'
+                  : 'unauthorized'
+          setAddError(tProv(`states.${stateKey}`))
+        }
+      } catch {
+        setAddError(t('errors.failed'))
+      } finally {
+        addInFlightRef.current = false
+        setAddBusy(false)
+        setAddPending(null)
+      }
     },
     [router, t, tProv],
   )
@@ -301,7 +387,6 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
         </div>
         <div className="ppg-work-card">
           <p className="ppg-state-line" role="alert">{copy}</p>
-          {detail ? <p className="ppg-state-line">{detail}</p> : null}
         </div>
       </div>
     )
@@ -320,6 +405,10 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
       <section aria-label={t('addTitle')} className="ppg-work-card">
         <h2 className="ppg-list-title">{t('addTitle')}</h2>
         <p className="ppg-mission-note">{t('addIntro')}</p>
+        <p className="ppg-card-text">{tProv('help')}</p>
+        <p className="ppg-state-line">
+          <strong>{tProv('templateLabel')}:</strong> {tProv('template')}
+        </p>
         <div className="ppg-student-add-grid">
           <form
             method="post"
@@ -335,11 +424,49 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
               name="roster"
               required
               placeholder={tProv('placeholder')}
-              maxLength={8192}
+              value={rosterText}
+              onChange={(event) => {
+                setRosterText(event.target.value)
+                if (addPending) setAddPending(null)
+              }}
+              aria-describedby="student_admin_roster_counter"
+              aria-invalid={rosterPreview.tooLong ? true : undefined}
             />
             <input type="hidden" name="ppg_provision_kind" value="roster" />
+            <p id="student_admin_roster_counter" className="ppg-state-line ppg-field-hint" aria-live="polite">
+              {tProv('charCount', { count: rosterPreview.charCount, max: ROSTER_MAX_CHARS })}
+            </p>
+            {rosterPreview.tooLong ? (
+              <p className="ppg-state-line ppg-inline-error" role="alert">{tProv('tooLong')}</p>
+            ) : null}
+            {rosterText.trim() !== '' ? (
+              <div className="ppg-provision-preview" data-ppg-provision-preview="roster" aria-live="polite">
+                <p className="ppg-state-line" data-ppg-provision-preview-summary="roster">
+                  {tProv('previewSummary', {
+                    valid: rosterPreview.counts.create,
+                    duplicate: rosterPreview.counts.duplicate,
+                    invalid: rosterPreview.counts.malformed,
+                  })}
+                </p>
+                <ul className="ppg-provision-lines">
+                  {rosterPreview.lines.map((line, index) => (
+                    <li
+                      className="ppg-provision-line"
+                      data-ppg-provision-line-status={line.result}
+                      key={`${line.student_id}-${line.result}-${index}`}
+                    >
+                      <span className="ppg-provision-line-id">{line.student_id || '—'}</span>
+                      <span className="ppg-provision-line-name">{line.full_name || '—'}</span>
+                      <span className="ppg-provision-line-status">
+                        {tProv(`previewLine.${line.result}`)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <button className="ppg-btn-secondary" type="submit" disabled={addBusy}>
-              {tProv('submit')}
+              {tProv('submitRoster')}
             </button>
           </form>
           <form
@@ -358,6 +485,11 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
               minLength={3}
               maxLength={50}
               autoComplete="off"
+              value={addStudentId}
+              onChange={(event) => {
+                setAddStudentId(event.target.value)
+                if (addPending) setAddPending(null)
+              }}
             />
             <label className="ppg-field-label" htmlFor="student_admin_full_name">{t('fullNameLabel')}</label>
             <input
@@ -367,29 +499,132 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
               required
               minLength={1}
               maxLength={80}
+              autoComplete="off"
+              value={addFullName}
+              onChange={(event) => {
+                setAddFullName(event.target.value)
+                if (addPending) setAddPending(null)
+              }}
             />
             <input type="hidden" name="ppg_provision_kind" value="single" />
+            {addStudentId.trim() !== '' || addFullName.trim() !== '' ? (
+              <div className="ppg-provision-preview" data-ppg-provision-preview="single" aria-live="polite">
+                <p className="ppg-state-line" data-ppg-provision-preview-summary="single">
+                  {tProv('previewSummary', {
+                    valid: singlePreview.counts.create,
+                    duplicate: singlePreview.counts.duplicate,
+                    invalid: singlePreview.counts.malformed,
+                  })}
+                </p>
+                <ul className="ppg-provision-lines">
+                  {singlePreview.lines.map((line, index) => (
+                    <li
+                      className="ppg-provision-line"
+                      data-ppg-provision-line-status={line.result}
+                      key={`${line.student_id}-${line.result}-${index}`}
+                    >
+                      <span className="ppg-provision-line-id">{line.student_id || '—'}</span>
+                      <span className="ppg-provision-line-name">{line.full_name || '—'}</span>
+                      <span className="ppg-provision-line-status">
+                        {tProv(`previewLine.${line.result}`)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <button className="ppg-btn-secondary" type="submit" disabled={addBusy}>
-              {tProv('submit')}
+              {tProv('submitSingle')}
             </button>
           </form>
         </div>
         {addBusy ? <p className="ppg-state-line" role="status">{t('addBusy')}</p> : null}
         {addError ? <p className="ppg-inline-error" role="alert">{addError}</p> : null}
+        {addPending ? (
+          <section
+            aria-label={tProv('confirmTitle')}
+            role="group"
+            className="ppg-provision-confirm"
+            data-ppg-provision-confirm={addPending.kind}
+          >
+            <h3 className="ppg-list-title">{tProv('confirmTitle')}</h3>
+            <p className="ppg-card-text">
+              {tProv('confirmSummary', {
+                create: addPending.counts.create,
+                duplicate: addPending.counts.duplicate,
+                malformed: addPending.counts.malformed,
+              })}
+            </p>
+            <ul className="ppg-provision-lines">
+              {addPending.lines.map((line, index) => (
+                <li
+                  className="ppg-provision-line"
+                  data-ppg-provision-line-status={line.result}
+                  key={`${line.student_id}-${line.result}-${index}`}
+                >
+                  <span className="ppg-provision-line-id">{line.student_id || '—'}</span>
+                  <span className="ppg-provision-line-name">{line.full_name || '—'}</span>
+                  <span className="ppg-provision-line-status">
+                    {tProv(`previewLine.${line.result}`)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="ppg-dialog-actions">
+              <button
+                type="button"
+                className="ppg-btn-secondary"
+                onClick={() => setAddPending(null)}
+                disabled={addBusy}
+              >
+                {tProv('cancel')}
+              </button>
+              <button
+                type="button"
+                className="ppg-btn-secondary"
+                onClick={() => void executeAdd(addPending)}
+                disabled={addBusy}
+              >
+                {addBusy ? t('addBusy') : tProv('confirmCreate')}
+              </button>
+            </div>
+          </section>
+        ) : null}
         {report ? (
           <section aria-label={tProv('report')} className="ppg-student-report">
             <h3 className="ppg-list-title">{tProv('report')}</h3>
             {report.length === 0 ? <p className="ppg-state-line">{tProv('states.empty')}</p> : null}
             <div className="ppg-board-list">
-              {report.map((line) => (
-                <p className="ppg-board-item" key={`${line.student_id}-${line.result}`}>
+              {report.map((line, index) => (
+                <p className="ppg-board-item" key={`${line.student_id}-${line.result}-${index}`}>
                   {line.student_id} - {line.full_name} ({tProv(`line.${line.result}`)})
-                  {line.result === 'created' && line.temp_password
-                    ? `; ${tProv('handout')} ${line.temp_password}`
-                    : ''}
                 </p>
               ))}
             </div>
+          </section>
+        ) : null}
+        {addSucceeded && report && report.some((line) => line.result === 'created' && line.temp_password) ? (
+          <section
+            aria-label={tProv('handoutTitle')}
+            className="ppg-provision-handout"
+            data-ppg-provision-handout="true"
+          >
+            <h3 className="ppg-list-title">{tProv('handoutTitle')}</h3>
+            <p className="ppg-card-text">{tProv('handoutHint')}</p>
+            <ul className="ppg-provision-lines">
+              {report
+                .filter((line) => line.result === 'created' && Boolean(line.temp_password))
+                .map((line, index) => (
+                  <li className="ppg-provision-handout-row" key={`${line.student_id}-${index}`}>
+                    <span>
+                      {line.student_id} — {line.full_name}
+                    </span>
+                    <strong className="ppg-temp-password" data-ppg-temp-password="true">
+                      {line.temp_password}
+                    </strong>
+                  </li>
+                ))}
+            </ul>
           </section>
         ) : null}
       </section>

@@ -6,6 +6,7 @@ import {
   roleChangeFormSchema,
 } from '../../../../lib/sup/admin'
 import { callerRoleGate, gateFailureResponse } from '../../../../lib/sup/roleGate'
+import { adminMutationHttpStatus } from '../../../../lib/admin/actionResult'
 
 /**
  * Ticket #6 role-change: the admin console writes someone else's profile role
@@ -28,26 +29,17 @@ export async function POST(req: NextRequest) {
   if (denied) return denied
 
   const ct = req.headers.get('content-type') ?? ''
-  let body: { target_id?: string | null; new_role?: string | null }
-  // The console's role-change form posts form-encoded (the native submit); the
-  // later export UIs may post JSON; both ride the same RPC gate.
+  let body: unknown
+  // JSON callers send the exact schema shape (strict validation catches extra
+  // fields); native form submissions build the schema object from FormData.
   if (ct.includes('application/json')) {
-    const raw = await req.json().catch(() => null)
-    body = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as typeof body) : {}
+    body = await req.json().catch(() => null)
   } else {
-    const form = await req
-      .formData()
-      .catch(() => new FormData() as never)
-    body = {
-      target_id: form.get('target_id') as string | null,
-      new_role: form.get('new_role') as string | null,
-    }
+    const form = await req.formData().catch(() => new FormData() as never)
+    body = { target_id: form.get('target_id'), new_role: form.get('new_role') }
   }
 
-  const parsed = roleChangeFormSchema.safeParse({
-    target_id: body.target_id ?? undefined,
-    new_role: body.new_role ?? undefined,
-  })
+  const parsed = roleChangeFormSchema.safeParse(body)
 
   if (!parsed.success) {
     return NextResponse.json(
@@ -60,5 +52,5 @@ export async function POST(req: NextRequest) {
     parsed.data.target_id,
     parsed.data.new_role,
   )
-  return NextResponse.json(result)
+  return NextResponse.json(result, { status: adminMutationHttpStatus(result) })
 }

@@ -50,6 +50,11 @@ export interface LessonPlayerProps {
   /** Only a learner may claim +20; staff can read the lesson but see no
    * claim control. */
   claimable: boolean
+  /** LEARN-05 (D2): the lesson's chapter/module is already completed, so the
+   * +20 read reward is not claimable retroactively. The player states the
+   * closed policy instead of offering a button; an existing ledger row still
+   * shows "already claimed". */
+  readClosed?: boolean
 }
 
 interface Feedback {
@@ -110,7 +115,7 @@ function StepKindIcon({ kind }: { kind: LessonStep['kind'] }) {
   )
 }
 
-export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable }: LessonPlayerProps) {
+export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable, readClosed = false }: LessonPlayerProps) {
   const t = useTranslations('lessonPlayer')
   const router = useRouter()
   const [index, setIndex] = useState(0)
@@ -120,6 +125,7 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable 
   const [pending, setPending] = useState(false)
   const [readState, setReadState] = useState<LessonReadClaimState>(() => initialLessonReadState(readAwarded))
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const activeStepRef = useRef<HTMLButtonElement>(null)
   const mounted = useRef(false)
 
   const safeIndex = Math.min(index, Math.max(steps.length - 1, 0))
@@ -134,6 +140,23 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable 
       return
     }
     headingRef.current?.focus()
+  }, [safeIndex])
+
+  const scrollMounted = useRef(false)
+  useEffect(() => {
+    // On the mobile chip row keep the active step visible inside its own
+    // horizontal scroller. Skip the initial mount (never scroll the page on
+    // hydration) and the desktop sticky index (no horizontal scroller).
+    if (!scrollMounted.current) {
+      scrollMounted.current = true
+      return
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
+        window.matchMedia('(min-width: 1024px)').matches) return
+    const active = activeStepRef.current
+    if (active && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
+    }
   }, [safeIndex])
 
   if (!step) return null
@@ -254,8 +277,10 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable 
             {steps.map((entry, entryIndex) => (
               <li key={entry.orderIndex}>
                 <button
+                  ref={entryIndex === safeIndex ? activeStepRef : undefined}
                   type="button"
                   className="ppg-step-index-item"
+                  aria-label={`${t('stepOf', { current: entryIndex + 1, total: steps.length })} · ${t(`kind.${entry.kind}`)}`}
                   aria-current={entryIndex === safeIndex ? 'step' : undefined}
                   onClick={() => setIndex(entryIndex)}
                 >
@@ -289,30 +314,39 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable 
 
             {step.kind === 'summary' && claimable
               ? (
-                <div className="ppg-read-claim" data-ppg-read-claim={readState}>
-                  {readState !== 'awarded' && readState !== 'already'
+                <div
+                  className="ppg-read-claim"
+                  data-ppg-read-claim={readClosed && readState !== 'awarded' && readState !== 'already' ? 'closed' : readState}
+                >
+                  {readClosed && readState !== 'awarded' && readState !== 'already'
                     ? (
-                      <>
-                        <button
-                          type="button"
-                          className="ppg-cta"
-                          onClick={claimRead}
-                          disabled={readState === 'pending'}
-                          data-ppg-cta="lesson-read"
-                          data-ppg-read-button="true"
-                        >
-                          {t(`readClaim.${lessonReadCopyKey(readState)}`)}
-                        </button>
-                        {readState === 'error'
-                          ? <p role="alert" className="ppg-mini-feedback-explain">{t('readClaim.error')}</p>
-                          : null}
-                      </>
-                    )
-                    : (
-                      <p role="status" aria-live="polite" className="ppg-read-claim-state" data-ppg-read-state={readState}>
-                        {t(`readClaim.${lessonReadCopyKey(readState)}`)}
+                      <p role="status" aria-live="polite" className="ppg-read-claim-state" data-ppg-read-state="closed">
+                        {t('readClaim.closed')}
                       </p>
-                    )}
+                    )
+                    : readState !== 'awarded' && readState !== 'already'
+                      ? (
+                        <>
+                          <button
+                            type="button"
+                            className="ppg-cta"
+                            onClick={claimRead}
+                            disabled={readState === 'pending'}
+                            data-ppg-cta="lesson-read"
+                            data-ppg-read-button="true"
+                          >
+                            {t(`readClaim.${lessonReadCopyKey(readState)}`)}
+                          </button>
+                          {readState === 'error'
+                            ? <p role="alert" className="ppg-mini-feedback-explain">{t('readClaim.error')}</p>
+                            : null}
+                        </>
+                      )
+                      : (
+                        <p role="status" aria-live="polite" className="ppg-read-claim-state" data-ppg-read-state={readState}>
+                          {t(`readClaim.${lessonReadCopyKey(readState)}`)}
+                        </p>
+                      )}
                 </div>
               )
               : null}

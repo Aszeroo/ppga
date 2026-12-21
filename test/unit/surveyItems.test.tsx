@@ -55,10 +55,16 @@ test('one required radio group per survey item, named item_<n> with uppercase va
   const { container } = renderList(2)
   const groups = [...container.querySelectorAll<HTMLElement>('[role="radiogroup"]')]
   expect(groups).toHaveLength(2)
-  expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual([
-    'Answer for question 1',
-    'Answer for question 2',
-  ])
+  // A11Y-02: each radiogroup is named by its visible question prompt via
+  // aria-labelledby (not a generic "Answer for question N" label).
+  expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual([null, null])
+  expect(
+    groups.map((group) => {
+      const id = group.getAttribute('aria-labelledby')
+      return id ? container.querySelector(`[id="${id}"]`)?.textContent : null
+    }),
+  ).toEqual(['Thai prompt 1', 'Thai prompt 2'])
+  expect(new Set(groups.map((group) => group.getAttribute('aria-labelledby'))).size).toBe(2)
 
   groups.forEach((group, i) => {
     const radios = [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')]

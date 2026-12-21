@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
-import { attendanceRequestSchema, toAttendancePayload } from '../../../../lib/attendance'
+import {
+  attendanceErrorMessageKey,
+  attendanceRequestSchema,
+  toAttendancePayload,
+  type AttendanceErrorCode,
+} from '../../../../lib/attendance'
 import { staffGate } from '../../../../lib/sup/studentAdmin'
-import { createAttendanceSession, saveAttendance } from '../../../../lib/sup/attendance'
+import {
+  createAttendanceSession,
+  saveAttendance,
+  type AttendanceMutationResult,
+} from '../../../../lib/sup/attendance'
+import thMessages from '../../../../messages/th.json'
 
 /**
  * PPGA #141 teacher attendance route: create a session or save one roster.
@@ -12,8 +22,54 @@ import { createAttendanceSession, saveAttendance } from '../../../../lib/sup/att
  * (`staffGate`), never the body. The database RPCs check the same thing
  * again (JWT role + profile row) and refuse any target that is not a
  * `learner`. A foreign Origin is rejected before anything else.
+ *
+ * Validation failures (malformed payloads, unreal calendar dates, duplicate
+ * learner rows, locked behaviour points) return HTTP 400 with Thai copy from
+ * the message bundle; raw database errors never reach the client.
  */
 export const dynamic = 'force-dynamic'
+
+type IssueShape = { path: readonly PropertyKey[]; message: string }
+
+function errorCopy(code: AttendanceErrorCode): string {
+  const errors = (thMessages as {
+    attendance?: { errors?: Record<string, string> }
+  }).attendance?.errors
+  const key = attendanceErrorMessageKey(code).replace(/^errors\./, '')
+  return errors?.[key] ?? errors?.generic ?? ''
+}
+
+function validationResponse(code: AttendanceErrorCode) {
+  return NextResponse.json(
+    { ok: false, code, detail: errorCopy(code) },
+    { status: 400 },
+  )
+}
+
+function validationErrorCode(issues: readonly IssueShape[]): AttendanceErrorCode {
+  if (issues.some((issue) => issue.message === 'rows_required')) return 'rows_required'
+  if (issues.some((issue) => issue.message === 'duplicate_learner')) return 'duplicate_learner'
+  if (issues.some((issue) => issue.path[0] === 'session_date' || issue.message === 'invalid_date')) {
+    return 'invalid_date'
+  }
+  if (issues.some((issue) => issue.path[0] === 'module_key')) return 'module_required'
+  return 'invalid_input'
+}
+
+function mutationResponse(result: AttendanceMutationResult): NextResponse {
+  if (result.ok) return NextResponse.json(result, { status: 200 })
+  const status = result.status ?? 500
+  const code: AttendanceErrorCode =
+    result.code ??
+    (status === 401
+      ? 'unauthorized'
+      : status === 403
+        ? 'forbidden'
+        : status === 400
+          ? 'invalid_input'
+          : 'server_error')
+  return NextResponse.json({ ok: false, code, detail: errorCopy(code) }, { status })
+}
 
 export async function POST(req: NextRequest) {
   const crossOrigin = rejectCrossOrigin(req)
@@ -22,20 +78,20 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}) as never)
   const parsed = attendanceRequestSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json(
-      {
-        ok: false,
-        detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-      },
-      { status: 400 },
-    )
+    return validationResponse(validationErrorCode(parsed.error.issues))
   }
 
   const gate = await staffGate()
   if (gate.kind !== 'ok') {
+    const code: AttendanceErrorCode =
+      gate.kind === 'unauthorized'
+        ? 'unauthorized'
+        : gate.kind === 'not-configured'
+          ? 'not_configured'
+          : 'forbidden'
     return NextResponse.json(
-      { ok: false, detail: gate.kind },
-      { status: gate.kind === 'unauthorized' ? 401 : 403 },
+      { ok: false, code, detail: errorCopy(code) },
+      { status: gate.kind === 'unauthorized' ? 401 : gate.kind === 'not-configured' ? 503 : 403 },
     )
   }
 
@@ -46,7 +102,7 @@ export async function POST(req: NextRequest) {
       label_th: parsed.data.label_th,
       label_en: parsed.data.label_en,
     })
-    return NextResponse.json(result, { status: result.status ?? (result.ok ? 200 : 500) })
+    return mutationResponse(result)
   }
 
   const result = await saveAttendance({
@@ -58,8 +114,9 @@ export async function POST(req: NextRequest) {
         earlyBird: row.early_bird,
         earlySubmission: row.early_submission,
         behaviorPoints: row.behavior_points,
+        awarded: { present: false, early: false, earlySubmission: false, behavior: 0 },
       })),
     ),
   })
-  return NextResponse.json(result, { status: result.status ?? (result.ok ? 200 : 500) })
+  return mutationResponse(result)
 }

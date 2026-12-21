@@ -57,9 +57,18 @@ test('50 items render 50 required radio groups (item_1..item_50) with every choi
   const { container } = renderList(50)
   const groups = [...container.querySelectorAll<HTMLElement>('[role="radiogroup"]')]
   expect(groups).toHaveLength(50)
+  // A11Y-02: each radiogroup is named by its visible question prompt via
+  // aria-labelledby (not a generic "Answer for question N" label).
   expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(
-    Array.from({ length: 50 }, (_, i) => `Answer for question ${i + 1}`),
+    Array.from({ length: 50 }, () => null),
   )
+  expect(
+    groups.map((group) => {
+      const id = group.getAttribute('aria-labelledby')
+      return id ? container.querySelector(`[id="${id}"]`)?.textContent : null
+    }),
+  ).toEqual(Array.from({ length: 50 }, (_, i) => `Thai prompt ${i + 1}`))
+  expect(new Set(groups.map((group) => group.getAttribute('aria-labelledby'))).size).toBe(50)
 
   const expectedNames = Array.from({ length: 50 }, (_, i) => `item_${i + 1}`)
   groups.forEach((group, i) => {

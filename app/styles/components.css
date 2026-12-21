@@ -271,6 +271,8 @@
   margin-top: auto;
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
   gap: var(--ppg-space-1);
   padding: var(--ppg-space-2) var(--ppg-space-3);
   background-color: var(--ppg-pink-100);
@@ -531,6 +533,10 @@
 }
 
 .ppg-lesson-breadcrumb-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
   color: var(--ppg-muted);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -612,6 +618,8 @@
   align-items: center;
   gap: var(--ppg-space-2);
   flex: 0 0 auto;
+  min-height: 44px;
+  box-sizing: border-box;
   white-space: nowrap;
   cursor: pointer;
   padding: var(--ppg-space-2) var(--ppg-space-3);
@@ -1239,6 +1247,7 @@
  * own `.ppg-cta`; this never competes. */
 .ppg-btn-secondary {
   box-sizing: border-box;
+  min-height: 44px;
   font-family: var(--font-ppg-body);
   font-weight: 700;
   font-size: 14px;

@@ -2,7 +2,15 @@ import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
 
-import type { AttendanceOverview, AttendanceSessionRow } from '../attendance'
+import {
+  ATTENDANCE_AWARD_EVENT_TYPES,
+  attendanceErrorFromMessage,
+  withAttendanceAwards,
+  type AttendanceErrorCode,
+  type AttendanceLedgerAwardRow,
+  type AttendanceOverview,
+  type AttendanceSessionRow,
+} from '../attendance'
 
 /**
  * PPGA #141 attendance server module.
@@ -21,29 +29,56 @@ export interface AttendanceReadState {
 
 export async function readAttendanceOverview(): Promise<AttendanceReadState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing', sessions: [] }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured', sessions: [] }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session?.session) return { status: 'unauthorized', detail: 'no session', sessions: [] }
+  if (!session?.session) return { status: 'unauthorized', detail: 'unauthorized', sessions: [] }
 
   const { data, error } = await sup.rpc('ppg_attendance_overview', {} as never)
   if (error) {
     const message = error.message.toLowerCase()
     if (message.includes('permission_denied') || message.includes('violates row-level security')) {
-      return { status: 'denied', detail: error.message, sessions: [] }
+      return { status: 'denied', detail: 'denied', sessions: [] }
     }
-    return { status: 'error', detail: error.message, sessions: [] }
+    return { status: 'error', detail: 'error', sessions: [] }
   }
 
   const payload = (data ?? {}) as AttendanceOverview
-  const sessions = Array.isArray(payload.sessions) ? payload.sessions : []
+  let sessions = Array.isArray(payload.sessions) ? payload.sessions : []
   if (sessions.length === 0) return { status: 'empty', sessions: [] }
+
+  // The ledger rows are the append-only award history. The overview RPC
+  // returns the current editable records only, so attach the awards here for
+  // the accurate preview (already-earned XP stays counted after an edit).
+  // Page through the ledger so a long term (many sessions x learners) never
+  // silently truncates at PostgREST's default row cap.
+  const sessionIds = sessions.map((entry) => entry.id)
+  const ledger: AttendanceLedgerAwardRow[] = []
+  const pageSize = 1000
+  for (let from = 0; ; from += pageSize) {
+    const { data, error: ledgerError } = await sup
+      .from('ppg_xp_ledger')
+      .select('learner_id, event_type, event_ref, amount')
+      .in('event_ref', sessionIds)
+      .in('event_type', [...ATTENDANCE_AWARD_EVENT_TYPES])
+      .order('event_ref', { ascending: true })
+      .order('learner_id', { ascending: true })
+      .order('event_type', { ascending: true })
+      .range(from, from + pageSize - 1)
+    if (ledgerError) return { status: 'error', detail: 'error', sessions }
+    const page = (data ?? []) as AttendanceLedgerAwardRow[]
+    ledger.push(...page)
+    if (page.length < pageSize) break
+  }
+
+  sessions = withAttendanceAwards(sessions, ledger)
   return { status: 'ok', sessions }
 }
 
 export interface AttendanceMutationResult {
   ok: boolean
   status?: number
+  code?: AttendanceErrorCode
   detail?: string
   session_id?: string
   saved?: number
@@ -62,10 +97,10 @@ export async function createAttendanceSession(input: {
   label_en?: string
 }): Promise<AttendanceMutationResult> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { ok: false, status: 500, detail: 'not-configured' }
+  if (!sup) return { ok: false, status: 503, code: 'not_configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session?.session) return { ok: false, status: 401, detail: 'unauthorized' }
+  if (!session?.session) return { ok: false, status: 401, code: 'unauthorized' }
 
   const { data, error } = await sup.rpc(
     'ppg_create_attendance_session',
@@ -94,10 +129,10 @@ export async function saveAttendance(input: {
   }>
 }): Promise<AttendanceMutationResult> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { ok: false, status: 500, detail: 'not-configured' }
+  if (!sup) return { ok: false, status: 503, code: 'not_configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session?.session) return { ok: false, status: 401, detail: 'unauthorized' }
+  if (!session?.session) return { ok: false, status: 401, code: 'unauthorized' }
 
   const { data, error } = await sup.rpc(
     'ppg_save_attendance',
@@ -106,26 +141,20 @@ export async function saveAttendance(input: {
 
   if (error) return mutationError(error.message)
 
-  return { ...(data as AttendanceMutationResult), ok: true }
+  const payload = (data ?? {}) as AttendanceMutationResult
+  if (payload.ok !== true) {
+    return { ok: false, status: 500, code: 'server_error' }
+  }
+  return { ...payload, ok: true }
 }
 
 function mutationError(message: string): AttendanceMutationResult {
-  const lower = message.toLowerCase()
-  if (lower.includes('permission_denied')) return { ok: false, status: 403, detail: message }
-  if (lower.includes('forbidden_target')) return { ok: false, status: 403, detail: message }
-  if (
-    lower.includes('session_required') ||
-    lower.includes('session_missing') ||
-    lower.includes('module_required') ||
-    lower.includes('module_missing') ||
-    lower.includes('rows_required') ||
-    lower.includes('rows_denied') ||
-    lower.includes('row_denied') ||
-    lower.includes('learner_required') ||
-    lower.includes('behavior_denied') ||
-    lower.includes('session_date_required')
-  ) {
-    return { ok: false, status: 400, detail: message }
+  const parsed = attendanceErrorFromMessage(message)
+  return {
+    ok: false,
+    status: parsed.status,
+    code: parsed.code,
+    // Keep a private diagnostic for logs only; the route sends Thai copy.
+    detail: message,
   }
-  return { ok: false, status: 500, detail: message }
 }

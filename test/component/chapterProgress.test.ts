@@ -70,6 +70,7 @@ const finalTest = (over: Partial<FinalTestProgress> = {}): FinalTestProgress => 
   best_score: null,
   attempts: 0,
   instrument_version: null,
+  last_submitted_at: null,
   ...over,
 })
 
@@ -224,6 +225,7 @@ test('Final Test aggregate: first attempt is the measure, best/attempts ride the
     best_score: 42,
     attempts: 2,
     instrument_version: '2026.11.1',
+    last_submitted_at: '2026-11-17T02:00:00Z',
   })
   expect(buildFinalTestProgress([], [], learner)).toBeNull()
 })

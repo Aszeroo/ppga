@@ -10,6 +10,52 @@
 
 export type LessonReadClaimState = 'awarded' | 'pending' | 'idle' | 'already' | 'error'
 
+/**
+ * LEARN-05 (decision D2): whether the player may offer the +20 read claim.
+ * A completed lesson closes the claim without touching the ledger: no
+ * retroactive XP is backfilled, while an existing ledger row stays "already
+ * claimed" (idempotent) and an in-progress learner keeps the normal claim.
+ */
+export type LessonReadPolicy = 'staff' | 'claimed' | 'closed' | 'open'
+
+export interface LessonReadPolicyInput {
+  isLearner: boolean
+  readAwarded: boolean
+  lessonCompleted: boolean
+}
+
+export function deriveLessonReadPolicy(input: LessonReadPolicyInput): LessonReadPolicy {
+  if (!input.isLearner) return 'staff'
+  if (input.readAwarded) return 'claimed'
+  if (input.lessonCompleted) return 'closed'
+  return 'open'
+}
+
+export interface LessonCompletionSignals {
+  moduleKey: string
+  /** The chapter's post-test has passed (the 70% rule on attempt rows). */
+  chapterPostPassed: boolean
+  /** The learner's own `chapter_posttest_pass` ledger row exists. */
+  chapterRewardRecorded: boolean
+  /** The legacy module's own Mission completion row exists. */
+  moduleMissionComplete: boolean
+  /** The learner's own `final_test_pass` ledger row exists (course complete). */
+  courseCompleted?: boolean
+}
+
+/** A lesson counts as completed when its chapter post-test passed (either the
+ * attempt read or the reward ledger proves it), the learner completed the
+ * Final Test, or — for the legacy module spine — when the module's Mission
+ * row is complete. Mission completion alone does NOT close a chapter's
+ * lessons: the chapter loop still runs the post-test after the Mission. */
+export function isLessonReadCompleted(signals: LessonCompletionSignals): boolean {
+  if (signals.courseCompleted === true) return true
+  if (/^chapter-\d{2}$/.test(signals.moduleKey)) {
+    return signals.chapterPostPassed || signals.chapterRewardRecorded
+  }
+  return signals.moduleMissionComplete
+}
+
 export interface LessonReadResponse {
   ok?: boolean
   awarded?: boolean
