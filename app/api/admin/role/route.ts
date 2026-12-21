@@ -6,6 +6,7 @@ import {
   roleChangeFormSchema,
 } from '../../../../lib/sup/admin'
 import { callerRoleGate, gateFailureResponse } from '../../../../lib/sup/roleGate'
+import { adminMutationHttpStatus } from '../../../../lib/admin/actionResult'
 
 /**
  * Ticket #6 role-change: the admin console writes someone else's profile role
@@ -60,5 +61,5 @@ export async function POST(req: NextRequest) {
     parsed.data.target_id,
     parsed.data.new_role,
   )
-  return NextResponse.json(result)
+  return NextResponse.json(result, { status: adminMutationHttpStatus(result) })
 }

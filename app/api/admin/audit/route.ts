@@ -4,6 +4,8 @@ import {
   readAuditViaTable,
 } from '../../../../lib/sup/admin'
 import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
+import { adminStateHttpStatus } from '../../../../lib/admin/actionResult'
+import { auditQuerySchema } from '../../../../lib/admin/query'
 
 /**
  * Ticket #6 audit read: the console's audit stream, latest first, admin-only
@@ -22,11 +24,11 @@ export async function GET(req: NextRequest) {
   if (denied) return denied
 
   const rawLimit = new URL(req.url).searchParams.get('limit')
-  const limit = rawLimit === null ? 50 : Number(rawLimit)
-  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+  const parsed = auditQuerySchema.safeParse({ limit: rawLimit })
+  if (!parsed.success) {
     return NextResponse.json({ status: 'error', detail: 'invalid_input' }, { status: 400 })
   }
 
-  const state = await readAuditViaTable(limit)
-  return NextResponse.json(state)
+  const state = await readAuditViaTable(parsed.data.limit)
+  return NextResponse.json(state, { status: adminStateHttpStatus(state.status) })
 }
