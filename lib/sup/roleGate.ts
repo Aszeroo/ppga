@@ -6,6 +6,7 @@ import { roleSatisfiesAdminRequirement, type AdminPathRequirement } from '../adm
 import { createSupaSessionClient } from './sessionClient'
 import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 import { jsonNoStore } from '../apiResponse'
+import { logUpstreamError } from '../apiErrors'
 
 /**
  * Phase 0 task 9 (ADMIN-01): the explicit server-side role gate every
@@ -34,6 +35,7 @@ export async function callerRoleGate(requirement: AdminPathRequirement): Promise
     .eq('id', uid)
     .limit(1)
 
+  if (error) logUpstreamError('role gate profile read', error.message)
   if (error || !data || data.length === 0) return { kind: 'denied' }
   const role = data[0]?.role as string | undefined
   if (!roleSatisfiesAdminRequirement(role, requirement)) return { kind: 'denied' }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-import { jsonNoStore, okResultHttpStatus } from '../../../../lib/apiResponse'
+import { jsonNoStore, okResultHttpStatus, withNoStore } from '../../../../lib/apiResponse'
 import { signedUrlForOwnSubmission } from '../../../../lib/sup/submissions'
 
 /**
@@ -26,6 +26,6 @@ export async function GET(req: NextRequest) {
 
   const result = await signedUrlForOwnSubmission(String(moduleKey), seq)
   if (result.ok && result.url)
-    return NextResponse.redirect(result.url)
+    return withNoStore(NextResponse.redirect(result.url))
   return jsonNoStore(result, { status: okResultHttpStatus(result) })
 }

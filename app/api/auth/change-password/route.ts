@@ -127,8 +127,14 @@ export async function POST(req: NextRequest) {
     session.session.user.email ?? undefined,
   )
 
-  if (!viaHttp.ok) {
-    // Ticket #63: count the failed swap and emit the audit signal.
+  if (viaHttp.ok) {
+    // Ticket #63: a successful swap clears the account + IP windows.
+    limits.handle.reset(userKey)
+    limits.ip.reset(ipKey)
+  } else if (viaHttp.detail === 'current_password_invalid') {
+    // SEC-06: only a wrong current password is a credential failure. Weak or
+    // repeated passwords, and upstream/transport failures, never charge the
+    // lockout counters or emit an invalid-credentials audit.
     const userState = limits.handle.recordFailure(userKey)
     const ipState = limits.ip.recordFailure(ipKey)
     await auditAuthEvent('change_password_failed', req, { reason: 'invalid_credentials' })
@@ -148,10 +154,6 @@ export async function POST(req: NextRequest) {
       cookieJar.mergeInto(throttled)
       return throttled
     }
-  } else {
-    // Ticket #63: a successful swap clears the account + IP windows.
-    limits.handle.reset(userKey)
-    limits.ip.reset(ipKey)
   }
 
   // Ticket #7 first-login force-change completion: the Auth service's PUT

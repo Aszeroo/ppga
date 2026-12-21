@@ -50,9 +50,12 @@ export function normalizeOrigin(value: string | null | undefined): string | null
   }
 }
 
-/** Parse the `PPGA_ALLOWED_ORIGINS` allowlist (comma-separated). */
-export function parseAllowedOrigins(value: string | null | undefined): string[] {
-  if (!value) return []
+/** Parse the `PPGA_ALLOWED_ORIGINS` allowlist (comma-separated).
+ * Returns `null` when the env var is unset/blank (derive the request origin),
+ * the valid origins when configured, and `[]` when configured but containing
+ * no valid origin — callers treat that empty list as fail-closed. */
+export function parseAllowedOrigins(value: string | null | undefined): string[] | null {
+  if (value == null || value.trim() === '') return null
   const origins = value
     .split(',')
     .map((entry) => normalizeOrigin(entry.trim()))
@@ -84,9 +87,9 @@ function requestOwnOrigin(info: OriginRequestInfo): string | null {
  */
 function allowedOriginsForRequest(
   info: OriginRequestInfo,
-  allowlist: string[] = [],
+  allowlist: string[] | null,
 ): string[] {
-  if (allowlist.length > 0) return allowlist
+  if (allowlist !== null) return allowlist
   const own = requestOwnOrigin(info)
   return own ? [own] : []
 }
@@ -94,9 +97,11 @@ function allowedOriginsForRequest(
 /** True when the mutating request is same-origin (or a non-browser client). */
 export function isRequestOriginAllowed(
   info: OriginRequestInfo,
-  allowlist: string[] = [],
+  allowlist: string[] | null = null,
 ): boolean {
   const allowed = allowedOriginsForRequest(info, allowlist)
+  // An explicitly configured allowlist with no valid origins fails closed.
+  if (allowlist !== null && allowlist.length === 0) return false
 
   if (info.origin != null && info.origin !== '') {
     const origin = normalizeOrigin(info.origin)
@@ -105,14 +110,19 @@ export function isRequestOriginAllowed(
 
   // No Origin. A browser that says the request is cross-site should have sent
   // one; refusing it closes the header-stripping gap. `same-site` is a
-  // different origin (another subdomain) and is refused too.
-  const fetchSite = info.secFetchSite?.toLowerCase()
-  if (fetchSite === 'cross-site' || fetchSite === 'same-site') return false
-  if (fetchSite === 'same-origin') return true
+  // different origin (another subdomain) and is refused too. Unknown values
+  // fail closed; only same-origin/none (or an absent header) may proceed.
+  const fetchSite = info.secFetchSite?.trim().toLowerCase()
+  if (fetchSite) {
+    if (fetchSite === 'cross-site' || fetchSite === 'same-site') return false
+    if (fetchSite !== 'same-origin' && fetchSite !== 'none') return false
+  }
 
+  // A Referer is checked even when Sec-Fetch-Site says same-origin: a foreign
+  // or malformed Referer refuses the request.
   if (info.referer) {
     const refererOrigin = normalizeOrigin(info.referer)
-    return refererOrigin !== null && allowed.includes(refererOrigin)
+    if (refererOrigin === null || !allowed.includes(refererOrigin)) return false
   }
 
   return true
@@ -131,12 +141,13 @@ export function isRequestOriginAllowed(
  */
 export function isExportRequestOriginAllowed(
   info: OriginRequestInfo,
-  allowlist: string[] = [],
+  allowlist: string[] | null = null,
 ): boolean {
   const fetchSite = info.secFetchSite?.trim().toLowerCase()
   if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') return false
 
   const allowed = allowedOriginsForRequest(info, allowlist)
+  if (allowlist !== null && allowlist.length === 0) return false
 
   if (info.origin != null && info.origin !== '') {
     const origin = normalizeOrigin(info.origin)

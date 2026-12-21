@@ -125,8 +125,10 @@ export async function readGateViaTable(): Promise<GateState> {
     gateRow &&
     (typeof gateRow.consent !== 'boolean' ||
       typeof gateRow.prettest_unlocked_override !== 'boolean')
-  )
+  ) {
+    logUpstreamError('prettest gate read', 'malformed gate flags')
     return { status: 'denied', detail: 'denied' }
+  }
 
   // A failed profiles read (RLS deny / not-configured / a PostgREST error) is
   // a `false` by default — the dashboard still stands (no blank screen), the

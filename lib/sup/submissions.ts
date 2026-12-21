@@ -165,6 +165,7 @@ export async function createSubmissionViaRpc(
   const uid = userRes?.user?.id ?? null
   if (!uid) return { ok: false, detail: 'unauthorized' }
   const seqRes = await sup.rpc('ppg_submission_seq_next', { p_learner_id: uid, p_mission_id: moduleKey } as never)
+  if (seqRes.error) logUpstreamError('submissions seq', seqRes.error.message)
   const seq = (seqRes.data as number) ?? 1
   const path = `submissions/${uid}/${moduleKey}/${seq}`
 
@@ -282,7 +283,10 @@ export async function signedUrlForOwnSubmission(
   }
 
   const row = data as { url?: string; expires_in?: number }
-  if (!row || !row.url) return { ok: false, detail: 'signed_url_missing' }
+  if (!row || !row.url) {
+    logUpstreamError('submissions signed url', 'signed URL response missing url')
+    return { ok: false, detail: 'signed_url_missing' }
+  }
   return { ok: true, url: row.url, expiresIn: row.expires_in ?? 60 }
 }
 

@@ -24,6 +24,16 @@ export function jsonNoStore(
   return withNoStore(NextResponse.json(body, init))
 }
 
+/** A redirect response that carries the same `private, no-store` header as
+ * every authenticated API response. Relative Locations keep native form 303s
+ * on the caller's own origin; absolute URLs/types use `NextResponse.redirect`. */
+export function redirectNoStore(location: URL | string, status: number = 307): NextResponse {
+  if (location instanceof URL || /^https?:\/\//i.test(location)) {
+    return withNoStore(NextResponse.redirect(location, status))
+  }
+  return withNoStore(new NextResponse(null, { status, headers: { Location: location } }))
+}
+
 const BAD_REQUEST_DETAILS = new Set([
   'invalid_input',
   'invalid_target',
@@ -40,6 +50,7 @@ const BAD_REQUEST_DETAILS = new Set([
   'option_not_found',
   'no-session-email',
   'current_password_invalid',
+  'weak_password',
 ])
 
 const NOT_FOUND_DETAILS = new Set(['not_found', 'target_missing', 'submission_missing', 'mission_content_missing'])
@@ -53,6 +64,7 @@ const CONFLICT_DETAILS = new Set([
   'response_missing',
   'bank_missing',
   'handle_taken',
+  'same_password',
 ])
 
 const FORBIDDEN_DETAILS = new Set([
@@ -81,7 +93,13 @@ const FORBIDDEN_DETAILS = new Set([
 /** Map a safe detail token to an HTTP status. */
 export function detailHttpStatus(detail: string | undefined): number {
   if (!detail) return 500
-  if (detail === 'not-configured') return 503
+  if (
+    detail === 'not-configured' ||
+    detail === 'verify_failed' ||
+    detail === 'update_failed' ||
+    detail === 'auth_unavailable'
+  )
+    return 503
   if (detail === 'unauthorized' || detail === 'no session') return 401
   if (detail === 'invalid_input' || detail.startsWith('invalid_') || BAD_REQUEST_DETAILS.has(detail)) {
     return 400

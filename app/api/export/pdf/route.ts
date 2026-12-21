@@ -35,16 +35,22 @@ export async function GET(req: NextRequest) {
   const state = await runPdfSummaryViaRpc()
 
   if (state.status !== 'ok' || !state.stats) {
+    // SEC-06: never return `status: 'ok'` alongside a 500 when the RPC said
+    // ok but carried no usable stats — the JSON body must match the HTTP state.
+    const bodyStatus = state.status === 'ok' ? 'error' : state.status
     const http =
-      state.status === 'denied'
+      bodyStatus === 'denied'
         ? 403
-        : state.status === 'unauthorized'
+        : bodyStatus === 'unauthorized'
           ? 401
-          : state.status === 'not-configured'
+          : bodyStatus === 'not-configured'
             ? 503
             : 500
     return jsonNoStore(
-      { status: state.status, detail: state.detail },
+      {
+        status: bodyStatus,
+        detail: state.detail ?? (bodyStatus === 'error' ? 'error' : bodyStatus),
+      },
       { status: http },
     )
   }

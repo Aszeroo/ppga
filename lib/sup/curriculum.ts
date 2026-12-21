@@ -5,6 +5,8 @@ import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import { z } from 'zod'
 
+import { logUpstreamError } from '../apiErrors'
+
 import { isModuleKey } from '../contentKeys'
 import {
   type PublicationLessonRow,
@@ -123,6 +125,7 @@ export async function readCourseMapViaRpc(): Promise<CourseMapState> {
   const { data, error } = await sup.rpc('ppg_course_map', {} as never)
 
   if (error) {
+    logUpstreamError('curriculum course map', error.message)
     const m = error.message.toLowerCase()
     if (m.includes('permission_denied') || m.includes('violates row-level security'))
       return { status: 'denied', detail: 'forbidden' }
@@ -155,6 +158,7 @@ export async function readPublicationCatalogViaRpc(): Promise<PublicationCatalog
   const { data, error } = await sup.rpc('ppg_course_map', {} as never)
 
   if (error) {
+    logUpstreamError('curriculum publication catalog', error.message)
     const m = error.message.toLowerCase()
     if (m.includes('permission_denied') || m.includes('violates row-level security'))
       return { status: 'denied', detail: 'forbidden' }
@@ -170,6 +174,7 @@ export async function readPublicationCatalogViaRpc(): Promise<PublicationCatalog
     .select('lesson_key, module_key, order_index, title_th, title_en, publication_state')
 
   if (lessonError) {
+    logUpstreamError('curriculum publication lessons', lessonError.message)
     const m = lessonError.message.toLowerCase()
     if (m.includes('permission denied') || m.includes('row-level security'))
       return { status: 'denied', detail: 'forbidden' }
@@ -228,7 +233,10 @@ export async function readOwnCompletedModuleKeysViaTable(): Promise<CompletedMis
     .select('module_key, learner_id')
     .eq('status', 'complete')
 
-  if (error) return { status: 'error', detail: 'error' }
+  if (error) {
+    logUpstreamError('curriculum completed modules', error.message)
+    return { status: 'error', detail: 'error' }
+  }
   return { status: 'ok', uid, rows: (data ?? []) as CompletedMissionRead['rows'] }
 }
 
@@ -254,6 +262,7 @@ export async function readLessonsViaRpc(moduleKey: string): Promise<LessonsState
   )
 
   if (error) {
+    logUpstreamError('curriculum lessons', error.message)
     if (error.message.toLowerCase().includes('permission_denied'))
       return { status: 'denied', detail: 'forbidden' }
     return { status: 'error', detail: 'error' }
@@ -295,6 +304,7 @@ export async function togglePublicationViaRpc(
   )
 
   if (error) {
+    logUpstreamError('curriculum publication toggle', error.message)
     const m = error.message.toLowerCase()
     if (m.includes('permission_denied'))
       return { ok: false, detail: 'forbidden' }

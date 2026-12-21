@@ -14,6 +14,7 @@ import {
 } from '../../../../lib/authGuard'
 import {
   createSupaSessionClientForRoute,
+  isCredentialAuthFailure,
   newSessionCookieJar,
   syntheticEmail,
 } from '../../../../lib/sup/auth'
@@ -104,6 +105,16 @@ export async function POST(req: NextRequest) {
   })
 
   if (error || !data) {
+    // SEC-06: only a real credential refusal counts toward lockout. A
+    // network/5xx/429/unknown upstream failure is a service availability
+    // problem — never charge the caller's handle/IP window or audit it as
+    // invalid credentials, and tell the UI the sign-in service is unavailable.
+    if (!isCredentialAuthFailure(error)) {
+      logUpstreamError('login auth', error?.message ?? 'empty session')
+      const res = jsonNoStore({ ok: false, detail: 'auth_unavailable' }, { status: 503 })
+      cookieJar.mergeInto(res)
+      return res
+    }
     // Ticket #63: count the failure and emit the audit signal. The response
     // shape is identical whether or not the handle exists: the Auth service's
     // own message plus a generic throttle once the window is crossed.

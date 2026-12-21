@@ -75,6 +75,19 @@ test('SEC-06: the Supabase origin is derived from NEXT_PUBLIC_SUP_URL when set',
   )
 })
 
+test('SEC-06: development CSP allows eval/HMR sockets while production stays strict', () => {
+  const dev = buildContentSecurityPolicy({ NODE_ENV: 'development' })
+  expect(dev).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'")
+  expect(dev).toContain("connect-src 'self' ws: wss:")
+  expect(dev).toContain("object-src 'none'")
+
+  const prod = buildContentSecurityPolicy({ NODE_ENV: 'production' })
+  expect(prod).toContain("script-src 'self' 'unsafe-inline'")
+  expect(prod).not.toContain("'unsafe-eval'")
+  expect(prod).toContain("connect-src 'self'")
+  expect(prod).not.toContain('ws:')
+})
+
 test('SEC-06: applySecurityHeaders mutates a response with every header', () => {
   const res = NextResponse.json({ ok: true })
   applySecurityHeaders(res, {})
@@ -97,12 +110,20 @@ test('SEC-06: middleware wraps every response with security headers', async () =
   const source = read('middleware.ts')
   expect(source).toContain('applySecurityHeaders(await handleRequest(req))')
 
-  // Anonymous root redirect carries the security headers.
+  // Anonymous root redirect carries the security headers and private no-store.
   const redirect = await middleware(makeRequest('/'))
   expect(redirect.status).toBe(307)
   expect(redirect.headers.get('content-security-policy')).toContain("default-src 'self'")
   expect(redirect.headers.get('x-content-type-options')).toBe('nosniff')
   expect(redirect.headers.get('x-frame-options')).toBe('DENY')
+  expect(redirect.headers.get('cache-control')).toBe('private, no-store')
+
+  // Legacy-locale and protected-route redirects also carry private no-store.
+  for (const pathname of ['/th/login', '/profile']) {
+    const res = await middleware(makeRequest(pathname))
+    expect(res.status).toBe(307)
+    expect(res.headers.get('cache-control'), pathname).toBe('private, no-store')
+  }
 
   // Revoked-session API 401 carries the headers and private no-store.
   vi.stubGlobal(

@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
     if (!isJson) {
       // A relative 303 keeps the browser on its own origin (the same #99
       // lesson as the chapter-test submit).
-      return new NextResponse(null, { status: 303, headers: { Location: '/pre-test' } })
+      return withNoStore(new NextResponse(null, { status: 303, headers: { Location: '/pre-test' } }))
     }
     return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
@@ -82,12 +82,11 @@ export async function POST(req: NextRequest) {
 
   if (!isJson) {
     if (!result.ok) {
-      return new NextResponse(null, { status: 303, headers: { Location: '/pre-test' } })
+      return withNoStore(new NextResponse(null, { status: 303, headers: { Location: '/pre-test' } }))
     }
-    const res = new NextResponse(null, {
-      status: 303,
-      headers: { Location: '/course' },
-    })
+    const res = withNoStore(
+      new NextResponse(null, { status: 303, headers: { Location: '/course' } }),
+    )
     // Phase 0 LEARN-01: refresh the gate cookies on the success response
     // itself (7-day session lifetime) so the next request is never re-gated
     // even before the middleware's fresh DB state read. Consent is implied by

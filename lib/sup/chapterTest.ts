@@ -190,7 +190,10 @@ export async function submitChapterTestViaRpc(
     }
   }
 
-  if (!data || typeof data !== 'object') return { ok: false, detail: 'error' }
+  if (!data || typeof data !== 'object') {
+    logUpstreamError('chapter test submit', 'malformed submit payload')
+    return { ok: false, detail: 'error' }
+  }
   const row = data as Record<string, unknown>
   return {
     ok: true,

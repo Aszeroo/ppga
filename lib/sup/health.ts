@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupabaseServerClient } from './server'
+import { logUpstreamError } from '../apiErrors'
 
 /** Connectivity status shape the health page and /api/health share. */
 export interface HealthStatus {
@@ -29,6 +30,7 @@ export async function checkDatabaseConnectivity(): Promise<HealthStatus> {
     .limit(1)
 
   if (error) {
+    logUpstreamError('health connectivity', error.message)
     // Do not echo the raw Postgres/Supabase error text on a public endpoint.
     // Keep the stable `fetch failed` token for an unreachable host because
     // scripts/verify-production.sh matches it for its runbook hint.
@@ -37,6 +39,7 @@ export async function checkDatabaseConnectivity(): Promise<HealthStatus> {
   }
 
   if (!data || data.length === 0) {
+    logUpstreamError('health connectivity', 'no health rows')
     return { status: 'error', detail: 'no rows' }
   }
 

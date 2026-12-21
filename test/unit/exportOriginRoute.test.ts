@@ -133,3 +133,13 @@ test('SEC-06: PDF export still streams to a same-origin top-level link', async (
   expect(res.headers.get('cache-control')).toBe('no-store')
   expect(runPdfSummaryViaRpc).toHaveBeenCalledTimes(1)
 })
+
+test('SEC-06: PDF export with ok status but missing stats returns status error matching HTTP 500', async () => {
+  callerRoleGate.mockResolvedValue({ kind: 'ok', role: 'teacher' })
+  runPdfSummaryViaRpc.mockResolvedValue({ status: 'ok' })
+  const res = await pdfGet(request('https://ppga.example.com/api/export/pdf'))
+  expect(res.status).toBe(500)
+  expect(res.headers.get('cache-control')).toBe('private, no-store')
+  await expect(res.json()).resolves.toEqual({ status: 'error', detail: 'error' })
+  expect(renderSummaryPdf).not.toHaveBeenCalled()
+})

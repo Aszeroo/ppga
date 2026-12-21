@@ -57,6 +57,7 @@ export async function staffGate(): Promise<StaffGate> {
     .eq('id', userId)
     .limit(1)
 
+  if (error) logUpstreamError('student admin staff gate', error.message)
   if (error || !data || data.length === 0) return { kind: 'denied' }
   const role = data[0].role as string | undefined
   if (!isStaffRole(role)) return { kind: 'denied' }
@@ -139,7 +140,10 @@ async function readGuardTarget(
     logUpstreamError('student admin target read', error.message)
     return { ok: false, detail: 'error' }
   }
-  if (!data || data.length === 0) return { ok: false, detail: 'target_missing' }
+  if (!data || data.length === 0) {
+    logUpstreamError('student admin target read', 'target profile missing')
+    return { ok: false, detail: 'target_missing' }
+  }
 
   const target = data[0] as TargetProfile
   const verdict = guardStudentMutation(callerRole, target.role)
@@ -160,6 +164,7 @@ async function insertStudentAudit(
   studentId: string,
   details: Record<string, string>,
 ): Promise<boolean> {
+  let lastError: string | undefined
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { error } = await sup.from('ppg_audit_events').insert({
       actor_id: actorId,
@@ -169,8 +174,10 @@ async function insertStudentAudit(
       details,
     } as never)
     if (!error) return true
+    lastError = error.message
     if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)))
   }
+  logUpstreamError('student admin audit insert', lastError ?? 'audit insert failed')
   return false
 }
 

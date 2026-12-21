@@ -4,6 +4,7 @@ import { createClient, type Session } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { LOGIN_HANDLE_SUFFIX } from '../loginHandle'
 import { looksLikeJwt } from '../sessionIdentity'
+import { logUpstreamError } from '../apiErrors'
 
 /**
  * Ticket #3 server-side Auth module: login, logout and change-password all run
@@ -17,6 +18,61 @@ export interface AuthResult {
   ok: boolean
   detail?: string
   redirect?: string
+}
+
+/**
+ * SEC-06: classify a supabase-js `signInWithPassword` failure. Only a real
+ * credential refusal (Auth HTTP 400/401/422 or a known credential error code)
+ * counts toward the login lockout and speaks `invalid_credentials`. Network
+ * failures (no status), 5xx/429 and unknown upstream failures are service
+ * availability problems and must not be reported as wrong credentials.
+ */
+export function isCredentialAuthFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const e = error as { status?: unknown; code?: unknown; message?: unknown }
+  const status = typeof e.status === 'number' ? e.status : null
+  if (status === 400 || status === 401 || status === 422) return true
+  const code = typeof e.code === 'string' ? e.code.toLowerCase() : ''
+  if (code === 'invalid_credentials' || code === 'invalid_grant') return true
+  const message = typeof e.message === 'string' ? e.message.toLowerCase() : ''
+  return (
+    message.includes('invalid_credentials') ||
+    message.includes('invalid_grant') ||
+    message.includes('invalid login credentials')
+  )
+}
+
+/** Collect the lowercase error tokens from a GoTrue error body (JSON when
+ * possible, raw text otherwise) — never returned to the caller. */
+function authErrorTokens(rawBody: string): string {
+  try {
+    const parsed = JSON.parse(rawBody) as Record<string, unknown> | null
+    if (parsed && typeof parsed === 'object') {
+      return ['error_code', 'code', 'error', 'message', 'msg', 'error_description']
+        .map((key) => parsed[key])
+        .filter((value): value is string => typeof value === 'string')
+        .join(' | ')
+        .toLowerCase()
+    }
+  } catch {
+    /* non-JSON upstream body — inspected as raw text below */
+  }
+  return rawBody.toLowerCase()
+}
+
+/** Map the PUT /auth/v1/user failure body to the route's stable detail token. */
+function classifyPasswordUpdateFailure(rawBody: string): string {
+  const tokens = authErrorTokens(rawBody)
+  if (/same_password|same password|should be different from the old password|should not be the same/.test(tokens)) {
+    return 'same_password'
+  }
+  if (/weak_password|weak password|password should be at least|password.*too short/.test(tokens)) {
+    return 'weak_password'
+  }
+  if (/reauthentication_needed|reauthentication|reauth/.test(tokens)) {
+    return 'current_password_invalid'
+  }
+  return 'update_failed'
 }
 
 /** Synthetic email from a login handle — the whole point of the scheme. */
@@ -90,7 +146,7 @@ export async function changePasswordViaSupaHttp(
   }
   const body = await resp.text()
   console.error('[auth] password update failed:', resp.status, body.slice(0, 200))
-  return { ok: false, detail: 'update_failed' }
+  return { ok: false, detail: classifyPasswordUpdateFailure(body) }
 }
 
 /**
@@ -299,10 +355,18 @@ export async function sessionActiveViaHttp(accessToken: string): Promise<boolean
       body: '{}',
       signal: AbortSignal.timeout(5000),
     })
-    if (!resp.ok) return null
+    if (!resp.ok) {
+      logUpstreamError('auth session active', `session check returned HTTP ${resp.status}`)
+      return null
+    }
     const data = (await resp.json().catch(() => null)) as unknown
-    return typeof data === 'boolean' ? data : null
-  } catch {
+    if (typeof data !== 'boolean') {
+      logUpstreamError('auth session active', 'malformed session check payload')
+      return null
+    }
+    return data
+  } catch (e) {
+    logUpstreamError('auth session active', e instanceof Error ? e.message : 'unreachable')
     return null
   }
 }
@@ -342,9 +406,15 @@ export async function sessionStateViaHttp(accessToken: string): Promise<SessionS
       body: '{}',
       signal: AbortSignal.timeout(5000),
     })
-    if (!resp.ok) return null
+    if (!resp.ok) {
+      logUpstreamError('auth session state', `session state returned HTTP ${resp.status}`)
+      return null
+    }
     const data = (await resp.json().catch(() => null)) as unknown
-    if (!data || typeof data !== 'object') return null
+    if (!data || typeof data !== 'object') {
+      logUpstreamError('auth session state', 'malformed session state payload')
+      return null
+    }
     const row = data as Record<string, unknown>
     if (
       typeof row.active !== 'boolean' ||
@@ -354,6 +424,7 @@ export async function sessionStateViaHttp(accessToken: string): Promise<SessionS
       typeof row.override !== 'boolean' ||
       typeof row.submitted !== 'boolean'
     ) {
+      logUpstreamError('auth session state', 'malformed session state fields')
       return null
     }
     return {
@@ -364,7 +435,8 @@ export async function sessionStateViaHttp(accessToken: string): Promise<SessionS
       override: row.override,
       submitted: row.submitted,
     }
-  } catch {
+  } catch (e) {
+    logUpstreamError('auth session state', e instanceof Error ? e.message : 'unreachable')
     return null
   }
 }

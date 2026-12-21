@@ -80,6 +80,14 @@ export default function ChangePasswordPage() {
             setMessage(t('throttled', { seconds }))
             return
           }
+          if (detail === 'weak_password') {
+            setMessage(t('weakPassword'))
+            return
+          }
+          if (detail === 'same_password') {
+            setMessage(t('samePassword'))
+            return
+          }
           if (detail === 'current_password_invalid') {
             setMessage(t('currentPasswordInvalid'))
             return
@@ -93,7 +101,7 @@ export default function ChangePasswordPage() {
             setMessage(t('sessionExpired'))
             return
           }
-          if (detail === 'not-configured' || res.status === 503) {
+          if (detail === 'not-configured') {
             setMessage(t('notConfigured'))
             return
           }

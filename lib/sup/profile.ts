@@ -5,6 +5,7 @@ import { cache } from 'react'
 
 import { createSupaSessionClient } from './sessionClient'
 import { jwtSubjectFromAccessToken } from '../sessionIdentity'
+import { logUpstreamError } from '../apiErrors'
 
 /**
  * Ticket #3 profile read: the learner's own profile (or a teacher/admin's view
@@ -57,7 +58,10 @@ async function readOwnProfileUncached(): Promise<ProfileState> {
     .eq('id', uid)
     .limit(1)
 
-  if (error) return { status: 'error', detail: 'error' }
+  if (error) {
+    logUpstreamError('profile read', error.message)
+    return { status: 'error', detail: 'error' }
+  }
   if (!data || data.length === 0)
     return { status: 'empty', detail: 'empty' }
 

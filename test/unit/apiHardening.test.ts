@@ -172,6 +172,11 @@ test('SEC-06 header/status helpers map validation, auth, denial, conflict and se
   expect(detailHttpStatus('not_found')).toBe(404)
   expect(detailHttpStatus('already_submitted')).toBe(409)
   expect(detailHttpStatus('not-configured')).toBe(503)
+  expect(detailHttpStatus('weak_password')).toBe(400)
+  expect(detailHttpStatus('same_password')).toBe(409)
+  expect(detailHttpStatus('verify_failed')).toBe(503)
+  expect(detailHttpStatus('update_failed')).toBe(503)
+  expect(detailHttpStatus('auth_unavailable')).toBe(503)
   expect(detailHttpStatus('error')).toBe(500)
   expect(okResultHttpStatus({ ok: true })).toBe(200)
   expect(okResultHttpStatus({ ok: false, detail: 'already_submitted' })).toBe(409)
@@ -220,19 +225,24 @@ test('SEC-06 every API route sets no-store and no route leaks raw validation/deb
 })
 
 test('SEC-06 sanitized server modules keep raw upstream detail out of details and log it server-side', () => {
-  const files = [
-    'lib/sup/submissions.ts',
-    'lib/sup/reviews.ts',
-    'lib/sup/prettest.ts',
-    'lib/sup/chapterTest.ts',
-    'lib/sup/missions.ts',
-    'lib/sup/lessonSteps.ts',
-    'lib/sup/lessonRead.ts',
-    'lib/sup/studentAdmin.ts',
-    'lib/sup/posttest.ts',
-    'lib/sup/survey.ts',
-    'lib/sup/xp.ts',
-  ]
+  // Every lib/sup module is accounted for: IO modules must log upstream
+  // failures server-side; the few pure/factory modules carry no error path.
+  const pureNoIo = new Set([
+    'lib/sup/authSchemas.ts',
+    'lib/sup/challenge.ts',
+    'lib/sup/client.ts',
+    'lib/sup/exportFormat.ts',
+    'lib/sup/server.ts',
+    'lib/sup/sessionClient.ts',
+  ])
+  const files = readdirSync(join(base, 'lib/sup'))
+    .filter((name) => name.endsWith('.ts'))
+    .map((name) => `lib/sup/${name}`)
+    .sort()
+  expect(files.length).toBeGreaterThan(20)
+  for (const allowed of pureNoIo) {
+    expect(files, `${allowed} still exists`).toContain(allowed)
+  }
   for (const file of files) {
     const src = read(file)
     expect(src, file).not.toContain('detail: error.message')
@@ -240,9 +250,25 @@ test('SEC-06 sanitized server modules keep raw upstream detail out of details an
     expect(src, file).not.toMatch(/\$\{code\}: \$\{error\.message\}/)
     expect(src, file).not.toMatch(/detail:\s*`[^`]*\$\{[^}]*\.message/)
     expect(src, file).not.toContain('NEXT_PUBLIC_SUP_* missing')
-    expect(src.includes('logUpstreamError') || src.includes('console.error'), file).toBe(true)
+    if (!pureNoIo.has(file)) {
+      expect(src.includes('logUpstreamError') || src.includes('console.error'), file).toBe(true)
+    }
   }
   // Preserve the magic-byte token and the student-admin detail map tokens.
   expect(read('lib/sup/submissions.ts')).toContain('magic_byte_rejected')
   expect(read('components/StudentAdmin.tsx')).toContain('handle_taken')
+})
+
+test('SEC-06 login/change-password only lock out real credential failures', () => {
+  const login = read('app/api/auth/login/route.ts')
+  expect(login).toContain('isCredentialAuthFailure(error)')
+  expect(login).toContain("detail: 'auth_unavailable'")
+  const change = read('app/api/auth/change-password/route.ts')
+  expect(change).toContain("viaHttp.detail === 'current_password_invalid'")
+  expect(change).not.toContain("viaHttp.detail === 'weak_password'")
+  const changePage = read('app/[locale]/change-password/page.tsx')
+  expect(changePage).toContain("t('weakPassword')")
+  expect(changePage).toContain("t('samePassword')")
+  const loginPage = read('app/[locale]/login/page.tsx')
+  expect(loginPage).toContain("t('authUnavailable')")
 })

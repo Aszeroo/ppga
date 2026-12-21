@@ -2,7 +2,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 
-import { changePasswordViaSupaHttp, signOutViaSupaHttp } from '../../lib/sup/auth'
+import {
+  changePasswordViaSupaHttp,
+  isCredentialAuthFailure,
+  signOutViaSupaHttp,
+} from '../../lib/sup/auth'
 
 const realFetch = globalThis.fetch
 beforeEach(() => {
@@ -114,4 +118,111 @@ test('logout revoke failure keeps a stable token and logs raw upstream text', as
   const ok = await signOutViaSupaHttp('token')
   expect(ok.ok).toBe(true)
   expect(ok.redirect).toBe('/')
+})
+
+test('weak_password 422 body maps to the stable weak_password token', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: 422,
+          error_code: 'weak_password',
+          msg: 'Password should be at least 8 characters',
+        }),
+        { status: 422 },
+      ),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+  const result = await changePasswordViaSupaHttp(
+    'token',
+    'new-password-123',
+    'right-password-123',
+    '64110001@ppga.local',
+  )
+  expect(result).toEqual({ ok: false, detail: 'weak_password' })
+  expect(errorSpy.mock.calls.map((args) => args.join(' ')).join(' ')).toContain('weak_password')
+  errorSpy.mockRestore()
+})
+
+test('same_password 422 body maps to the stable same_password token', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: 422, error_code: 'same_password', msg: 'Same password' }),
+        { status: 422 },
+      ),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+  const result = await changePasswordViaSupaHttp(
+    'token',
+    'right-password-123',
+    'right-password-123',
+    '64110001@ppga.local',
+  )
+  expect(result).toEqual({ ok: false, detail: 'same_password' })
+  errorSpy.mockRestore()
+})
+
+test('reauthentication_needed maps to current_password_invalid', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: 422,
+          error_code: 'reauthentication_needed',
+          msg: 'A reauthentication challenge is required',
+        }),
+        { status: 422 },
+      ),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+  const result = await changePasswordViaSupaHttp(
+    'token',
+    'new-password-123',
+    'right-password-123',
+    '64110001@ppga.local',
+  )
+  expect(result).toEqual({ ok: false, detail: 'current_password_invalid' })
+  errorSpy.mockRestore()
+})
+
+test('upstream update 5xx maps to update_failed (never leaks the raw body)', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+    .mockResolvedValueOnce(new Response('upstream exploded', { status: 503 }))
+  vi.stubGlobal('fetch', fetchMock)
+  const result = await changePasswordViaSupaHttp(
+    'token',
+    'new-password-123',
+    'right-password-123',
+    '64110001@ppga.local',
+  )
+  expect(result).toEqual({ ok: false, detail: 'update_failed' })
+  errorSpy.mockRestore()
+})
+
+test('credential failure classification only accepts credential errors', () => {
+  expect(isCredentialAuthFailure({ status: 400, message: 'Invalid login credentials' })).toBe(true)
+  expect(isCredentialAuthFailure({ status: 401, message: 'Unauthorized' })).toBe(true)
+  expect(isCredentialAuthFailure({ status: 422, message: 'Unprocessable' })).toBe(true)
+  expect(isCredentialAuthFailure({ code: 'invalid_credentials', message: 'nope' })).toBe(true)
+  expect(isCredentialAuthFailure({ code: 'invalid_grant', message: 'nope' })).toBe(true)
+  expect(isCredentialAuthFailure({ status: 429, message: 'rate limited' })).toBe(false)
+  expect(isCredentialAuthFailure({ status: 500, message: 'boom' })).toBe(false)
+  expect(isCredentialAuthFailure({ status: 503, message: 'unavailable' })).toBe(false)
+  expect(isCredentialAuthFailure({ status: 0, message: 'Failed to fetch' })).toBe(false)
+  expect(isCredentialAuthFailure(new Error('network down'))).toBe(false)
+  expect(isCredentialAuthFailure(null)).toBe(false)
+  expect(isCredentialAuthFailure(undefined)).toBe(false)
 })

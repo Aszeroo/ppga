@@ -44,7 +44,10 @@ export async function readOwnLessonReadAward(lessonKey: string): Promise<boolean
     .eq('event_ref', lessonKey)
     .limit(1)
 
-  if (error) return false
+  if (error) {
+    logUpstreamError('lesson read award', error.message)
+    return false
+  }
   return Array.isArray(data) && data.length > 0
 }
 
@@ -200,5 +203,6 @@ export async function claimLessonReadViaRpc(lessonKey: string): Promise<LessonRe
   if (payload.already === true) {
     return { status: 'already', awarded: false, amount: 0, total: payload.total }
   }
+  logUpstreamError('lesson read claim', 'unexpected claim payload')
   return { status: 'error', detail: 'error' }
 }

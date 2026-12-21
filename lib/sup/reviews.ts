@@ -175,7 +175,10 @@ export async function submitReviewViaRpc(
     module_badge_key: string | null
   } | null
 
-  if (!result) return { status: 'error', detail: 'error' }
+  if (!result) {
+    logUpstreamError('reviews submit', 'malformed review payload')
+    return { status: 'error', detail: 'error' }
+  }
 
   return {
     status: 'ok',
@@ -218,6 +221,16 @@ export async function readRubricCriteriaViaRpc(): Promise<RubricCriteriaState> {
       descriptor_th: string
       descriptor_en: string
     }>
+  } | null
+
+  if (
+    !result ||
+    typeof result !== 'object' ||
+    !Array.isArray(result.criteria) ||
+    !Array.isArray(result.descriptors)
+  ) {
+    logUpstreamError('reviews criteria', 'malformed rubric criteria payload')
+    return { status: 'error', detail: 'error' }
   }
 
   return {

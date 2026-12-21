@@ -123,7 +123,10 @@ export async function createUserViaAdminApi(
     logUpstreamError('provision create user', error.message)
     return { ok: false, detail: 'error' }
   }
-  if (!data || !data.user?.id) return { ok: false, detail: 'error' }
+  if (!data || !data.user?.id) {
+    logUpstreamError('provision create user', 'create user response missing id')
+    return { ok: false, detail: 'error' }
+  }
   return { ok: true, detail: 'ok', id: data.user.id }
 }
 
@@ -212,6 +215,7 @@ export async function provisionGate(): Promise<{
     .eq('id', userId)
     .limit(1)
 
+  if (error) logUpstreamError('provision gate profile read', error.message)
   if (error || !data || data.length === 0) return { kind: 'denied' }
   const role = data[0].role as string | undefined
   if (role === 'admin' || role === 'teacher') return { kind: 'ok', role }

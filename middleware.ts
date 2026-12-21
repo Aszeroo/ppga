@@ -7,7 +7,7 @@ import {
 } from './lib/sup/auth'
 import { canonicalPath, isPublicAssetPath, legacyLocaleRedirect } from './lib/routePath'
 import { canAccessAdminPath } from './lib/adminAccess'
-import { jsonNoStore } from './lib/apiResponse'
+import { jsonNoStore, withNoStore } from './lib/apiResponse'
 import { applySecurityHeaders } from './lib/securityHeaders'
 
 /**
@@ -85,16 +85,16 @@ async function handleRequest(req: NextRequest) {
   if (legacyTarget) {
     const url = req.nextUrl.clone()
     url.pathname = legacyTarget
-    return NextResponse.redirect(url)
+    return withNoStore(NextResponse.redirect(url))
   }
 
   // Anonymous callers land on the login title screen, never the dashboard.
   if (!hasSession && pathname === '/') {
-    return NextResponse.redirect(new URL('/login', req.url))
+    return withNoStore(NextResponse.redirect(new URL('/login', req.url)))
   }
 
   if (!hasSession && protectedRoutes.some((route) => pathname === route || pathname.startsWith(`${route}/`))) {
-    return NextResponse.redirect(new URL('/login', req.url))
+    return withNoStore(NextResponse.redirect(new URL('/login', req.url)))
   }
 
   // API routes pass through after the same revoked-session check: a dead
@@ -146,14 +146,14 @@ async function handleRequest(req: NextRequest) {
         const headers = new Headers(req.headers)
         return clearAllCookies(rewriteToThai(req, pathname, headers))
       }
-      return clearAllCookies(NextResponse.redirect(new URL('/login', req.url)))
+      return clearAllCookies(withNoStore(NextResponse.redirect(new URL('/login', req.url))))
     }
   }
 
   // First-login force-change gate.
   const mustChangeEffective = sessionState ? sessionState.must_change_password : mustChange
   if (hasSession && mustChangeEffective && !pathname.startsWith('/change-password') && !pathname.startsWith('/logout') && pathname !== '/') {
-    return NextResponse.redirect(new URL('/change-password', req.url))
+    return withNoStore(NextResponse.redirect(new URL('/change-password', req.url)))
   }
 
   // Admin surface role boundary (Phase 0 task 9 + QA hardening): when the
@@ -167,7 +167,7 @@ async function handleRequest(req: NextRequest) {
     (pathname === '/admin' || pathname.startsWith('/admin/')) &&
     !canAccessAdminPath(sessionState.role, pathname)
   ) {
-    return NextResponse.redirect(new URL('/', req.url))
+    return withNoStore(NextResponse.redirect(new URL('/', req.url)))
   }
 
   // Consent and pre-test gates for learners. The DATABASE state is the
@@ -179,10 +179,10 @@ async function handleRequest(req: NextRequest) {
   const gateRole = sessionState ? sessionState.role : jwtRole(req.cookies.get(sessionCookie)?.value)
   if (hasSession && !mustChangeEffective && (gateRole == null || gateRole === 'learner')) {
     if (!consent && !pathname.startsWith('/login') && !pathname.startsWith('/logout') && !pathname.startsWith('/content') && pathname !== '/') {
-      return NextResponse.redirect(new URL('/', req.url))
+      return withNoStore(NextResponse.redirect(new URL('/', req.url)))
     }
     if (consent && !unlockedGateOpen && (pathname.startsWith('/content') || pathname.startsWith('/course'))) {
-      return NextResponse.redirect(new URL('/pre-test', req.url))
+      return withNoStore(NextResponse.redirect(new URL('/pre-test', req.url)))
     }
   }
 
@@ -190,10 +190,7 @@ async function handleRequest(req: NextRequest) {
   if (hasSession) {
     const stale = await refreshStaleSession(req)
     if (stale === 'invalidated') {
-      const response = NextResponse.redirect(new URL('/login', req.url))
-      response.cookies.set('ppga_session', '', { path: '/', maxAge: 0 })
-      response.cookies.set('ppga_refresh', '', { path: '/', maxAge: 0 })
-      return response
+      return clearAllCookies(withNoStore(NextResponse.redirect(new URL('/login', req.url))))
     }
     if (stale && stale !== 'transient') {
       const headers = new Headers(req.headers)
@@ -210,7 +207,7 @@ async function handleRequest(req: NextRequest) {
   if (rawPathname !== pathname) {
     const url = req.nextUrl.clone()
     url.pathname = pathname
-    return NextResponse.redirect(url, 308)
+    return withNoStore(NextResponse.redirect(url, 308))
   }
 
   const requestHeaders = new Headers(req.headers)

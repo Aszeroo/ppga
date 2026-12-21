@@ -91,11 +91,17 @@ export default function LoginPage() {
             return
           }
           if (detail === 'invalid_input') {
-            setMessage(t('identifierError'))
+            // Server-side re-validation failures are not field-specific here;
+            // the local validator already names bad identifiers/passwords.
+            setMessage(t('error'))
             return
           }
-          if (detail === 'not-configured' || res.status === 503) {
+          if (detail === 'not-configured') {
             setMessage(t('notConfigured'))
+            return
+          }
+          if (detail === 'auth_unavailable' || res.status === 503) {
+            setMessage(t('authUnavailable'))
             return
           }
           // Raw server details stay out of the UI; the learner sees Thai copy.

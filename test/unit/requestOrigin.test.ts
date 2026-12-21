@@ -52,6 +52,47 @@ describe('origin evaluation', () => {
     expect(isRequestOriginAllowed(info({ origin: null, referer: 'https://ppga.example.com/x' }))).toBe(true)
   })
 
+  test('a foreign Referer is rejected even when Sec-Fetch-Site says same-origin', () => {
+    expect(
+      isRequestOriginAllowed(
+        info({
+          origin: null,
+          secFetchSite: 'same-origin',
+          referer: 'https://evil.example.net/x',
+        }),
+      ),
+    ).toBe(false)
+    expect(
+      isRequestOriginAllowed(
+        info({
+          origin: null,
+          secFetchSite: 'same-origin',
+          referer: 'https://ppga.example.com/x',
+        }),
+      ),
+    ).toBe(true)
+    expect(
+      isRequestOriginAllowed(info({ origin: null, secFetchSite: 'same-origin', referer: 'not a url' })),
+    ).toBe(false)
+  })
+
+  test('unknown Sec-Fetch-Site values are rejected unless the header is absent', () => {
+    expect(isRequestOriginAllowed(info({ origin: null, secFetchSite: 'unexpected' }))).toBe(false)
+    expect(isRequestOriginAllowed(info({ origin: null, secFetchSite: 'none' }))).toBe(true)
+    expect(isRequestOriginAllowed(info({ origin: null, secFetchSite: null }))).toBe(true)
+  })
+
+  test('a configured allowlist with no valid origins fails closed', () => {
+    expect(parseAllowedOrigins(undefined)).toBeNull()
+    expect(parseAllowedOrigins('   ')).toBeNull()
+    expect(parseAllowedOrigins('not a url, ftp://ppga.example.com')).toEqual([])
+    const empty: string[] = []
+    expect(isRequestOriginAllowed(info({ origin: 'https://ppga.example.com' }), empty)).toBe(false)
+    expect(isRequestOriginAllowed(info({ origin: null }), empty)).toBe(false)
+    expect(isExportRequestOriginAllowed(info({ secFetchSite: 'none' }), empty)).toBe(false)
+    expect(isExportRequestOriginAllowed(info({}), empty)).toBe(false)
+  })
+
   test('an explicit allowlist replaces the derived origin', () => {
     const allowlist = parseAllowedOrigins('https://ppga.example.com, https://ppga-git-main.vercel.app')
     expect(allowlist).toEqual(['https://ppga.example.com', 'https://ppga-git-main.vercel.app'])

@@ -5,6 +5,7 @@ import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 
 import type { PdfSummaryStats } from '../pdf/summaryReport'
+import { logUpstreamError } from '../apiErrors'
 
 /**
  * Ticket #17 PDF summary server module: the report's ONE RPC call. The
@@ -64,10 +65,35 @@ export async function runPdfSummaryViaRpc(): Promise<PdfSummaryState> {
   const { data, error } = await sup.rpc('ppg_pdf_summary')
 
   if (error) {
+    logUpstreamError('pdf summary', error.message)
     if (error.message.toLowerCase().includes('permission_denied'))
       return { status: 'denied', detail: 'forbidden' }
     return { status: 'error', detail: 'error' }
   }
 
-  return { status: 'ok', stats: data as PdfSummaryStats }
+  if (!isPdfSummaryStats(data)) {
+    logUpstreamError('pdf summary', 'malformed summary payload')
+    return { status: 'error', detail: 'error' }
+  }
+
+  return { status: 'ok', stats: data }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** SEC-06: guard the RPC payload before the renderer dereferences it. */
+export function isPdfSummaryStats(value: unknown): value is PdfSummaryStats {
+  if (!isRecord(value)) return false
+  const { pretest, posttest, rubric, satisfaction } = value
+  return (
+    typeof value.participant_count === 'number' &&
+    isRecord(pretest) &&
+    isRecord(posttest) &&
+    isRecord(rubric) &&
+    Array.isArray(rubric.criteria) &&
+    isRecord(satisfaction) &&
+    Array.isArray(satisfaction.items)
+  )
 }

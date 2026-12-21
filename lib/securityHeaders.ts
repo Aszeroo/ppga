@@ -25,12 +25,19 @@ export function buildContentSecurityPolicy(env: EnvLike = process.env): string {
   const imgSources = ["'self'", 'data:', 'blob:', SUPABASE_IMG_WILDCARD]
   const origin = supabaseOriginFromEnv(env)
   if (origin && !imgSources.includes(origin)) imgSources.push(origin)
+  // Next.js dev mode needs eval for source maps/HMR and a WebSocket for the
+  // dev server; production keeps the strict directives below unchanged.
+  const isDevelopment = env.NODE_ENV === 'development'
+  const scriptSrc = isDevelopment
+    ? "'self' 'unsafe-inline' 'unsafe-eval'"
+    : "'self' 'unsafe-inline'"
+  const connectSrc = isDevelopment ? "'self' ws: wss:" : "'self'"
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
+    `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src ${imgSources.join(' ')}`,
-    "connect-src 'self'",
+    `connect-src ${connectSrc}`,
     "font-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",

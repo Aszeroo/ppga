@@ -148,6 +148,7 @@ export async function saveAttendance(input: {
 
   const payload = (data ?? {}) as AttendanceMutationResult
   if (payload.ok !== true) {
+    logUpstreamError('attendance mutation', 'save returned a non-ok payload')
     return { ok: false, status: 500, code: 'server_error' }
   }
   return { ...payload, ok: true }

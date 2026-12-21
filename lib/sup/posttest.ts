@@ -142,7 +142,14 @@ export async function readFinalTestState(): Promise<FinalTestState | null> {
     'ppg_final_test_state',
     { p_learner: uid } as never,
   )
-  if (error || !data) return null
+  if (error) {
+    logUpstreamError('posttest final test state', error.message)
+    return null
+  }
+  if (!data) {
+    logUpstreamError('posttest final test state', 'missing state payload')
+    return null
+  }
   return data as unknown as FinalTestState
 }
 
