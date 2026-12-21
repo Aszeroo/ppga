@@ -159,3 +159,88 @@ test('listPublishedGames maps empty, unauthorized and error states', async () =>
     detail: 'error',
   })
 })
+
+test('readPublishedGameForChapter rejects malformed keys, mismatched chapters, blank copy and unsupported templates', async () => {
+  const mismatched = fakeClient({
+    data: [{ ...row, chapter_key: 'chapter-06' }],
+    error: null,
+  })
+  createSupaSessionClient.mockResolvedValueOnce(mismatched.sup)
+  await expect(readPublishedGameForChapter('chapter-04')).resolves.toEqual({
+    status: 'empty',
+    detail: 'no published game for chapter',
+  })
+
+  const badRows = fakeClient({
+    data: [
+      { ...row, game_key: 'Bad Key' },
+      { ...row, game_key: 'ab' },
+      { ...row, chapter_key: 'module-01' },
+      { ...row, chapter_key: 'chapter-4' },
+      { ...row, chapter_key: 4 },
+      { ...row, title_th: '   ' },
+      { ...row, description_th: '' },
+      { ...row, title_th: null },
+      { ...row, template: 'scenario_branch' },
+    ],
+    error: null,
+  })
+  createSupaSessionClient.mockResolvedValueOnce(badRows.sup)
+  await expect(readPublishedGameForChapter('chapter-04')).resolves.toEqual({
+    status: 'empty',
+    detail: 'no published game for chapter',
+  })
+})
+
+test('listPublishedGames keeps only UI-supported templates with valid keys and non-blank copy', async () => {
+  const quick = {
+    ...row,
+    game_key: 'chapter-06-chart-match',
+    chapter_key: 'chapter-06',
+    template: 'quick_match',
+  }
+  const order = {
+    ...row,
+    game_key: 'chapter-08-timing-director',
+    chapter_key: 'chapter-08',
+    template: 'order_up',
+  }
+  const client = fakeClient({
+    data: [
+      { ...row, template: 'scenario_branch' },
+      { ...row, game_key: 'Bad_Key' },
+      { ...row, chapter_key: 'chapter-4' },
+      { ...row, title_th: '  ' },
+      quick,
+      order,
+    ],
+    error: null,
+  })
+  createSupaSessionClient.mockResolvedValueOnce(client.sup)
+  await expect(listPublishedGames()).resolves.toEqual({
+    status: 'ok',
+    games: [quick, order],
+  })
+})
+
+test('non-array catalog RPC payloads are logged errors, not silent empty results', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  for (const payload of [null, undefined, { rows: [] }, 'not-an-array']) {
+    const chapterClient = fakeClient({ data: payload, error: null })
+    createSupaSessionClient.mockResolvedValueOnce(chapterClient.sup)
+    await expect(readPublishedGameForChapter('chapter-04')).resolves.toEqual({
+      status: 'error',
+      detail: 'error',
+    })
+
+    const listClient = fakeClient({ data: payload, error: null })
+    createSupaSessionClient.mockResolvedValueOnce(listClient.sup)
+    await expect(listPublishedGames()).resolves.toEqual({
+      status: 'error',
+      detail: 'error',
+    })
+  }
+  expect(log).toHaveBeenCalledTimes(8)
+  expect(log).toHaveBeenCalledWith('[game catalog read]', 'malformed catalog payload')
+})

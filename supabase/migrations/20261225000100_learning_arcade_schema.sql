@@ -23,7 +23,16 @@
 --     only their own rows; teacher/admin may select for future summaries.
 --   * The RPCs require an active learner session (ppg_caller_role) AND the
 --     learner content gate (ppg_learner_gated). Teacher/admin, revoked
---     sessions, and ungated learners are denied.
+--     sessions, and ungated learners are denied the playable RPCs. The
+--     availability helper also applies the caller role/gate so it cannot be
+--     used as an availability oracle by ungated/revoked/unprovisioned
+--     callers; teacher/admin may still evaluate it for catalog/RLS reads.
+--   * Execute grants on the learner-gated RPCs (ppg_game_catalog_available,
+--     ppg_game_catalog, ppg_game_start, ppg_game_submit) are for
+--     authenticated only. service_role has no execute grant: it would not
+--     satisfy the caller-role/gate predicates anyway (auth.uid() is null), so
+--     keeping a misleading grant is avoided. Internal definer helpers remain
+--     service_role-only where noted.
 --   * A game is playable only while the game is published, its chapter
 --     module is published, and the chapter's course is active. This mirrors
 --     ppg_chapter_test_state but is independent of chapter unlock: practice
@@ -128,6 +137,8 @@ create table public.ppg_game_attempts (
 
 create index ppg_game_attempts_learner_game_idx
   on public.ppg_game_attempts (learner_id, game_key, created_at desc);
+create index ppg_game_attempts_learner_recent_idx
+  on public.ppg_game_attempts (learner_id, created_at desc);
 create index ppg_game_attempts_game_idx
   on public.ppg_game_attempts (game_key, created_at desc);
 
@@ -189,16 +200,23 @@ as $$
        and g.publication_state = 'published'
        and m.publication_state = 'published'
        and c.is_active
+       and (
+         public.ppg_caller_role() in ('teacher', 'admin')
+         or (
+           public.ppg_caller_role() = 'learner'
+           and public.ppg_learner_gated(auth.uid())
+         )
+       )
   );
 $$;
 
 revoke execute on function public.ppg_game_catalog_available(text)
-  from public, anon, authenticated, authenticator, supabase_auth_admin;
+  from public, anon, authenticated, authenticator, supabase_auth_admin, service_role;
 grant execute on function public.ppg_game_catalog_available(text)
-  to authenticated, service_role;
+  to authenticated;
 
 comment on function public.ppg_game_catalog_available(text) is
-  'Learning Arcade availability rule: the game row is published, its chapter module is published, and the chapter''s course is active. Independent of chapter unlock; callers apply role and learner-gate checks separately.';
+  'Learning Arcade availability rule: the game row is published, its chapter module is published, the chapter''s course is active, AND the caller is an active gated learner or teacher/admin. Independent of chapter unlock. Ungated/revoked/unprovisioned/anon/service_role callers get false; the RLS policy and RPCs share this predicate.';
 
 -- Catalog read for the learner/staff UI: the same availability rule as RLS,
 -- returning catalog columns only (never items/answer keys). p_chapter_key is
@@ -218,18 +236,7 @@ set search_path = public, auth
 as $$
   select g.game_key, g.chapter_key, g.template, g.title_th, g.description_th
     from public.ppg_games g
-    join public.ppg_modules m on m.module_key = g.chapter_key
-    join public.ppg_courses c on c.course_key = m.course_key
-   where (
-           public.ppg_caller_role() in ('teacher', 'admin')
-           or (
-             public.ppg_caller_role() = 'learner'
-             and public.ppg_learner_gated(auth.uid())
-           )
-         )
-     and g.publication_state = 'published'
-     and m.publication_state = 'published'
-     and c.is_active
+   where public.ppg_game_catalog_available(g.game_key)
      and (
            p_chapter_key is null
            or (
@@ -241,12 +248,12 @@ as $$
 $$;
 
 revoke execute on function public.ppg_game_catalog(text)
-  from public, anon, authenticator, supabase_auth_admin;
+  from public, anon, authenticator, supabase_auth_admin, service_role;
 grant execute on function public.ppg_game_catalog(text)
-  to authenticated, service_role;
+  to authenticated;
 
 comment on function public.ppg_game_catalog(text) is
-  'Learning Arcade catalog read: published games whose chapter is published and course active, for an active learner (gated) or teacher/admin. Optional p_chapter_key filters to chapter-NN; rows are ordered by order_index, game_key.';
+  'Learning Arcade catalog read: published games whose chapter is published and course active, for an active learner (gated) or teacher/admin (same predicate as ppg_game_catalog_available). Optional p_chapter_key filters to chapter-NN; rows are ordered by order_index, game_key. service_role has no execute grant because it cannot satisfy the caller predicate.';
 
 alter table public.ppg_games enable row level security;
 alter table public.ppg_game_items enable row level security;
@@ -273,13 +280,6 @@ create policy ppg_games_select on public.ppg_games
   using (
     publication_state = 'published'
     and public.ppg_game_catalog_available(game_key)
-    and (
-      public.ppg_caller_role() in ('teacher', 'admin')
-      or (
-        public.ppg_caller_role() = 'learner'
-        and public.ppg_learner_gated(auth.uid())
-      )
-    )
   );
 
 -- No policies on ppg_game_items: RLS denies every row; the table is only
@@ -445,12 +445,12 @@ end;
 $$;
 
 revoke execute on function public.ppg_game_start(text)
-  from public, anon, authenticator, supabase_auth_admin;
+  from public, anon, authenticator, supabase_auth_admin, service_role;
 grant execute on function public.ppg_game_start(text)
-  to authenticated, service_role;
+  to authenticated;
 
 comment on function public.ppg_game_start(text) is
-  'Phase 3 GAME-02: gated learner start payload for a playable arcade game (published game + published chapter + active course, independent of chapter unlock). Returns the catalog row, items with client-safe payloads only (NO check_answer_key and NO explanation_th), personal best, attempt count and reward state. Teacher/admin, revoked sessions and ungated learners are denied; draft/archived games, draft/archived chapters and inactive courses answer not_found.';
+  'Phase 3 GAME-02: gated learner start payload for a playable arcade game (published game + published chapter + active course, independent of chapter unlock). Returns the catalog row, items with client-safe payloads only (NO check_answer_key and NO explanation_th), personal best, attempt count and reward state. Teacher/admin, revoked sessions and ungated learners are denied; draft/archived games, draft/archived chapters and inactive courses answer not_found. Execute is granted to authenticated only (not service_role).';
 
 -- ----------------------------------------------------------------------------
 -- 8. ppg_game_submit: server-authoritative scoring + idempotent reward.
@@ -793,9 +793,9 @@ end;
 $$;
 
 revoke execute on function public.ppg_game_submit(text, jsonb, text, integer)
-  from public, anon, authenticator, supabase_auth_admin;
+  from public, anon, authenticator, supabase_auth_admin, service_role;
 grant execute on function public.ppg_game_submit(text, jsonb, text, integer)
-  to authenticated, service_role;
+  to authenticated;
 
 comment on function public.ppg_game_submit(text, jsonb, text, integer) is
-  'Phase 3 GAME-02: server-authoritative arcade scoring + idempotent reward. Requires an active gated learner and a playable game (published game + published chapter + active course, independent of chapter unlock); bounds answers to <=50 keys and <=512-char values before scanning, throttles to 30 accepted attempts per learner per rolling 60s (too_many_requests/rate_limited), validates the answers object (all items, exact item keys, string values, template answer format), ignores any client score, and serializes per learner with a transaction advisory lock before reading the daily cap or writing attempts/rewards. Inserts one ppg_game_attempts row and grants +10 XP only on the first passing (>=600) clear of each game while under the 50 XP/day Asia/Bangkok cap (ledger event_type game_clear, event_ref game_key). Feedback with explanations is returned only in this post-submit response.';
+  'Phase 3 GAME-02: server-authoritative arcade scoring + idempotent reward. Requires an active gated learner and a playable game (published game + published chapter + active course, independent of chapter unlock); bounds answers to <=50 keys and <=512-char values before scanning, throttles to 30 accepted attempts per learner per rolling 60s (too_many_requests/rate_limited), validates the answers object (all items, exact item keys, string values, template answer format), ignores any client score, and serializes per learner with a transaction advisory lock before reading the daily cap or writing attempts/rewards. Inserts one ppg_game_attempts row and grants +10 XP only on the first passing (>=600) clear of each game while under the 50 XP/day Asia/Bangkok cap (ledger event_type game_clear, event_ref game_key). Feedback with explanations is returned only in this post-submit response. Execute is granted to authenticated only (not service_role).';

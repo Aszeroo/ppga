@@ -41,8 +41,13 @@ the checks are enforced in CI with `--strict`:
     description_th), `ppg_game_items` (prompt_th, explanation_th) and the
     nested payload JSON strings. Game-shape checks verify unique non-empty
     option/card keys, choice `check_answer_key` matches an option key,
-    `order_up` answer keys cover each card key exactly once, payloads carry no
-    answer-key/explanation fields, and no seed-marker shapes remain.
+    `order_up` answer keys cover each card key exactly once and cards are not
+    presented in answer-key order, slide_doctor slides cap lines at 20, every
+    game has at least one item, payloads carry no answer-key/explanation
+    fields, and no seed-marker shapes remain. The 3 provisional MVP game keys
+    with 18 items must exist; migration-only replay asserts they are seeded
+    draft (D7 gate), while the local seed publishes them for live scans.
+    `--self-test` runs synthetic checks for these game rules without a DB.
   * A static scan rejects learner-readable RPC projections that expose
     `is_correct`, `answer_key` or `check_answer_key` (the discipline
     `test/unit/chapterTestGuard.test.ts` pins for the chapter bank).
@@ -141,6 +146,14 @@ FORBIDDEN_PAYLOAD_KEY_RE = re.compile(
     re.IGNORECASE,
 )
 GAME_ANSWER_KEY_RE = re.compile(r"^[a-z0-9]+(?:,[a-z0-9]+)*$")
+GAME_MAX_SLIDE_LINES = 20
+# Provisional D9 MVP game inventory: key -> (chapter_key, template, items).
+MVP_GAME_SHAPES = {
+    "chapter-04-text-doctor": ("chapter-04", "slide_doctor", 6),
+    "chapter-06-chart-match": ("chapter-06", "quick_match", 6),
+    "chapter-08-timing-director": ("chapter-08", "order_up", 6),
+}
+MVP_GAME_ITEM_COUNT = 18
 
 # The seed-marker shapes (case-insensitive), matching the seam's POSIX
 # classes: placeholder-02 / placeholder question / option-a (placeholder…
@@ -1624,6 +1637,12 @@ def check_game_item(game_key, template, item, source):
                     f"FAILED {source}: {common} column=payload.slide.lines "
                     "value=invalid: slide lines must be a non-empty array of non-empty strings"
                 )
+            elif len(lines) > GAME_MAX_SLIDE_LINES:
+                findings.append(
+                    f"FAILED {source}: {common} column=payload.slide.lines "
+                    f"value={len(lines)}: slide lines must contain at most "
+                    f"{GAME_MAX_SLIDE_LINES} entries"
+                )
 
     if template in CHOICE_TEMPLATES:
         keys = option_keys_valid(
@@ -1684,6 +1703,12 @@ def check_game_item(game_key, template, item, source):
                     f"FAILED {source}: {common} column=check_answer_key "
                     f"value={answer_key!r}: answer key must cover each card key once"
                 )
+            if keys and ",".join(keys) == answer_key:
+                findings.append(
+                    f"FAILED {source}: {common} column=payload.cards "
+                    f"value={answer_key!r}: card presentation order must not "
+                    "equal the answer key sequence"
+                )
     return findings
 
 
@@ -1740,6 +1765,53 @@ def check_games(model, source):
     items_by_game = {}
     for item in model["game_items"]:
         items_by_game.setdefault(item.get("game_key"), []).append(item)
+    for game_key in sorted(games_by_key):
+        if not items_by_game.get(game_key):
+            findings.append(
+                f"FAILED {source}: game={game_key} item=- column=items: "
+                "each ppg_games row must have at least one item"
+            )
+
+    is_replay = source.startswith("replay:")
+    for game_key, (chapter_key, template, item_count) in sorted(MVP_GAME_SHAPES.items()):
+        game = games_by_key.get(game_key)
+        if game is None:
+            findings.append(
+                f"FAILED {source}: game={game_key} item=- column=game_key: "
+                "the provisional MVP game row is missing"
+            )
+            continue
+        if game.get("chapter_key") != chapter_key:
+            findings.append(
+                f"FAILED {source}: game={game_key} column=chapter_key "
+                f"value={game.get('chapter_key')!r}: MVP game chapter must be "
+                f"{chapter_key}"
+            )
+        if game.get("template") != template:
+            findings.append(
+                f"FAILED {source}: game={game_key} column=template "
+                f"value={game.get('template')!r}: MVP game template must be "
+                f"{template}"
+            )
+        actual_items = len(items_by_game.get(game_key, []))
+        if actual_items != item_count:
+            findings.append(
+                f"FAILED {source}: game={game_key} item=- column=items "
+                f"value={actual_items}: MVP game must have {item_count} items"
+            )
+        if is_replay and game.get("publication_state") != "draft":
+            findings.append(
+                f"FAILED {source}: game={game_key} column=publication_state "
+                f"value={game.get('publication_state')!r}: migration-only replay "
+                "must seed MVP games as draft (D7 gate)"
+            )
+    mvp_items = sum(len(items_by_game.get(key, [])) for key in MVP_GAME_SHAPES)
+    if mvp_items != MVP_GAME_ITEM_COUNT:
+        findings.append(
+            f"FAILED {source}: game=(mvp) item=- column=items "
+            f"value={mvp_items}: MVP game items must total {MVP_GAME_ITEM_COUNT}"
+        )
+
     for game_key, items in sorted(items_by_game.items(), key=lambda entry: str(entry[0])):
         if game_key not in games_by_key:
             findings.append(
@@ -2006,6 +2078,151 @@ def static_leak_findings(migrations_dir):
     return findings
 
 
+def self_test_game_model():
+    """A minimal synthetic model that satisfies check_games in replay mode."""
+    chapter_map = {
+        key: (chapter_key, template)
+        for key, (chapter_key, template, _count) in MVP_GAME_SHAPES.items()
+    }
+    games = []
+    game_items = []
+    for game_key, (chapter_key, template) in chapter_map.items():
+        games.append(
+            {
+                "game_key": game_key,
+                "chapter_key": chapter_key,
+                "template": template,
+                "publication_state": "draft",
+                "title_th": "title",
+                "description_th": "description",
+            }
+        )
+        for order in range(1, 7):
+            if template == "slide_doctor":
+                payload = {
+                    "slide": {"title_th": "slide", "lines": ["line"]},
+                    "options": [
+                        {"key": "a", "text_th": "a"},
+                        {"key": "b", "text_th": "b"},
+                    ],
+                }
+                answer = "b"
+            elif template == "quick_match":
+                payload = {
+                    "options": [
+                        {"key": "a", "text_th": "a"},
+                        {"key": "b", "text_th": "b"},
+                    ]
+                }
+                answer = "a"
+            else:
+                payload = {
+                    "cards": [
+                        {"key": "c", "text_th": "c"},
+                        {"key": "a", "text_th": "a"},
+                        {"key": "b", "text_th": "b"},
+                    ]
+                }
+                answer = "a,b,c"
+            game_items.append(
+                {
+                    "game_key": game_key,
+                    "order_index": order,
+                    "prompt_th": "prompt",
+                    "payload": payload,
+                    "check_answer_key": answer,
+                    "explanation_th": "explanation",
+                }
+            )
+    return {
+        "chapters": ["chapter-04", "chapter-06", "chapter-08"],
+        "lessons": [],
+        "missions": set(),
+        "mission_questions": [],
+        "bank": [],
+        "steps": [],
+        "step_options": [],
+        "games": games,
+        "game_items": game_items,
+        "instruments": {"pretest": [], "posttest": []},
+    }
+
+
+def run_self_tests():
+    """Synthetic checks for the Learning Arcade game validator rules."""
+    failures = []
+
+    def expect_no_findings(label, model, source="replay:selftest"):
+        findings, _pendings, _checked = check_games(model, source)
+        if findings:
+            failures.append(f"{label}: unexpected findings {findings}")
+
+    def expect_finding(label, model, needle, source="replay:selftest"):
+        findings, _pendings, _checked = check_games(model, source)
+        if not any(needle in finding for finding in findings):
+            failures.append(
+                f"{label}: expected finding containing {needle!r}, got {findings}"
+            )
+
+    base = self_test_game_model()
+    expect_no_findings("valid replay model", base)
+    expect_no_findings("valid live published model", self_test_game_model(), "live-db")
+
+    no_items = self_test_game_model()
+    no_items["game_items"] = [
+        item
+        for item in no_items["game_items"]
+        if item["game_key"] != "chapter-04-text-doctor"
+    ]
+    expect_finding(
+        "game without items", no_items, "each ppg_games row must have at least one item"
+    )
+    expect_finding("missing MVP items", no_items, "MVP game must have 6 items")
+
+    long_slide = self_test_game_model()
+    for item in long_slide["game_items"]:
+        if item["game_key"] == "chapter-04-text-doctor":
+            item["payload"]["slide"]["lines"] = ["line"] * 21
+    expect_finding("slide lines over cap", long_slide, "at most 20 entries")
+
+    answer_order = self_test_game_model()
+    for item in answer_order["game_items"]:
+        if item["game_key"] == "chapter-08-timing-director":
+            item["payload"]["cards"] = [
+                {"key": "a", "text_th": "a"},
+                {"key": "b", "text_th": "b"},
+                {"key": "c", "text_th": "c"},
+            ]
+    expect_finding(
+        "order_up cards in answer order",
+        answer_order,
+        "presentation order must not equal the answer key sequence",
+    )
+
+    missing_game = self_test_game_model()
+    missing_game["games"] = [
+        game
+        for game in missing_game["games"]
+        if game["game_key"] != "chapter-06-chart-match"
+    ]
+    expect_finding("missing MVP game", missing_game, "MVP game row is missing")
+
+    published_replay = self_test_game_model()
+    published_replay["games"][0]["publication_state"] = "published"
+    expect_finding(
+        "replay must be draft", published_replay, "must seed MVP games as draft (D7 gate)"
+    )
+    expect_no_findings(
+        "live published allowed", published_replay, "live-db"
+    )
+
+    bad_chapter = self_test_game_model()
+    bad_chapter["games"][0]["chapter_key"] = "chapter-06"
+    expect_finding("MVP chapter mismatch", bad_chapter, "MVP game chapter must be chapter-04")
+
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["auto", "replay", "live"], default="auto")
@@ -2015,7 +2232,21 @@ def main():
         action="store_true",
         help="treat every pending content item (#78+/#83/#84) as a failure",
     )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="run synthetic validator checks (no database or migrations)",
+    )
     arguments = parser.parse_args()
+
+    if arguments.self_test:
+        failures = run_self_tests()
+        if failures:
+            for failure in failures:
+                print(f"SELF-TEST FAILED: {failure}")
+            return 1
+        print("SELF-TEST OK: Learning Arcade game checks")
+        return 0
 
     if arguments.mode == "live":
         if not has_live_db():

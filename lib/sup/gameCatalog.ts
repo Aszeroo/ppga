@@ -3,7 +3,7 @@ import 'server-only'
 import { createSupaSessionClient } from './sessionClient'
 import { logUpstreamError, rpcErrorToken } from '../apiErrors'
 import { isChapterKey } from '../chapterTest'
-import { GAME_TEMPLATES, type GameTemplate } from '../games'
+import { isGameKey, type GameTemplate } from '../games'
 
 /**
  * Learning Arcade catalog reads (GAME-04 entry points).
@@ -17,6 +17,13 @@ import { GAME_TEMPLATES, type GameTemplate } from '../games'
  * is deliberately NOT required (games are optional practice). Answer keys and
  * explanations live in `ppg_game_items` and are never read here; the route
  * page uses `readGameStart` (the gated RPC) for the playable items.
+ *
+ * Catalog rows are re-validated before reaching UI: keys must match the
+ * database formats, the chapter must match the requested chapter when one is
+ * given, title/description must be non-blank, and only templates with a
+ * shipped player (slide_doctor, quick_match, order_up) are surfaced.
+ * scenario_branch stays hidden until its player exists. A non-array RPC
+ * payload is treated as an upstream error (logged), not as an empty catalog.
  */
 
 export interface GameCatalogRow {
@@ -42,18 +49,25 @@ export interface GameCatalogState {
   games?: GameCatalogRow[]
 }
 
-const TEMPLATE_SET = new Set<string>(GAME_TEMPLATES)
+// Templates that have a shipped UI player; scenario_branch is deferred.
+const UI_TEMPLATES = new Set<string>(['slide_doctor', 'quick_match', 'order_up'])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function toCatalogRow(value: unknown): GameCatalogRow | null {
+function isNonBlankString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function toCatalogRow(value: unknown, expectedChapterKey?: string): GameCatalogRow | null {
   if (!isRecord(value)) return null
   const { game_key, chapter_key, template, title_th, description_th } = value
-  if (typeof game_key !== 'string' || typeof chapter_key !== 'string') return null
-  if (typeof template !== 'string' || !TEMPLATE_SET.has(template)) return null
-  if (typeof title_th !== 'string' || typeof description_th !== 'string') return null
+  if (typeof game_key !== 'string' || !isGameKey(game_key)) return null
+  if (typeof chapter_key !== 'string' || !isChapterKey(chapter_key)) return null
+  if (expectedChapterKey !== undefined && chapter_key !== expectedChapterKey) return null
+  if (typeof template !== 'string' || !UI_TEMPLATES.has(template)) return null
+  if (!isNonBlankString(title_th) || !isNonBlankString(description_th)) return null
   return {
     game_key,
     chapter_key,
@@ -61,6 +75,11 @@ function toCatalogRow(value: unknown): GameCatalogRow | null {
     title_th,
     description_th,
   }
+}
+
+function logMalformedPayload(): GameCatalogState {
+  logUpstreamError('game catalog read', 'malformed catalog payload')
+  return { status: 'error', detail: 'error' }
 }
 
 type OwnedSessionClient = NonNullable<Awaited<ReturnType<typeof createSupaSessionClient>>>
@@ -98,8 +117,10 @@ export async function readPublishedGameForChapter(chapterKey: string): Promise<G
   } as never)
 
   if (error) return mapReadError(error.message)
-  const rows = Array.isArray(data) ? data : []
-  const game = rows.map(toCatalogRow).find((row): row is GameCatalogRow => row !== null)
+  if (!Array.isArray(data)) return logMalformedPayload()
+  const game = data
+    .map((row) => toCatalogRow(row, chapterKey))
+    .find((row): row is GameCatalogRow => row !== null)
   if (!game) return { status: 'empty', detail: 'no published game for chapter' }
   return { status: 'ok', game }
 }
@@ -114,9 +135,9 @@ export async function listPublishedGames(): Promise<GameCatalogState> {
   } as never)
 
   if (error) return mapReadError(error.message)
-  const rows = Array.isArray(data) ? data : []
-  const games = rows
-    .map(toCatalogRow)
+  if (!Array.isArray(data)) return logMalformedPayload()
+  const games = data
+    .map((row) => toCatalogRow(row))
     .filter((row): row is GameCatalogRow => row !== null)
   if (games.length === 0) return { status: 'empty', detail: 'no published games' }
   return { status: 'ok', games }

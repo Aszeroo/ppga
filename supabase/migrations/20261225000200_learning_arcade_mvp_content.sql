@@ -7,10 +7,13 @@
 --   * chapter-08-timing-director (chapter 8, order_up)      - 6 items
 --
 -- D7 publication gate: migrations seed every game as publication_state = 'draft'
--- so applying migrations never exposes unreviewed content. Local development
--- and tests publish the three keys in supabase/seed.sql (local-only). Production
--- publication requires a separate owner-approved migration/admin step after
--- D7/D8/D9 sign-off (see docs/plans/2026-12-21-learning-arcade-mvp.md).
+-- so applying migrations never exposes unreviewed content. The ON CONFLICT
+-- refresh below deliberately omits publication_state, so a content re-seed
+-- never silently reverts an owner-approved published game back to draft;
+-- inserts still default to draft. Local development and tests publish the
+-- three keys in supabase/seed.sql (local-only). Production publication
+-- requires a separate owner-approved migration/admin step after D7/D8/D9
+-- sign-off (see docs/plans/2026-12-21-learning-arcade-mvp.md).
 --
 -- Thai copy is drawn from the shipped chapter 4/6/8 lesson content, mission
 -- banks, and mini-checks; mock slide lines and ordering prompts are authored
@@ -24,15 +27,15 @@
 begin;
 
 insert into public.ppg_games (game_key, chapter_key, template, title_th, description_th, publication_state, order_index, config) values ('chapter-04-text-doctor', 'chapter-04', 'slide_doctor', 'คุณหมอข้อความ', 'ตรวจสไลด์ตัวอย่างแล้วเลือกวิธีแก้ข้อความให้ถูกต้อง ทบทวนบทที่ 4', 'draft', 1, '{"concept":"text_doctor","source":"chapter-04"}'::jsonb)
-on conflict (game_key) do update set chapter_key = excluded.chapter_key, template = excluded.template, title_th = excluded.title_th, description_th = excluded.description_th, publication_state = excluded.publication_state, order_index = excluded.order_index, config = excluded.config, updated_at = now();
+on conflict (game_key) do update set chapter_key = excluded.chapter_key, template = excluded.template, title_th = excluded.title_th, description_th = excluded.description_th, order_index = excluded.order_index, config = excluded.config, updated_at = now();
 insert into public.ppg_games (game_key, chapter_key, template, title_th, description_th, publication_state, order_index, config) values ('chapter-06-chart-match', 'chapter-06', 'quick_match', 'จับคู่แผนภูมิ', 'จับคู่ชนิดแผนภูมิ แท็บ และองค์ประกอบให้เหมาะกับงานนำเสนอ ทบทวนบทที่ 6', 'draft', 2, '{"concept":"chart_match","source":"chapter-06"}'::jsonb)
-on conflict (game_key) do update set chapter_key = excluded.chapter_key, template = excluded.template, title_th = excluded.title_th, description_th = excluded.description_th, publication_state = excluded.publication_state, order_index = excluded.order_index, config = excluded.config, updated_at = now();
+on conflict (game_key) do update set chapter_key = excluded.chapter_key, template = excluded.template, title_th = excluded.title_th, description_th = excluded.description_th, order_index = excluded.order_index, config = excluded.config, updated_at = now();
 insert into public.ppg_games (game_key, chapter_key, template, title_th, description_th, publication_state, order_index, config) values ('chapter-08-timing-director', 'chapter-08', 'order_up', 'ผู้กำกับการเคลื่อนไหว', 'เรียงลำดับการเปลี่ยนสไลด์ แอนิเมชัน และเส้นทางการเคลื่อนไหวให้ถูกต้อง ทบทวนบทที่ 8', 'draft', 3, '{"concept":"timing_director","source":"chapter-08"}'::jsonb)
-on conflict (game_key) do update set chapter_key = excluded.chapter_key, template = excluded.template, title_th = excluded.title_th, description_th = excluded.description_th, publication_state = excluded.publication_state, order_index = excluded.order_index, config = excluded.config, updated_at = now();
+on conflict (game_key) do update set chapter_key = excluded.chapter_key, template = excluded.template, title_th = excluded.title_th, description_th = excluded.description_th, order_index = excluded.order_index, config = excluded.config, updated_at = now();
 
 delete from public.ppg_game_items where game_key = 'chapter-04-text-doctor';
 insert into public.ppg_game_items (game_key, order_index, prompt_th, payload, check_answer_key, explanation_th) values
-  ('chapter-04-text-doctor', 1, 'ถ้าข้อความยาวเกินกล่องจนล้นออกมาควรทำอย่างไร', '{"slide":{"title_th":"ข้อความล้นกล่อง","lines":["ข้อความยาวมากในกล่องเดียว","ข้อความล้นออกนอกกล่องจนอ่านไม่ครบ"]},"options":[{"key":"a","text_th":"เพิ่มขนาดตัวอักษร"},{"key":"b","text_th":"คลิกปุ่ม Add or Remove Columns (เพิ่มคอลัมน์หรือนำคอลัมน์ออก)"},{"key":"c","text_th":"ปล่อยให้ล้นออกนอกสไลด์"}]}'::jsonb, 'b', 'สามารถปรับข้อความเดิมให้แยกเป็นคอลัมน์ได้ด้วยปุ่ม Add or Remove Columns เลือกรูปแบบคอลัมน์ เช่น Two Columns (สองคอลัมน์) สังเกตที่ข้อความจะแยกออกเป็นสองคอลัมน์'),
+  ('chapter-04-text-doctor', 1, 'ถ้าข้อความยาวเกินกล่องจนล้นออกมาควรทำอย่างไร', '{"slide":{"title_th":"ข้อความล้นกล่อง","lines":["ข้อความยาวมากในกล่องเดียว","ข้อความล้นออกนอกกล่องจนอ่านไม่ครบ"]},"options":[{"key":"a","text_th":"เพิ่มขนาดตัวอักษร"},{"key":"b","text_th":"ลดขนาดตัวอักษรหรือแบ่งเป็นสองกล่อง"},{"key":"c","text_th":"ปล่อยให้ล้นออกนอกสไลด์"}]}'::jsonb, 'b', 'ข้อความที่ล้นออกนอกกล่องจะอ่านไม่ครบ ควรลดขนาดหรือแบ่งเนื้อหาให้พอดีกับกล่อง'),
   ('chapter-04-text-doctor', 2, 'รายการที่เป็นขั้นตอนตามลำดับควรใช้แบบใด', '{"slide":{"title_th":"ขั้นตอนการแทรกสไลด์","lines":["• คลิกที่มุมมอง Slide Sorter (ตัวเรียงลำดับสไลด์)","• คลิกเมาส์วางเคอร์เซอร์ด้านหน้าแผ่นสไลด์ที่ต้องการแทรก","• คลิกขวาตรงตำแหน่งเคอร์เซอร์ แล้วเลือก New Slide (สไลด์ใหม่)"]},"options":[{"key":"a","text_th":"สัญลักษณ์แสดงหัวข้อ"},{"key":"b","text_th":"การจัดลำดับเลข"},{"key":"c","text_th":"ไม่ต้องมีรายการ"}]}'::jsonb, 'b', 'การจัดลำดับเลขบอกลำดับของขั้นตอน ขณะที่สัญลักษณ์แสดงหัวข้อไม่บอก'),
   ('chapter-04-text-doctor', 3, 'ควรเน้นข้อความอย่างไร', '{"slide":{"title_th":"เน้นข้อความทั้งสไลด์","lines":["ทุกคำในสไลด์ถูกเน้นด้วยตัวหนา สี และเงา","ผู้ฟังจึงไม่รู้ว่าจุดใดสำคัญที่สุด"]},"options":[{"key":"a","text_th":"เน้นทุกคำในสไลด์"},{"key":"b","text_th":"เน้นหนึ่งหรือสองจุดสำคัญต่อสไลด์"},{"key":"c","text_th":"ใช้ตัวหนาทั้งย่อหน้า"}]}'::jsonb, 'b', 'การเน้นช่วยให้ผู้ฟังเห็นจุดสำคัญได้ง่ายขึ้น ควรเน้นเพียงหนึ่งหรือสองจุดต่อสไลด์ เน้นมากเกินไปทำให้ไม่มีอะไรเด่น'),
   ('chapter-04-text-doctor', 4, 'การตกแต่งสไลด์ที่ดีควรทำอะไร', '{"slide":{"title_th":"สไลด์สีเยอะและภาพเยอะ","lines":["พื้นหลังใช้หลายสีและใส่ภาพทุกภาพที่มี","ข้อความสำคัญอ่านยากขึ้น"]},"options":[{"key":"a","text_th":"ใช้สีและพื้นหลังที่อ่านง่ายและสอดคล้องกับเนื้อหา"},{"key":"b","text_th":"ใส่สีหลายแบบทุกสไลด์"},{"key":"c","text_th":"ใช้ภาพทุกภาพที่มี"}]}'::jsonb, 'a', 'การตกแต่งที่ดีช่วยให้อ่านง่าย ไม่ใช่ใส่ทุกอย่างลงไป'),
