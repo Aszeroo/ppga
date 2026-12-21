@@ -76,6 +76,30 @@ async function ProfileContent() {
           </div>
         </div>
       ) : null}
+      {state.status === 'ok' && row && row.role === 'learner' ? (
+        <section
+          className="ppg-status-card ppg-strip-top"
+          data-ppg-profile-documents="true"
+          aria-label={t('documentsLabel')}
+        >
+          <h2 className="ppg-status-card-title">{t('documentsLabel')}</h2>
+          <p className="ppg-hero-cta-row">
+            <Link className="ppg-link" href="/pre-test" data-ppg-pretest-link="true">
+              {t('documentsPretest')}
+            </Link>
+          </p>
+          <p className="ppg-hero-cta-row">
+            <Link className="ppg-link" href="/post-test" data-ppg-final-test-link="true">
+              {t('documentsFinalTest')}
+            </Link>
+          </p>
+          <p className="ppg-hero-cta-row">
+            <Link className="ppg-link" href="/survey" data-ppg-survey-link="true">
+              {t('documentsSurvey')}
+            </Link>
+          </p>
+        </section>
+      ) : null}
       {state.status === 'ok' && row ? (
         <div className="ppg-status-card ppg-strip-top">
           <h2 className="ppg-status-card-title">{t('editLabel')}</h2>

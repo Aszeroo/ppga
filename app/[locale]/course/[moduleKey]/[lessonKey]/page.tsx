@@ -13,6 +13,8 @@ import { readChallengeReads } from '../../../../../lib/sup/challenge'
 import { readChapterTestStateViaRpc } from '../../../../../lib/sup/chapterTest'
 import { readLessonSlidesViaTable } from '../../../../../lib/sup/slides'
 import { resolveLessonSteps } from '../../../../../lib/lessonSteps'
+import { isChapterTestPassed } from '../../../../../lib/chapterTest'
+import { deriveLessonReadPolicy, isLessonReadCompleted } from '../../../../../lib/lessonRead'
 import { findLessonInModule, isLessonKey, isModuleKey, lessonBelongsToModule } from '../../../../../lib/contentKeys'
 import { buildChallengeContext, ledgerEvent, ledgerEventAttr } from '../../../../../lib/challengeStages'
 import { LessonPlayer } from '../../../../../components/LessonPlayer'
@@ -106,8 +108,30 @@ async function LessonView({
   // PPGA #141: only a learner may claim the once-per-lesson +20. The server
   // reads the caller's OWN ledger row so a revisit shows "already claimed"
   // without a click; nothing is awarded on render.
-  const claimable = profile.status === 'ok' && profile.row?.role === 'learner'
-  const readAwarded = claimable ? readAwardedRow : false
+  const isLearner = profile.status === 'ok' && profile.row?.role === 'learner'
+  const claimable = isLearner
+  const readAwarded = isLearner ? readAwardedRow : false
+
+  // LEARN-05 (D2): no retroactive lesson-read XP. A lesson in a chapter whose
+  // post-test already passed (or a completed legacy module) closes the +20
+  // claim; in-progress learners keep it and existing ledger rows stay
+  // "already claimed". The server route applies the same policy.
+  const chapterPostPassed =
+    chapter.status === 'ok' &&
+    isChapterTestPassed(chapter.post?.best_score ?? 0, chapter.post?.total ?? 0)
+  const lessonCompleted = isLessonReadCompleted({
+    moduleKey,
+    chapterPostPassed,
+    chapterRewardRecorded: Boolean(ledgerEvent(ctx.own, 'chapter_posttest_pass', moduleKey)),
+    moduleMissionComplete: ctx.completed,
+    courseCompleted: Boolean(ledgerEvent(ctx.own, 'final_test_pass', 'final-test')),
+  })
+  const readPolicy = deriveLessonReadPolicy({
+    isLearner,
+    readAwarded,
+    lessonCompleted,
+  })
+  const readClosed = readPolicy === 'closed'
   const stateCopy =
     state.status === 'empty'
       ? (moduleLocked ? t('states.locked') : t('states.empty'))
@@ -166,7 +190,16 @@ async function LessonView({
           : null}
       </header>
       {row && steps.length > 0
-        ? <LessonPlayer lessonKey={lessonKey} steps={steps} locale={locale} readAwarded={readAwarded} claimable={claimable} />
+        ? (
+          <LessonPlayer
+            lessonKey={lessonKey}
+            steps={steps}
+            locale={locale}
+            readAwarded={readAwarded}
+            claimable={claimable}
+            readClosed={readClosed}
+          />
+        )
         : null}
       {stateCopy ? <p className="ppg-state-line">{stateCopy}</p> : null}
 

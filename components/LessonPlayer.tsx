@@ -50,6 +50,11 @@ export interface LessonPlayerProps {
   /** Only a learner may claim +20; staff can read the lesson but see no
    * claim control. */
   claimable: boolean
+  /** LEARN-05 (D2): the lesson's chapter/module is already completed, so the
+   * +20 read reward is not claimable retroactively. The player states the
+   * closed policy instead of offering a button; an existing ledger row still
+   * shows "already claimed". */
+  readClosed?: boolean
 }
 
 interface Feedback {
@@ -110,7 +115,7 @@ function StepKindIcon({ kind }: { kind: LessonStep['kind'] }) {
   )
 }
 
-export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable }: LessonPlayerProps) {
+export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable, readClosed = false }: LessonPlayerProps) {
   const t = useTranslations('lessonPlayer')
   const router = useRouter()
   const [index, setIndex] = useState(0)
@@ -289,30 +294,39 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable 
 
             {step.kind === 'summary' && claimable
               ? (
-                <div className="ppg-read-claim" data-ppg-read-claim={readState}>
-                  {readState !== 'awarded' && readState !== 'already'
+                <div
+                  className="ppg-read-claim"
+                  data-ppg-read-claim={readClosed && readState !== 'awarded' && readState !== 'already' ? 'closed' : readState}
+                >
+                  {readClosed && readState !== 'awarded' && readState !== 'already'
                     ? (
-                      <>
-                        <button
-                          type="button"
-                          className="ppg-cta"
-                          onClick={claimRead}
-                          disabled={readState === 'pending'}
-                          data-ppg-cta="lesson-read"
-                          data-ppg-read-button="true"
-                        >
-                          {t(`readClaim.${lessonReadCopyKey(readState)}`)}
-                        </button>
-                        {readState === 'error'
-                          ? <p role="alert" className="ppg-mini-feedback-explain">{t('readClaim.error')}</p>
-                          : null}
-                      </>
-                    )
-                    : (
-                      <p role="status" aria-live="polite" className="ppg-read-claim-state" data-ppg-read-state={readState}>
-                        {t(`readClaim.${lessonReadCopyKey(readState)}`)}
+                      <p role="status" aria-live="polite" className="ppg-read-claim-state" data-ppg-read-state="closed">
+                        {t('readClaim.closed')}
                       </p>
-                    )}
+                    )
+                    : readState !== 'awarded' && readState !== 'already'
+                      ? (
+                        <>
+                          <button
+                            type="button"
+                            className="ppg-cta"
+                            onClick={claimRead}
+                            disabled={readState === 'pending'}
+                            data-ppg-cta="lesson-read"
+                            data-ppg-read-button="true"
+                          >
+                            {t(`readClaim.${lessonReadCopyKey(readState)}`)}
+                          </button>
+                          {readState === 'error'
+                            ? <p role="alert" className="ppg-mini-feedback-explain">{t('readClaim.error')}</p>
+                            : null}
+                        </>
+                      )
+                      : (
+                        <p role="status" aria-live="polite" className="ppg-read-claim-state" data-ppg-read-state={readState}>
+                          {t(`readClaim.${lessonReadCopyKey(readState)}`)}
+                        </p>
+                      )}
                 </div>
               )
               : null}

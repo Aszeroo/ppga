@@ -57,6 +57,18 @@
   box-shadow: var(--ppg-shadow-pixel-1);
 }
 
+/* LEARN-05: the Final Test card is a link to /post-test; keep the card face
+ * (no UA underline/link colour) and give it the shared focus ring. */
+a.ppg-work-card {
+  color: var(--ppg-fg-heading);
+  text-decoration: none;
+}
+
+a.ppg-work-card:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
 /* The native controls stacked with honest rhythm (labels wear the ▶
  * `.ppg-field-label`, fields the `.ppg-input` face). On a `fieldset` it also
  * strips the UA chrome so only the panel's ONE border reads. */
