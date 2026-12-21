@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 
+import { PUBLIC_NO_STORE, withNoStore } from '../../../lib/apiResponse'
 import { checkDatabaseConnectivity } from '../../../lib/sup/health'
 
 /**
@@ -13,5 +14,8 @@ export const preferredRegion = 'sin1'
 
 export async function GET() {
   const result = await checkDatabaseConnectivity()
-  return NextResponse.json({ status: result.status, detail: result.detail })
+  return withNoStore(
+    NextResponse.json({ status: result.status, detail: result.detail }),
+    PUBLIC_NO_STORE,
+  )
 }

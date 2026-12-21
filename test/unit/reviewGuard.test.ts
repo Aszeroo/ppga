@@ -22,8 +22,10 @@ test('Server-only contract: the review module runs server, the browser never rea
   const lib = read('lib/sup/reviews.ts')
   expect(lib.trimStart().startsWith("import 'server-only'")).toBe(true)
   // the session client (its anon key) is the only config the module touches
-  // via `lib/sup/client`; the detail strings name the env shape:
-  expect(lib.includes('NEXT_PUBLIC_SUP_* missing')).toBe(true)
+  // via `lib/sup/client`; missing env returns the stable not-configured token
+  // (SEC-06 sanitized the old env-shape detail string):
+  expect(lib.includes("detail: 'not-configured'")).toBe(true)
+  expect(lib.includes('NEXT_PUBLIC_SUP_* missing')).toBe(false)
   expect(!lib.includes('SUP_SERVICE_ROLE_KEY')).toBe(true)
 })
 

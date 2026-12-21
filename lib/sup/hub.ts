@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { logUpstreamError } from '../apiErrors'
 
 /**
  * Ticket #43 (#41 stage 2) dashboard-hub reads: the compact player-status
@@ -40,10 +41,10 @@ export interface HubRowsState {
 
 export async function readHubRowsViaTables(): Promise<HubRowsState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   // OWN mission completions: the `ppg_module_missions_select` policy filters a
   // learner to learner_id = auth.uid() — no explicit filter is possible here
@@ -60,7 +61,10 @@ export async function readHubRowsViaTables(): Promise<HubRowsState> {
   ])
 
   for (const q of [missions, submissions]) {
-    if (q.error) return { status: 'error', detail: q.error.message }
+    if (q.error) {
+      logUpstreamError('hub rows read', q.error.message)
+      return { status: 'error', detail: 'error' }
+    }
   }
 
   return {

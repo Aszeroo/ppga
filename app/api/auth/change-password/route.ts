@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { detailHttpStatus, jsonNoStore, withNoStore } from '../../../../lib/apiResponse'
+import { logUpstreamError } from '../../../../lib/apiErrors'
 import {
   auditAuthEvent,
   firstLimited,
@@ -42,10 +44,8 @@ export async function POST(req: NextRequest) {
   )
 
   if (!parsed.success) {
-    return NextResponse.json({
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    })
+    logUpstreamError('change-password validation', parsed.error.issues.map((i) => i.message).join('; '))
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   // Ticket #63: per-IP AND per-account fixed windows. The account key is read
@@ -72,11 +72,11 @@ export async function POST(req: NextRequest) {
   // the traded token instead of burning it a second time.
   const cookieJar = newSessionCookieJar()
   const sup = await createSupaSessionClientForRoute(req, cookieJar.res)
-  if (!sup) return NextResponse.json({ ok: false, detail: 'not-configured' })
+  if (!sup) return jsonNoStore({ ok: false, detail: 'not-configured' }, { status: 503 })
 
   const { data: session } = await sup.auth.getSession()
   if (!session || !session.session) {
-    const res = NextResponse.json({ ok: false, detail: 'no session' }, { status: 401 })
+    const res = jsonNoStore({ ok: false, detail: 'unauthorized' }, { status: 401 })
     cookieJar.mergeInto(res)
     return res
   }
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
   const { data: sessionValid, error: sessionCheckError } = await sup.rpc('ppg_session_valid')
   if (sessionCheckError || sessionValid !== true) {
     const revoked = !sessionCheckError && sessionValid === false
-    const res = NextResponse.json(
+    const res = jsonNoStore(
       { ok: false, detail: revoked ? 'session_revoked' : 'session_check_failed' },
       { status: revoked ? 401 : 503 },
     )
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
 
   const verifiedUserId = jwtSubjectFromAccessToken(session.session.access_token)
   if (!verifiedUserId) {
-    const res = NextResponse.json({ ok: false, detail: 'no session' }, { status: 401 })
+    const res = jsonNoStore({ ok: false, detail: 'unauthorized' }, { status: 401 })
     cookieJar.mergeInto(res)
     return res
   }
@@ -162,7 +162,12 @@ export async function POST(req: NextRequest) {
   // is a 0-row UPDATE by the table itself, observable as `false` below). The
   // httpOnly flag cookie is cleared on the same success path so the
   // middleware's redirect can speak `/profile` verbatim from now on.
-  const res = NextResponse.json(viaHttp)
+  if (!viaHttp.ok) {
+    const res = jsonNoStore(viaHttp, { status: detailHttpStatus(viaHttp.detail) })
+    cookieJar.mergeInto(res)
+    return res
+  }
+  const res = withNoStore(NextResponse.json(viaHttp))
   cookieJar.mergeInto(res)
   if (viaHttp.ok) {
     // Phase 0 security: direct profile UPDATE is denied by RLS now; the
@@ -186,7 +191,7 @@ export async function POST(req: NextRequest) {
       // Keep server-side details in the log only; the client receives a
       // stable token (the next login's flag read speaks the redirect again).
       console.error('[change-password] must-change flag clear failed:', clearError.message)
-      const flagRes = NextResponse.json({ ...viaHttp, detail: `${viaHttp.detail}; flag_clear_failed` })
+      const flagRes = withNoStore(NextResponse.json({ ...viaHttp, detail: 'flag_clear_failed' }))
       cookieJar.mergeInto(flagRes)
       return flagRes
     }

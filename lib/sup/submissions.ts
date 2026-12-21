@@ -5,6 +5,8 @@ import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
+
 /**
  * Ticket #13 Practical Mission submission server module: create submission (magic-byte
  * + size validated server-side, then a storage.put under the path scheme
@@ -148,25 +150,20 @@ export async function createSubmissionViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { ok: false, detail: 'target module key not in the practical shape (module-08|09|10|11)' }
+    return { ok: false, detail: 'invalid_target' }
 
   const magic = magicByteValidator(fileBuf)
-  if (!magic)
-    return { ok: false, detail: `magic_byte_rejected: the file prefix NEVER is .pptx/.ppt (${fileName})` }
+  if (!magic) return { ok: false, detail: 'magic_byte_rejected' }
 
   const sizeCheck = submissionFileSchema.safeParse({ magic, size: BigInt(fileBuf.byteLength) })
-  if (!sizeCheck.success)
-    return {
-      ok: false,
-      detail: sizeCheck.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    }
+  if (!sizeCheck.success) return { ok: false, detail: 'invalid_input' }
 
   const { data: userRes } = await sup.auth.getUser()
   const uid = userRes?.user?.id ?? null
-  if (!uid) return { ok: false, detail: 'no session' }
+  if (!uid) return { ok: false, detail: 'unauthorized' }
   const seqRes = await sup.rpc('ppg_submission_seq_next', { p_learner_id: uid, p_mission_id: moduleKey } as never)
   const seq = (seqRes.data as number) ?? 1
   const path = `submissions/${uid}/${moduleKey}/${seq}`
@@ -182,8 +179,10 @@ export async function createSubmissionViaRpc(
     .from('ppg-submissions')
     .upload(path, fileBuf, { contentType: 'application/octet-stream' })
 
-  if (putErr)
-    return { ok: false, detail: `storage_put_denied: ${putErr.message}` }
+  if (putErr) {
+    logUpstreamError('submissions storage put', putErr.message)
+    return { ok: false, detail: 'storage_put_denied' }
+  }
 
   const { error: insErr } = await sup.rpc(
     'ppg_insert_submission',
@@ -199,11 +198,17 @@ export async function createSubmissionViaRpc(
   )
 
   if (insErr) {
-    const m = insErr.message.toLowerCase()
-    if (m.includes('permission_denied')) return { ok: false, detail: `permission_denied: ${insErr.message}` }
-    if (m.includes('submission_size_denied')) return { ok: false, detail: `submission_size_denied: ${insErr.message}` }
-    if (m.includes('append_only')) return { ok: false, detail: `append_only: ${insErr.message}` }
-    return { ok: false, detail: insErr.message }
+    logUpstreamError('submissions insert', insErr.message)
+    return {
+      ok: false,
+      detail:
+        rpcErrorToken(insErr.message, [
+          'submission_size_denied',
+          'append_only',
+          'invalid_transition',
+          'mission_not_visible',
+        ]) ?? 'error',
+    }
   }
   return {
     ok: true,
@@ -222,20 +227,21 @@ export async function createSubmissionViaRpc(
 // fallow-ignore-next-line complexity
 export async function readSubmissionHistoryViaRpc(moduleKey: string): Promise<SubmissionHistoryState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { status: 'denied', detail: 'module key not in the practical shape (module-08|09|10|11)' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc('ppg_submission_history', { p_module_key: moduleKey } as never)
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('submissions history', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   if (!data || !Array.isArray(data) || data.length === 0)
@@ -258,10 +264,10 @@ export async function signedUrlForOwnSubmission(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { ok: false, detail: 'module key not in the practical shape (module-08|09|10|11)' }
+    return { ok: false, detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc(
     'ppg_signed_url_for',
@@ -269,9 +275,10 @@ export async function signedUrlForOwnSubmission(
   )
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { ok: false, detail: `permission_denied: ${error.message}` }
-    return { ok: false, detail: error.message }
+    logUpstreamError('submissions signed url', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { ok: false, detail: 'forbidden' }
+    return { ok: false, detail: 'error' }
   }
 
   const row = data as { url?: string; expires_in?: number }
@@ -309,22 +316,21 @@ export interface PracticalMissionReadState {
 // fallow-ignore-next-line complexity
 export async function readPracticalMissionViaRpc(moduleKey: string): Promise<PracticalMissionReadState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { status: 'denied', detail: 'module key not in the practical shape (module-08|09|10|11)' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc('ppg_read_practical', { p_module_key: moduleKey } as never)
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    if (error.message.toLowerCase().includes('violates row-level security'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('submissions practical read', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   const obj = data as unknown
@@ -386,13 +392,13 @@ export async function submitForReviewViaRpc(
   // session presence and identity in a single check.
   const { data: userRes } = await sup.auth.getUser()
   const uid = userRes?.user?.id
-  if (!uid) return { ok: false, detail: 'no session' }
+  if (!uid) return { ok: false, detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { ok: false, detail: 'target module key not in the practical shape (module-08|09|10|11)' }
+    return { ok: false, detail: 'invalid_target' }
 
   if (!Number.isInteger(submissionSeq) || submissionSeq < 1)
-    return { ok: false, detail: 'submission_seq must be a positive integer (the round number)' }
+    return { ok: false, detail: 'invalid_input' }
 
   const { data, error } = await sup.rpc(
     'ppg_set_submission_status',
@@ -403,7 +409,10 @@ export async function submitForReviewViaRpc(
       p_new_status: 'submitted',
     } as never,
   )
-  if (error) return { ok: false, detail: gateCodeDetail(error.message) }
+  if (error) {
+    logUpstreamError('submissions status', error.message)
+    return { ok: false, detail: gateCodeDetail(error.message) }
+  }
 
   return {
     ok: true,
@@ -433,14 +442,12 @@ function firstStatus(data: unknown): string {
   return ''
 }
 
-// The RPC's own raised gate codes ride the detail VERBATIM (never a
-// silently-0-row move); any other message rides unwrapped.
+// The RPC's own raised gate codes become stable tokens (never the raw Postgres
+// message, which stays in the server log).
 const GATE_CODES = ['denied_caller', 'denied_role', 'invalid_transition', 'submission_missing']
 
 function gateCodeDetail(message: string): string {
-  const lowered = message.toLowerCase()
-  const code = GATE_CODES.find((c) => lowered.includes(c))
-  return code ? `${code}: ${message}` : message
+  return rpcErrorToken(message, GATE_CODES) ?? 'error'
 }
 /**
  * Ticket #45 (#41 stage 4): the practical-mission module set the challenge
@@ -459,12 +466,15 @@ export interface PracticalMissionKeysRead {
 
 export async function readPracticalMissionKeysViaTable(): Promise<PracticalMissionKeysRead> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup.from('ppg_practical_missions').select('module_key')
-  if (error) return { status: 'error', detail: error.message }
+  if (error) {
+    logUpstreamError('submissions practical keys', error.message)
+    return { status: 'error', detail: 'error' }
+  }
   return { status: 'ok', keys: ((data ?? []) as Array<{ module_key: string }>).map((r) => r.module_key) }
 }

@@ -86,8 +86,12 @@ export default function LoginPage() {
             setMessage(t('throttled', { seconds }))
             return
           }
-          if (/Invalid login credentials/i.test(detail)) {
+          if (/invalid_credentials|Invalid login credentials/i.test(detail)) {
             setMessage(t('invalidCredentials'))
+            return
+          }
+          if (detail === 'invalid_input') {
+            setMessage(t('identifierError'))
             return
           }
           // Every other server detail stays verbatim (the existing contract).

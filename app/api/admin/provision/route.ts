@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore } from '../../../../lib/apiResponse'
 
 import {
   existingHandles,
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
   if (gate.kind === 'not-configured' || gate.kind === 'unauthorized' || gate.kind === 'denied') {
     // Gate before body parsing/validation: a denied/unauth caller cannot probe
     // the endpoint shape, and NO create/audit write ever happens.
-    return NextResponse.json(
+    return jsonNoStore(
       {
         status: gate.kind,
         detail: gate.kind === 'denied' ? 'forbidden' : gate.kind,
@@ -80,13 +81,13 @@ export async function POST(req: NextRequest) {
     (hasSingle && (singleId === undefined || singleId.length > 50 || singleName === undefined || singleName.length > 80)) ||
     (!hasRoster && !hasSingle)
   ) {
-    return NextResponse.json(
+    return jsonNoStore(
       { status: 'error', detail: 'invalid_input' },
       { status: 400 },
     )
   }
   if (rosterText !== undefined && rosterText.trim() === '' && !hasSingle) {
-    return NextResponse.json({ status: 'empty', detail: 'empty', lines: [] } as ProvisionState)
+    return jsonNoStore({ status: 'empty', detail: 'empty', lines: [] } as ProvisionState)
   }
 
   const existing = new Set((await existingHandles()).map((handle) => handle.toLowerCase()))
@@ -153,7 +154,7 @@ export async function POST(req: NextRequest) {
   }
 
   const hasAny = results.length > 0
-  return NextResponse.json({
+  return jsonNoStore({
     status: hasAny ? 'ok' : 'empty',
     detail: hasAny ? 'ok' : 'empty',
     lines: results,

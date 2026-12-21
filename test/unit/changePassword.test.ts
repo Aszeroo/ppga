@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 
-import { changePasswordViaSupaHttp } from '../../lib/sup/auth'
+import { changePasswordViaSupaHttp, signOutViaSupaHttp } from '../../lib/sup/auth'
 
 const realFetch = globalThis.fetch
 beforeEach(() => {
@@ -44,4 +44,74 @@ test('missing email fails closed', async () => {
   expect(result.ok).toBe(false)
   expect(result.detail).toBe('no-session-email')
   expect(fetchMock).not.toHaveBeenCalled()
+})
+
+test('missing configuration returns the stable not-configured token', async () => {
+  delete process.env.NEXT_PUBLIC_SUP_URL
+  const fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+  const result = await changePasswordViaSupaHttp(
+    'token',
+    'new-password-123',
+    'right-password-123',
+    '64110001@ppga.local',
+  )
+  expect(result.ok).toBe(false)
+  expect(result.detail).toBe('not-configured')
+  expect(fetchMock).not.toHaveBeenCalled()
+})
+
+test('upstream verify failure is sanitized and logged server-side', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(new Response('raw upstream verify detail', { status: 500 })),
+  )
+  const result = await changePasswordViaSupaHttp(
+    'token',
+    'new-password-123',
+    'right-password-123',
+    '64110001@ppga.local',
+  )
+  expect(result).toEqual({ ok: false, detail: 'verify_failed' })
+  expect(JSON.stringify(result)).not.toContain('raw upstream')
+  expect(errorSpy.mock.calls.map((args) => args.join(' ')).join(' ')).toContain('raw upstream')
+  errorSpy.mockRestore()
+})
+
+test('upstream update failure is sanitized and logged server-side', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+    .mockResolvedValueOnce(new Response('raw update failure body', { status: 422 }))
+  vi.stubGlobal('fetch', fetchMock)
+  const result = await changePasswordViaSupaHttp(
+    'token',
+    'new-password-123',
+    'right-password-123',
+    '64110001@ppga.local',
+  )
+  expect(result).toEqual({ ok: false, detail: 'update_failed' })
+  expect(JSON.stringify(result)).not.toContain('raw update')
+  expect(errorSpy.mock.calls.map((args) => args.join(' ')).join(' ')).toContain('raw update failure')
+  errorSpy.mockRestore()
+})
+
+test('logout revoke failure keeps a stable token and logs raw upstream text', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(new Response('raw logout upstream detail', { status: 500 })),
+  )
+  const failed = await signOutViaSupaHttp('token')
+  expect(failed).toEqual({ ok: false, detail: 'revoke_failed' })
+  expect(JSON.stringify(failed)).not.toContain('raw logout')
+  expect(errorSpy.mock.calls.map((args) => args.join(' ')).join(' ')).toContain('raw logout upstream')
+  errorSpy.mockRestore()
+
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })))
+  const ok = await signOutViaSupaHttp('token')
+  expect(ok.ok).toBe(true)
+  expect(ok.redirect).toBe('/')
 })

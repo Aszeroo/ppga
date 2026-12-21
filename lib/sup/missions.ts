@@ -4,6 +4,8 @@ import { createSupaSessionClient } from './sessionClient'
 
 import { z } from 'zod'
 
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
+
 /**
  * Ticket #11 Knowledge Mission server module: the Mission read (the
  * instructions + questions+options WITHOUT the answer key, gated server-side
@@ -144,22 +146,21 @@ export interface BadgeGalleryState {
  */
 export async function readMissionViaRpc(moduleKey: string): Promise<MissionReadState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { status: 'denied', detail: 'module key not in the seeded shape (module-NN)' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc('ppg_read_mission', { p_module_key: moduleKey } as never)
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    if (error.message.toLowerCase().includes('violates row-level security'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('missions read', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   const obj = data as unknown
@@ -196,20 +197,21 @@ export async function readMissionViaRpc(moduleKey: string): Promise<MissionReadS
  */
 export async function readMissionHistoryViaRpc(moduleKey: string): Promise<MissionHistoryState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { status: 'denied', detail: 'module key not in the seeded shape (module-NN)' }
+    return { status: 'denied', detail: 'invalid_target' }
 
   const { data, error } = await sup.rpc('ppg_mission_history', { p_module_key: moduleKey } as never)
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('missions history', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   if (!data || !Array.isArray(data) || data.length === 0)
@@ -240,17 +242,13 @@ export async function submitMissionViaRpc(moduleKey: string, answers: Record<str
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   if (!moduleKeySchema.safeParse(moduleKey).success)
-    return { ok: false, detail: 'target module key not in the seeded shape (module-NN)' }
+    return { ok: false, detail: 'invalid_target' }
 
   const parsed = answersSchema.safeParse({ answers })
-  if (!parsed.success)
-    return {
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    }
+  if (!parsed.success) return { ok: false, detail: 'invalid_input' }
 
   const { data, error } = await sup.rpc(
     'ppg_submit_mission',
@@ -261,12 +259,16 @@ export async function submitMissionViaRpc(moduleKey: string, answers: Record<str
   )
 
   if (error) {
-    const m = error.message.toLowerCase()
-    if (m.includes('permission_denied')) return { ok: false, detail: `permission_denied: ${error.message}` }
-    if (m.includes('gate_closed')) return { ok: false, detail: `gate_closed: ${error.message}` }
-    if (m.includes('mission_not_visible')) return { ok: false, detail: `mission_not_visible: ${error.message}` }
-    if (m.includes('mission_content_missing')) return { ok: false, detail: `mission_content_missing: ${error.message}` }
-    return { ok: false, detail: error.message }
+    logUpstreamError('missions submit', error.message)
+    return {
+      ok: false,
+      detail:
+        rpcErrorToken(error.message, [
+          'gate_closed',
+          'mission_not_visible',
+          'mission_content_missing',
+        ]) ?? 'error',
+    }
   }
 
   const row = data as {
@@ -303,17 +305,18 @@ export async function submitMissionViaRpc(moduleKey: string, answers: Record<str
  */
 export async function readBadgeGalleryViaRpc(): Promise<BadgeGalleryState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup.rpc('ppg_badge_gallery', {} as never)
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied' as never, detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('missions badge gallery', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied' as never, detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   if (!data || !Array.isArray(data) || data.length === 0)

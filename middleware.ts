@@ -7,6 +7,8 @@ import {
 } from './lib/sup/auth'
 import { canonicalPath, isPublicAssetPath, legacyLocaleRedirect } from './lib/routePath'
 import { canAccessAdminPath } from './lib/adminAccess'
+import { jsonNoStore } from './lib/apiResponse'
+import { applySecurityHeaders } from './lib/securityHeaders'
 
 /**
  * Session/consent guard and Thai-only routing in one middleware.
@@ -52,8 +54,17 @@ function clearAllCookies(res: NextResponse) {
   return res
 }
 
-// fallow-ignore-next-line complexity
+/**
+ * SEC-06: every response this middleware returns (redirects, rewrites, and the
+ * 401 JSON) carries the shared security headers. Wrapping the whole handler
+ * keeps the individual gate branches readable and impossible to forget.
+ */
 export default async function middleware(req: NextRequest) {
+  return applySecurityHeaders(await handleRequest(req))
+}
+
+// fallow-ignore-next-line complexity
+async function handleRequest(req: NextRequest) {
   const rawPathname = new URL(req.url).pathname
 
   // Real root assets (favicon/robots/sitemap/...) pass through untouched.
@@ -96,7 +107,7 @@ export default async function middleware(req: NextRequest) {
       const stale = await refreshStaleSession(req)
       if (stale === 'invalidated') {
         return clearAllCookies(
-          NextResponse.json({ ok: false, detail: 'session_revoked' }, { status: 401 }),
+          jsonNoStore({ ok: false, detail: 'session_revoked' }, { status: 401 }),
         )
       }
       if (stale && stale !== 'transient') {
@@ -111,7 +122,7 @@ export default async function middleware(req: NextRequest) {
         const state = await sessionStateViaHttp(accessToken)
         if (state && !state.active) {
           return clearAllCookies(
-            NextResponse.json({ ok: false, detail: 'session_revoked' }, { status: 401 }),
+            jsonNoStore({ ok: false, detail: 'session_revoked' }, { status: 401 }),
           )
         }
       }

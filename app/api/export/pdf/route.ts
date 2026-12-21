@@ -1,5 +1,7 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 
+import { jsonNoStore } from '../../../../lib/apiResponse'
+import { rejectExportCrossOrigin } from '../../../../lib/authGuard'
 import { exportStamp } from '../../../../lib/sup/exportFormat'
 import { runPdfSummaryViaRpc } from '../../../../lib/sup/pdfSummary'
 import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
@@ -22,7 +24,10 @@ import { renderSummaryPdf } from '../../../../lib/pdf/summaryReport'
  */
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const crossOrigin = rejectExportCrossOrigin(req)
+  if (crossOrigin) return crossOrigin
+
   const gate = await callerRoleGate('staff')
   const denied = gateStateResponse(gate)
   if (denied) return denied
@@ -38,7 +43,7 @@ export async function GET() {
           : state.status === 'not-configured'
             ? 503
             : 500
-    return NextResponse.json(
+    return jsonNoStore(
       { status: state.status, detail: state.detail },
       { status: http },
     )

@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { roleSatisfiesAdminRequirement, type AdminPathRequirement } from '../adminAccess'
 import { createSupaSessionClient } from './sessionClient'
 import { jwtSubjectFromAccessToken } from '../sessionIdentity'
+import { jsonNoStore } from '../apiResponse'
 
 /**
  * Phase 0 task 9 (ADMIN-01): the explicit server-side role gate every
@@ -52,7 +53,7 @@ export function gateHttpStatus(gate: CallerRoleGate): number {
  * mutation/form routes; the HTTP status names the state). */
 export function gateFailureResponse(gate: CallerRoleGate): NextResponse | null {
   if (gate.kind === 'ok') return null
-  return NextResponse.json(
+  return jsonNoStore(
     { ok: false, detail: gateDetail(gate) },
     { status: gateHttpStatus(gate) },
   )
@@ -62,7 +63,7 @@ export function gateFailureResponse(gate: CallerRoleGate): NextResponse | null {
  * shape the read libs return), with HTTP status. */
 export function gateStateResponse(gate: CallerRoleGate): NextResponse | null {
   if (gate.kind === 'ok') return null
-  return NextResponse.json(
+  return jsonNoStore(
     { status: gate.kind === 'denied' ? 'denied' : gate.kind, detail: gateDetail(gate) },
     { status: gateHttpStatus(gate) },
   )

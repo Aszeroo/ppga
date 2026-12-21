@@ -144,7 +144,10 @@ test('the Final Project rides the practical machinery: the shape widened + #86 r
   const submissions = read('lib/sup/submissions.ts')
   expect(submissions.includes('module-(08|09|10|11)$')).toBe(true)
   const reviews = read('lib/sup/reviews.ts')
-  expect(reviews.includes('practical shape (module-08|09|10|11)')).toBe(true)
+  // SEC-06 replaced the raw detail string with a stable token; the widened
+  // module-11 review shape is still pinned by the schema regex.
+  expect(reviews.includes('module-(?:0[1-9]|1[01])')).toBe(true)
+  expect(reviews.includes('practical shape (module-08|09|10|11)')).toBe(false)
   // PPGA #86: the Teacher/Admin view is chapter progress now, not a queue.
   const progress = read('app/[locale]/teacher/review/page.tsx')
   expect(progress.includes('TeacherChapterProgress')).toBe(true)

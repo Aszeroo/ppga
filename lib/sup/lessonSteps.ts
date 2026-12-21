@@ -4,6 +4,7 @@ import { createSupaSessionClient } from './sessionClient'
 
 import { isLessonKey } from '../contentKeys'
 import type { LessonStepRow } from '../lessonSteps'
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
 
 /**
  * PPGA #75 CAI lesson-step server module: the read (steps a SEE-ABLE Lesson
@@ -48,22 +49,23 @@ export interface MiniCheckGradeState {
  */
 export async function readLessonStepsViaRpc(lessonKey: string): Promise<LessonStepsState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   if (!isLessonKey(lessonKey))
-    return { status: 'denied', detail: 'lesson key not in the seeded shape' }
+    return { status: 'denied', detail: 'invalid_input' }
 
   const { data, error } = await sup.rpc('ppg_lesson_steps', {
     p_lesson_key: lessonKey,
   } as never)
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('lesson steps read', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   if (!data || !Array.isArray(data) || data.length === 0)
@@ -86,14 +88,12 @@ export async function gradeMiniCheckViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
-  if (!isLessonKey(lessonKey))
-    return { ok: false, detail: 'lesson key not in the seeded shape' }
+  if (!isLessonKey(lessonKey)) return { ok: false, detail: 'invalid_input' }
   if (!Number.isInteger(orderIndex) || orderIndex < 1 || orderIndex > 20)
-    return { ok: false, detail: 'order index out of range' }
-  if (!/^[a-d]$/.test(optionKey))
-    return { ok: false, detail: 'option key not in the seeded shape' }
+    return { ok: false, detail: 'invalid_input' }
+  if (!/^[a-d]$/.test(optionKey)) return { ok: false, detail: 'invalid_input' }
 
   const { data, error } = await sup.rpc('ppg_grade_mini_check', {
     p_lesson_key: lessonKey,
@@ -102,13 +102,14 @@ export async function gradeMiniCheckViaRpc(
   } as never)
 
   if (error) {
-    const lower = error.message.toLowerCase()
-    for (const code of ['check_not_found', 'option_not_found', 'permission_denied'])
-      if (lower.includes(code)) return { ok: false, detail: `${code}: ${error.message}` }
-    return { ok: false, detail: error.message }
+    logUpstreamError('lesson mini-check grade', error.message)
+    return {
+      ok: false,
+      detail: rpcErrorToken(error.message, ['check_not_found', 'option_not_found']) ?? 'error',
+    }
   }
 
-  if (!data || typeof data !== 'object') return { ok: false, detail: 'no grade returned' }
+  if (!data || typeof data !== 'object') return { ok: false, detail: 'error' }
   const row = data as Record<string, unknown>
   return {
     ok: true,

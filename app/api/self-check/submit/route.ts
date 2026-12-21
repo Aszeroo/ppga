@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, okResultHttpStatus } from '../../../../lib/apiResponse'
 
 import { checkSelfCheckViaRpc } from '../../../../lib/sup/xp'
 
@@ -56,12 +57,9 @@ export async function POST(req: NextRequest) {
     : null
 
   if (!body.lesson_key || !answers) {
-    return NextResponse.json({
-      ok: false,
-      detail: `lesson_key/answer keys missing (the form's lesson_key + answer_<order_index> fields: ${JSON.stringify({ lesson_key: body.lesson_key, answers })})`,
-    })
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const result = await checkSelfCheckViaRpc(String(body.lesson_key), answers as Record<string, string>)
-  return NextResponse.json(result)
+  return jsonNoStore(result, { status: okResultHttpStatus(result) })
 }

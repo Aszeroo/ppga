@@ -6,6 +6,7 @@ import { isLessonKey, lessonModuleKey } from '../contentKeys'
 import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 import { aggregatePhase, type ChapterAttemptRow } from '../chapterProgress'
 import { isLessonReadCompleted } from '../lessonRead'
+import { logUpstreamError } from '../apiErrors'
 
 /**
  * PPGA #141 lesson read claim server read/write.
@@ -75,8 +76,14 @@ async function readLessonCompletionRecorded(
         .eq('chapter_key', moduleKey)
         .eq('phase', 'post'),
     ])
-    if (reward.error) return { status: 'error', detail: reward.error.message }
-    if (attempts.error) return { status: 'error', detail: attempts.error.message }
+    if (reward.error) {
+      logUpstreamError('lesson read completion reward', reward.error.message)
+      return { status: 'error', detail: 'error' }
+    }
+    if (attempts.error) {
+      logUpstreamError('lesson read completion attempts', attempts.error.message)
+      return { status: 'error', detail: 'error' }
+    }
     const rewardRows = (reward.data ?? []) as Array<{ event_type: string; event_ref: string }>
     const post = aggregatePhase((attempts.data ?? []) as ChapterAttemptRow[], 'post')
     return {
@@ -110,8 +117,14 @@ async function readLessonCompletionRecorded(
       .eq('event_ref', 'final-test')
       .limit(1),
   ])
-  if (mission.error) return { status: 'error', detail: mission.error.message }
-  if (finalTest.error) return { status: 'error', detail: finalTest.error.message }
+  if (mission.error) {
+    logUpstreamError('lesson read completion mission', mission.error.message)
+    return { status: 'error', detail: 'error' }
+  }
+  if (finalTest.error) {
+    logUpstreamError('lesson read completion final test', finalTest.error.message)
+    return { status: 'error', detail: 'error' }
+  }
   return {
     status: 'ok',
     completed: isLessonReadCompleted({
@@ -145,7 +158,10 @@ export async function claimLessonReadViaRpc(lessonKey: string): Promise<LessonRe
     .eq('event_type', 'lesson_read')
     .eq('event_ref', lessonKey)
     .limit(1)
-  if (prior.error) return { status: 'error', detail: 'error' }
+  if (prior.error) {
+    logUpstreamError('lesson read prior award', prior.error.message)
+    return { status: 'error', detail: 'error' }
+  }
   const alreadyRecorded = Array.isArray(prior.data) && prior.data.length > 0
   const moduleKey = lessonModuleKey(lessonKey)
   if (!alreadyRecorded && moduleKey) {
@@ -162,6 +178,7 @@ export async function claimLessonReadViaRpc(lessonKey: string): Promise<LessonRe
   )
 
   if (error) {
+    logUpstreamError('lesson read claim', error.message)
     const message = error.message.toLowerCase()
     if (message.includes('lesson_completed')) return { status: 'denied', detail: 'lesson_completed' }
     if (message.includes('gate_closed')) return { status: 'denied', detail: 'gate_closed' }
@@ -183,5 +200,5 @@ export async function claimLessonReadViaRpc(lessonKey: string): Promise<LessonRe
   if (payload.already === true) {
     return { status: 'already', awarded: false, amount: 0, total: payload.total }
   }
-  return { status: 'error', detail: 'unexpected_rpc_payload' }
+  return { status: 'error', detail: 'error' }
 }

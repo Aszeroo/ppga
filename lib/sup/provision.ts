@@ -5,6 +5,7 @@ import { cookies } from 'next/headers'
 import { z } from 'zod'
 
 import { jwtSubjectFromAccessToken } from '../sessionIdentity'
+import { logUpstreamError } from '../apiErrors'
 
 import {
   fullNameSchema,
@@ -118,7 +119,10 @@ export async function createUserViaAdminApi(
     },
   })
 
-  if (error) return { ok: false, detail: 'error' }
+  if (error) {
+    logUpstreamError('provision create user', error.message)
+    return { ok: false, detail: 'error' }
+  }
   if (!data || !data.user?.id) return { ok: false, detail: 'error' }
   return { ok: true, detail: 'ok', id: data.user.id }
 }
@@ -177,6 +181,7 @@ export async function provisionFinalizeViaRpc(
   )
 
   if (error) {
+    logUpstreamError('provision finalize', error.message)
     if (error.message.toLowerCase().includes('permission_denied'))
       return { ok: false, detail: 'forbidden' }
     return { ok: false, detail: 'error' }
@@ -223,6 +228,9 @@ export async function existingHandles(): Promise<string[]> {
   if (!sup) return []
 
   const { data, error } = await sup.from('ppg_profiles').select('student_id').limit(1000)
-  if (error) return []
+  if (error) {
+    logUpstreamError('provision existing handles', error.message)
+    return []
+  }
   return (data ?? []).map((row: { student_id?: string }) => row.student_id).filter((x) => x != null) as string[]
 }

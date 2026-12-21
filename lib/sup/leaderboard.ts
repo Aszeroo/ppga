@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createSupaSessionClient } from './sessionClient'
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
 
 /**
  * Ticket #12 XP leaderboard server module: the rank + full_name + Level +
@@ -70,18 +71,18 @@ export interface LeaderboardState {
  */
 export async function readLeaderboardViaRpc(): Promise<LeaderboardState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { status: 'unauthorized', detail: 'no session' }
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
 
   const { data, error } = await sup.rpc('ppg_xp_leaderboard', {} as never)
 
   if (error) {
-    const m = error.message.toLowerCase()
-    if (m.includes('permission_denied')) return { status: 'denied', detail: error.message }
-    if (m.includes('violates row-level security')) return { status: 'denied', detail: error.message }
-    return { status: 'error', detail: error.message }
+    logUpstreamError('leaderboard read', error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   const shape = data as {

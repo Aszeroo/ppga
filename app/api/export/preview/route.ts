@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 
+import { withNoStore } from '../../../../lib/apiResponse'
 import { previewExportViaRpc } from '../../../../lib/sup/export'
 import { callerRoleGate, gateStateResponse } from '../../../../lib/sup/roleGate'
 
@@ -30,5 +31,5 @@ export async function GET() {
           : state.status === 'error'
             ? 500
             : 200
-  return NextResponse.json(state, { status })
+  return withNoStore(NextResponse.json(state, { status }))
 }

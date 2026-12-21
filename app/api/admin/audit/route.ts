@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { jsonNoStore, withNoStore } from '../../../../lib/apiResponse'
 import {
   readAuditViaTable,
 } from '../../../../lib/sup/admin'
@@ -26,9 +27,9 @@ export async function GET(req: NextRequest) {
   const rawLimit = new URL(req.url).searchParams.get('limit')
   const parsed = auditQuerySchema.safeParse({ limit: rawLimit })
   if (!parsed.success) {
-    return NextResponse.json({ status: 'error', detail: 'invalid_input' }, { status: 400 })
+    return jsonNoStore({ status: 'error', detail: 'invalid_input' }, { status: 400 })
   }
 
   const state = await readAuditViaTable(parsed.data.limit)
-  return NextResponse.json(state, { status: adminStateHttpStatus(state.status) })
+  return withNoStore(NextResponse.json(state, { status: adminStateHttpStatus(state.status) }))
 }

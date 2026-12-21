@@ -46,36 +46,51 @@ export async function changePasswordViaSupaHttp(
   // Hosted Supabase only enforces `current_password` when the project's
   // Security.UpdatePasswordRequireCurrentPassword setting is enabled. Verify
   // it explicitly here so a live session alone can never swap the password.
-  const verify = await fetch(`${url}/auth/v1/token?grant_type=password`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', apikey: anonKey },
-    body: JSON.stringify({ email, password: currentPassword }),
-  })
+  let verify: Response
+  try {
+    verify = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: anonKey },
+      body: JSON.stringify({ email, password: currentPassword }),
+    })
+  } catch (e) {
+    console.error('[auth] password verify network failure:', e instanceof Error ? e.message : 'unreachable')
+    return { ok: false, detail: 'verify_failed' }
+  }
   if (!verify.ok) {
     if (verify.status === 400 || verify.status === 401)
       return { ok: false, detail: 'current_password_invalid' }
-    return { ok: false, detail: `auth_verify_${verify.status}` }
+    const verifyBody = await verify.text().catch(() => '')
+    console.error('[auth] password verify failed:', verify.status, verifyBody.slice(0, 200))
+    return { ok: false, detail: 'verify_failed' }
   }
 
-  const resp = await fetch(`${url}/auth/v1/user`, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(anonKey ? { apikey: anonKey } : {}),
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify({
-      password: newPassword,
-      // Belt-and-braces for projects that DO enable the setting.
-      current_password: currentPassword,
-    }),
-  })
+  let resp: Response
+  try {
+    resp = await fetch(`${url}/auth/v1/user`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(anonKey ? { apikey: anonKey } : {}),
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        password: newPassword,
+        // Belt-and-braces for projects that DO enable the setting.
+        current_password: currentPassword,
+      }),
+    })
+  } catch (e) {
+    console.error('[auth] password update network failure:', e instanceof Error ? e.message : 'unreachable')
+    return { ok: false, detail: 'update_failed' }
+  }
 
   if (resp.ok) {
     return { ok: true, detail: 'password updated', redirect: '/profile' }
   }
   const body = await resp.text()
-  return { ok: false, detail: `${resp.status} ${body.slice(0, 200)}` }
+  console.error('[auth] password update failed:', resp.status, body.slice(0, 200))
+  return { ok: false, detail: 'update_failed' }
 }
 
 /**
@@ -93,23 +108,30 @@ export async function changePasswordViaSupaHttp(
 export async function signOutViaSupaHttp(accessToken: string): Promise<AuthResult> {
   const url = process.env.NEXT_PUBLIC_SUP_URL
   const anonKey = process.env.NEXT_PUBLIC_SUP_ANON_KEY
-  if (!url) return { ok: false, detail: 'NEXT_PUBLIC_SUP_URL missing' }
+  if (!url) return { ok: false, detail: 'not-configured' }
 
-  const resp = await fetch(`${url}/auth/v1/logout`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(anonKey ? { apikey: anonKey } : {}),
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify({ scope: 'global' }),
-  })
+  let resp: Response
+  try {
+    resp = await fetch(`${url}/auth/v1/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(anonKey ? { apikey: anonKey } : {}),
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ scope: 'global' }),
+    })
+  } catch (e) {
+    console.error('[auth] logout revoke network failure:', e instanceof Error ? e.message : 'unreachable')
+    return { ok: false, detail: 'revoke_failed' }
+  }
 
   if (resp.ok || resp.status === 204) {
     return { ok: true, detail: 'signed out', redirect: '/' }
   }
   const body = await resp.text()
-  return { ok: false, detail: `${resp.status} ${body.slice(0, 200)}` }
+  console.error('[auth] logout revoke failed:', resp.status, body.slice(0, 200))
+  return { ok: false, detail: 'revoke_failed' }
 }
 
 /**
@@ -155,7 +177,7 @@ export function refreshSessionViaSupaHttp(refreshToken: string): Promise<Session
 async function doRefreshSessionViaSupaHttp(refreshToken: string): Promise<SessionRefreshResult> {
   const url = process.env.NEXT_PUBLIC_SUP_URL
   const anonKey = process.env.NEXT_PUBLIC_SUP_ANON_KEY
-  if (!url) return { ok: false, transient: true, detail: 'NEXT_PUBLIC_SUP_URL missing' }
+  if (!url) return { ok: false, transient: true, detail: 'not-configured' }
 
   let resp: Response
   try {
@@ -168,18 +190,20 @@ async function doRefreshSessionViaSupaHttp(refreshToken: string): Promise<Sessio
       body: JSON.stringify({ refresh_token: refreshToken }),
     })
   } catch (e) {
-    return { ok: false, transient: true, detail: `network: ${e instanceof Error ? e.message : 'unreachable'}` }
+    console.error('[auth] session refresh failed:', e instanceof Error ? e.message : 'unreachable')
+    return { ok: false, transient: true, detail: 'network_error' }
   }
 
   if (!resp.ok) {
     const body = await resp.text()
+    console.error('[auth] session refresh refused:', resp.status, body.slice(0, 200))
     // invalid_grant / a refused signature window — these statuses speak for
     // the TOKEN, not the transport. Everything else (429/5xx) is transient.
     const invalidated = resp.status === 400 || resp.status === 401 || resp.status === 403
     return {
       ok: false,
       ...(invalidated ? { invalidated: true } : { transient: true }),
-      detail: `${resp.status} ${body.slice(0, 200)}`,
+      detail: invalidated ? 'refresh_invalidated' : 'refresh_transient',
     }
   }
   const session = (await resp.json().catch(() => null)) as Session | null

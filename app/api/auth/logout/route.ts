@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, withNoStore } from '../../../../lib/apiResponse'
+import { logUpstreamError } from '../../../../lib/apiErrors'
 
 import {
   createSupaSessionClientForRoute,
@@ -32,15 +34,13 @@ export async function POST(req: NextRequest) {
 
   const parsed = logoutFormSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json({
-      ok: false,
-      detail: parsed.error.issues.map((i) => `${String(i.path[0] ?? 'input')}: ${i.message}`).join('; '),
-    })
+    logUpstreamError('logout validation', parsed.error.issues.map((i) => i.message).join('; '))
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const sup = await createSupaSessionClientForRoute(req)
   if (!sup) {
-    return NextResponse.json({ ok: false, detail: 'not-configured' })
+    return jsonNoStore({ ok: false, detail: 'not-configured' }, { status: 503 })
   }
 
   // PPGA #49 (the owner preview's `logout failing`): the service revoke is
@@ -55,9 +55,9 @@ export async function POST(req: NextRequest) {
     ? await signOutViaSupaHttp(session.session.access_token)
     : { ok: true, detail: 'no session to revoke' }
 
-  const res = NextResponse.json(
-    revoked.ok ? revoked : { ok: true, detail: revoked.detail, redirect: '/' },
-  )
+  const res = withNoStore(NextResponse.json(
+    revoked.ok ? revoked : { ok: true, detail: 'revoke_failed', redirect: '/' },
+  ))
   res.cookies.set('ppga_session', '', { path: '/', maxAge: 0 })
   res.cookies.set('ppga_refresh', '', { path: '/', maxAge: 0 })
   // supa-js's own storage key is cleared too so a stale bundle can never be

@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { jsonNoStore, resultHttpStatus } from '../../../../lib/apiResponse'
 
 import { readRubricCriteriaViaRpc } from '../../../../lib/sup/reviews'
 
@@ -12,5 +12,5 @@ export const dynamic = 'force-dynamic'
 
 export async function GET() {
   const result = await readRubricCriteriaViaRpc()
-  return NextResponse.json(result)
+  return jsonNoStore(result, { status: resultHttpStatus(result) })
 }

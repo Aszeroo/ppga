@@ -117,3 +117,36 @@ export function isRequestOriginAllowed(
 
   return true
 }
+
+/**
+ * SEC-06: fail-closed same-origin guard for audited GET downloads
+ * (`/api/export/research`, `/api/export/pdf`). Plain `<a>` links are
+ * top-level navigations (`Sec-Fetch-Site: same-origin|none`), while
+ * non-browser clients send no fetch metadata at all — both stay allowed.
+ *
+ * Unlike the mutating-request table above, EVERY cross-site signal is
+ * refused: cross-site/same-site fetch metadata, a foreign or malformed
+ * Origin, and a foreign or malformed Referer (even when another header looks
+ * same-origin). Unknown Sec-Fetch-Site values fail closed too.
+ */
+export function isExportRequestOriginAllowed(
+  info: OriginRequestInfo,
+  allowlist: string[] = [],
+): boolean {
+  const fetchSite = info.secFetchSite?.trim().toLowerCase()
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') return false
+
+  const allowed = allowedOriginsForRequest(info, allowlist)
+
+  if (info.origin != null && info.origin !== '') {
+    const origin = normalizeOrigin(info.origin)
+    if (origin === null || !allowed.includes(origin)) return false
+  }
+
+  if (info.referer != null && info.referer !== '') {
+    const refererOrigin = normalizeOrigin(info.referer)
+    if (refererOrigin === null || !allowed.includes(refererOrigin)) return false
+  }
+
+  return true
+}

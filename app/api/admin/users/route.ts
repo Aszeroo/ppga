@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { jsonNoStore, withNoStore } from '../../../../lib/apiResponse'
 import {
   listUsersViaRpc,
   usersPageSchema,
@@ -28,12 +29,12 @@ export async function GET(req: NextRequest) {
   })
 
   if (!parsed.success) {
-    return NextResponse.json(
+    return jsonNoStore(
       { status: 'error', detail: 'invalid_input' },
       { status: 400 },
     )
   }
 
   const state = await listUsersViaRpc(parsed.data.page)
-  return NextResponse.json(state, { status: adminStateHttpStatus(state.status) })
+  return withNoStore(NextResponse.json(state, { status: adminStateHttpStatus(state.status) }))
 }

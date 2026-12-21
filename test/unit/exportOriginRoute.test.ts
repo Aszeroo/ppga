@@ -1,0 +1,135 @@
+// @vitest-environment node
+import { beforeEach, expect, test, vi } from 'vitest'
+
+vi.mock('server-only', () => ({}))
+
+const runExportViaRpc = vi.fn()
+const runPdfSummaryViaRpc = vi.fn()
+const callerRoleGate = vi.fn()
+const renderSummaryPdf = vi.fn()
+
+vi.mock('../../lib/sup/export', () => ({
+  exportQuerySchema: {
+    safeParse: (input: { format?: string | null }) =>
+      input.format === 'csv' || input.format === 'xlsx' || input.format === 'sql'
+        ? { success: true, data: { format: input.format } }
+        : { success: false },
+  },
+  runExportViaRpc: (...args: unknown[]) => runExportViaRpc(...args),
+}))
+
+vi.mock('../../lib/sup/pdfSummary', () => ({
+  runPdfSummaryViaRpc: (...args: unknown[]) => runPdfSummaryViaRpc(...args),
+}))
+
+vi.mock('../../lib/sup/roleGate', () => ({
+  callerRoleGate: (...args: unknown[]) => callerRoleGate(...args),
+  gateStateResponse: () => null,
+}))
+
+vi.mock('../../lib/pdf/summaryReport', () => ({
+  renderSummaryPdf: (...args: unknown[]) => renderSummaryPdf(...args),
+}))
+
+import { NextRequest } from 'next/server'
+
+import { GET as researchGet } from '../../app/api/export/research/route'
+import { GET as pdfGet } from '../../app/api/export/pdf/route'
+
+function request(url: string, headers: Record<string, string> = {}) {
+  return new NextRequest(url, { headers })
+}
+
+beforeEach(() => {
+  runExportViaRpc.mockReset()
+  runPdfSummaryViaRpc.mockReset()
+  callerRoleGate.mockReset()
+  renderSummaryPdf.mockReset()
+  delete process.env.PPGA_ALLOWED_ORIGINS
+})
+
+test('SEC-06: research export refuses cross-site metadata, foreign Origin and foreign Referer before the RPC', async () => {
+  const cases: Array<Record<string, string>> = [
+    { 'sec-fetch-site': 'cross-site' },
+    { 'sec-fetch-site': 'same-site' },
+    { origin: 'https://evil.example.net', 'sec-fetch-site': 'same-origin' },
+    { origin: 'null' },
+    { referer: 'https://evil.example.net/page' },
+  ]
+  for (const headers of cases) {
+    const res = await researchGet(request('https://ppga.example.com/api/export/research?format=csv', headers))
+    expect(res.status, JSON.stringify(headers)).toBe(403)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    await expect(res.json()).resolves.toMatchObject({
+      ok: false,
+      detail: 'origin_not_allowed',
+    })
+  }
+  expect(callerRoleGate).not.toHaveBeenCalled()
+  expect(runExportViaRpc).not.toHaveBeenCalled()
+})
+
+test('SEC-06: research export allows a same-origin top-level link and a non-browser client', async () => {
+  callerRoleGate.mockResolvedValue({ kind: 'ok', role: 'admin' })
+  runExportViaRpc.mockResolvedValue({
+    status: 'ok',
+    format: 'csv',
+    participantCount: 0,
+    columns: ['id'],
+    rows: [],
+  })
+  const sameOrigin = request('https://ppga.example.com/api/export/research?format=csv', {
+    'sec-fetch-site': 'same-origin',
+    referer: 'https://ppga.example.com/admin/export',
+  })
+  const res = await researchGet(sameOrigin)
+  expect(res.status).toBe(200)
+  expect(callerRoleGate).toHaveBeenCalledWith('staff')
+  expect(runExportViaRpc).toHaveBeenCalledWith('csv')
+  expect(res.headers.get('cache-control')).toBe('no-store')
+
+  const none = request('https://ppga.example.com/api/export/research?format=csv', {
+    'sec-fetch-site': 'none',
+  })
+  expect((await researchGet(none)).status).toBe(200)
+  const curl = request('https://ppga.example.com/api/export/research?format=csv')
+  expect((await researchGet(curl)).status).toBe(200)
+})
+
+test('SEC-06: PDF export refuses cross-site metadata and foreign origins before the RPC', async () => {
+  const cases: Array<Record<string, string>> = [
+    { 'sec-fetch-site': 'cross-site' },
+    { origin: 'https://evil.example.net' },
+    { referer: 'https://evil.example.net/x' },
+  ]
+  for (const headers of cases) {
+    const res = await pdfGet(request('https://ppga.example.com/api/export/pdf', headers))
+    expect(res.status).toBe(403)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    await expect(res.json()).resolves.toMatchObject({
+      ok: false,
+      detail: 'origin_not_allowed',
+    })
+  }
+  expect(callerRoleGate).not.toHaveBeenCalled()
+  expect(runPdfSummaryViaRpc).not.toHaveBeenCalled()
+})
+
+test('SEC-06: PDF export still streams to a same-origin top-level link', async () => {
+  callerRoleGate.mockResolvedValue({ kind: 'ok', role: 'teacher' })
+  runPdfSummaryViaRpc.mockResolvedValue({
+    status: 'ok',
+    stats: { participant_count: 0 },
+  })
+  renderSummaryPdf.mockResolvedValue(new Uint8Array([0x25, 0x50, 0x44, 0x46]))
+  const res = await pdfGet(
+    request('https://ppga.example.com/api/export/pdf', {
+      'sec-fetch-site': 'same-origin',
+      referer: 'https://ppga.example.com/admin/export',
+    }),
+  )
+  expect(res.status).toBe(200)
+  expect(res.headers.get('content-type')).toBe('application/pdf')
+  expect(res.headers.get('cache-control')).toBe('no-store')
+  expect(runPdfSummaryViaRpc).toHaveBeenCalledTimes(1)
+})

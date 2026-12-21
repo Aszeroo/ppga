@@ -5,6 +5,8 @@ import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 
 import { z } from 'zod'
 
+import { logUpstreamError, rpcErrorToken } from '../apiErrors'
+
 /**
  * Ticket #15 Satisfaction-Survey server module: the close screen's state (is
  * the Survey unlocked by the learner's OWN submitted Post-Test? is the Survey
@@ -81,8 +83,13 @@ export async function readSurveyState(): Promise<SurveyState> {
     .eq('learner_id', uid)
     .limit(1)
 
-  if (unlockedError || resError)
+  if (unlockedError || resError) {
+    logUpstreamError(
+      'survey state',
+      [unlockedError?.message, resError?.message].filter(Boolean).join('; '),
+    )
     return { status: 'error', detail: 'error' }
+  }
 
   const resRow = resRows && resRows.length === 1 ? resRows[0] : null
   return {
@@ -97,12 +104,11 @@ export async function readSurveyState(): Promise<SurveyState> {
 /** The gate error vocabulary the #15 Survey RPCs raise
  * (`posttest_not_submitted` = early access, server-side). */
 function mapSurveyError(message: string): string | null {
-  const m = message.toLowerCase()
-  if (m.includes('posttest_not_submitted')) return `posttest_not_submitted: ${message}`
-  if (m.includes('already_submitted')) return `already_submitted: ${message}`
-  if (m.includes('permission_denied')) return `permission_denied: ${message}`
-  if (m.includes('language_denied')) return `language_denied: ${message}`
-  return null
+  return rpcErrorToken(message, [
+    'posttest_not_submitted',
+    'already_submitted',
+    'language_denied',
+  ])
 }
 
 /**
@@ -118,7 +124,8 @@ async function startSurveyRow(
 ): Promise<{ ok: true } | { ok: false; detail: string }> {
   const { error } = await sup.rpc('ppg_survey_start', { p_language: language } as never)
   if (error) {
-    return { ok: false, detail: mapSurveyError(error.message) ?? error.message }
+    logUpstreamError('survey start', error.message)
+    return { ok: false, detail: mapSurveyError(error.message) ?? 'error' }
   }
   return { ok: true }
 }
@@ -134,7 +141,7 @@ export async function upsertSurveyAutosaveViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   const started = await startSurveyRow(sup, language)
   if (!started.ok) return started
@@ -145,7 +152,8 @@ export async function upsertSurveyAutosaveViaRpc(
   )
 
   if (error) {
-    return { ok: false, detail: mapSurveyError(error.message) ?? error.message }
+    logUpstreamError('survey upsert', error.message)
+    return { ok: false, detail: mapSurveyError(error.message) ?? 'error' }
   }
   return { ok: true, detail: 'autosave stored pre-submission (your own row only)' }
 }
@@ -165,7 +173,7 @@ export async function submitSurveyViaRpc(
   if (!sup) return { ok: false, detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session || !session.session) return { ok: false, detail: 'no session' }
+  if (!session || !session.session) return { ok: false, detail: 'unauthorized' }
 
   const started = await startSurveyRow(sup, language)
   if (!started.ok) return { ok: false, detail: started.detail }
@@ -176,7 +184,8 @@ export async function submitSurveyViaRpc(
   )
 
   if (error) {
-    return { ok: false, detail: mapSurveyError(error.message) ?? error.message }
+    logUpstreamError('survey submit', error.message)
+    return { ok: false, detail: mapSurveyError(error.message) ?? 'error' }
   }
   return {
     ok: true,
@@ -211,6 +220,7 @@ export async function readSurveyItemsViaTable(): Promise<{
     .limit(1)
 
   if (error) {
+    logUpstreamError('survey items read', error.message)
     if (error.message.toLowerCase().includes('violates row-level security'))
       return { status: 'denied', detail: 'denied' }
     return { status: 'error', detail: 'error' }

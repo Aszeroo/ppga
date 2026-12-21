@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { jsonNoStore, okResultHttpStatus } from '../../../../lib/apiResponse'
 
 import {
   posttestFormSchema,
@@ -56,12 +57,12 @@ export async function POST(req: NextRequest) {
     if (!isJson) {
       return new NextResponse(null, { status: 303, headers: { Location: '/post-test' } })
     }
-    return NextResponse.json({ ok: false, detail: 'invalid_input' }, { status: 400 })
+    return jsonNoStore({ ok: false, detail: 'invalid_input' }, { status: 400 })
   }
 
   const result = await submitPosttestViaRpc(parsed.data.answers, parsed.data.language)
   if (!isJson) {
     return new NextResponse(null, { status: 303, headers: { Location: '/post-test' } })
   }
-  return NextResponse.json(result)
+  return jsonNoStore(result, { status: okResultHttpStatus(result) })
 }

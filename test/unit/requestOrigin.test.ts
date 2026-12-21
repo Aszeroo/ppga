@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import {
+  isExportRequestOriginAllowed,
   isRequestOriginAllowed,
   normalizeOrigin,
   parseAllowedOrigins,
@@ -85,5 +86,62 @@ describe('origin evaluation', () => {
     expect(normalizeOrigin('https://ppga.example.com:443/x')).toBe('https://ppga.example.com')
     expect(normalizeOrigin('ftp://ppga.example.com')).toBeNull()
     expect(normalizeOrigin('not a url')).toBeNull()
+  })
+})
+
+describe('export GET same-origin evaluation (SEC-06)', () => {
+  test('allows same-origin and top-level navigations plus non-browser clients', () => {
+    expect(isExportRequestOriginAllowed(info({ secFetchSite: 'same-origin' }))).toBe(true)
+    expect(isExportRequestOriginAllowed(info({ secFetchSite: 'none' }))).toBe(true)
+    expect(isExportRequestOriginAllowed(info({}))).toBe(true)
+    expect(
+      isExportRequestOriginAllowed(
+        info({
+          secFetchSite: 'same-origin',
+          referer: 'https://ppga.example.com/admin/export',
+        }),
+      ),
+    ).toBe(true)
+  })
+
+  test('refuses cross-site and same-site fetch metadata, even alongside a same-origin Origin', () => {
+    expect(isExportRequestOriginAllowed(info({ secFetchSite: 'cross-site' }))).toBe(false)
+    expect(isExportRequestOriginAllowed(info({ secFetchSite: 'same-site' }))).toBe(false)
+    expect(
+      isExportRequestOriginAllowed(
+        info({ secFetchSite: 'cross-site', origin: 'https://ppga.example.com' }),
+      ),
+    ).toBe(false)
+    expect(isExportRequestOriginAllowed(info({ secFetchSite: 'unexpected' }))).toBe(false)
+  })
+
+  test('refuses foreign or malformed Origin and Referer', () => {
+    expect(isExportRequestOriginAllowed(info({ origin: 'https://evil.example.net' }))).toBe(false)
+    expect(isExportRequestOriginAllowed(info({ origin: 'null' }))).toBe(false)
+    expect(
+      isExportRequestOriginAllowed(info({ referer: 'https://evil.example.net/page' })),
+    ).toBe(false)
+    expect(isExportRequestOriginAllowed(info({ referer: 'not a url' }))).toBe(false)
+    expect(
+      isExportRequestOriginAllowed(
+        info({
+          origin: 'https://ppga.example.com',
+          referer: 'https://evil.example.net/page',
+        }),
+      ),
+    ).toBe(false)
+  })
+
+  test('an explicit allowlist applies to the export guard too', () => {
+    const allowlist = parseAllowedOrigins('https://ppga.example.com')
+    expect(
+      isExportRequestOriginAllowed(info({ secFetchSite: 'none' }), allowlist),
+    ).toBe(true)
+    expect(
+      isExportRequestOriginAllowed(
+        info({ secFetchSite: 'none', origin: 'https://other.vercel.app' }),
+        allowlist,
+      ),
+    ).toBe(false)
   })
 })
