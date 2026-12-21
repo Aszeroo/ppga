@@ -5,6 +5,13 @@ import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 
+import {
+  collectAllUserPages,
+  UUID_RE,
+  type AdminUserRow,
+  type AdminUsersPageResult,
+} from '../admin/users'
+
 /**
  * Ticket #6 admin console server module: the users list, the role-change RPC
  * and the audit read all run here. The browser never reaches the service-role
@@ -20,9 +27,7 @@ const ppg_roleSchema = z.enum(['learner', 'teacher', 'admin'])
 // (consent / role / override) died at this schema with a zod `Invalid string`
 // detail while the seam tests (RPC-direct, never through this route) stayed
 // green. The standard 8-4-4-4-12 shape; the RPC's cast stays the authority.
-export const uuidSchema = z
-  .string()
-  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+export const uuidSchema = z.string().regex(UUID_RE)
 
 export const roleChangeFormSchema = z
   .object({
@@ -46,13 +51,7 @@ export interface UsersState {
     | 'not-configured'
     | 'unauthorized'
   detail?: string
-  rows?: Array<{
-    id: string
-    student_id: string
-    full_name: string
-    role: 'learner' | 'teacher' | 'admin'
-    created_at: string
-  }>
+  rows?: AdminUserRow[]
 }
 
 export interface RoleChangeResult {
@@ -130,7 +129,38 @@ export async function listUsersViaRpc(page: number): Promise<UsersState> {
   }
 
   if (!data || data.length === 0) return { status: 'empty', detail: 'empty' }
-  return { status: 'ok', rows: data as UsersState['rows'] }
+  return { status: 'ok', rows: data as AdminUserRow[] }
+}
+
+/**
+ * ADMIN-02: read EVERY page of `ppg_admin_users_list` through the existing
+ * page-20 RPC until a short/empty page. The console table used to call page 0
+ * only, silently hiding profiles past the first 20; this loop keeps the
+ * database gate/RPC authority unchanged while making every profile reachable.
+ */
+// fallow-ignore-next-line complexity
+export async function listUsersViaRpcAll(): Promise<UsersState> {
+  const sup = await createSupaSessionClient()
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
+
+  const { data: session } = await sup.auth.getSession()
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
+
+  const fetchPage = async (page: number): Promise<AdminUsersPageResult> => {
+    const { data, error } = await sup.rpc(
+      'ppg_admin_users_list',
+      { p_page: page } as never,
+    )
+    if (error) {
+      if (error.message.toLowerCase().includes('permission_denied'))
+        return { status: 'denied', detail: 'forbidden' }
+      return { status: 'error', detail: 'error' }
+    }
+    if (!data || data.length === 0) return { status: 'empty', detail: 'empty' }
+    return { status: 'ok', rows: data as AdminUserRow[] }
+  }
+
+  return collectAllUserPages(fetchPage)
 }
 
 /** The admin-only role-change RPC — one call, one UPDATE + one audit INSERT. */
@@ -154,8 +184,10 @@ export async function changeRoleViaRpc(
   )
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { ok: false, detail: 'forbidden' }
+    const m = error.message.toLowerCase()
+    if (m.includes('permission_denied')) return { ok: false, detail: 'forbidden' }
+    if (m.includes('self_change_denied')) return { ok: false, detail: 'self_change_denied' }
+    if (m.includes('target_missing')) return { ok: false, detail: 'not_found' }
     return { ok: false, detail: 'error' }
   }
   return { ok: true, detail: 'ok' }
@@ -217,8 +249,9 @@ export async function setConsentViaRpc(
   )
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { ok: false, detail: 'forbidden' }
+    const m = error.message.toLowerCase()
+    if (m.includes('permission_denied')) return { ok: false, detail: 'forbidden' }
+    if (m.includes('target_missing')) return { ok: false, detail: 'not_found' }
     return { ok: false, detail: 'error' }
   }
   return { ok: true, detail: 'ok' }
@@ -245,8 +278,9 @@ export async function unlockOverrideViaRpc(
   )
 
   if (error) {
-    if (error.message.toLowerCase().includes('permission_denied'))
-      return { ok: false, detail: 'forbidden' }
+    const m = error.message.toLowerCase()
+    if (m.includes('permission_denied')) return { ok: false, detail: 'forbidden' }
+    if (m.includes('target_missing')) return { ok: false, detail: 'not_found' }
     return { ok: false, detail: 'error' }
   }
   return { ok: true, detail: 'ok' }

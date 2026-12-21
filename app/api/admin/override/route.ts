@@ -6,6 +6,7 @@ import {
   unlockOverrideViaRpc,
 } from '../../../../lib/sup/admin'
 import { callerRoleGate, gateFailureResponse } from '../../../../lib/sup/roleGate'
+import { adminMutationHttpStatus } from '../../../../lib/admin/actionResult'
 
 import { z } from 'zod'
 
@@ -64,5 +65,5 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await unlockOverrideViaRpc(parsed.data.target_id)
-  return NextResponse.json(result)
+  return NextResponse.json(result, { status: adminMutationHttpStatus(result) })
 }

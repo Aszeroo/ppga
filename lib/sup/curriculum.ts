@@ -6,6 +6,10 @@ import { jwtSubjectFromAccessToken } from '../sessionIdentity'
 import { z } from 'zod'
 
 import { isModuleKey } from '../contentKeys'
+import {
+  type PublicationLessonRow,
+  type PublicationModuleRow,
+} from '../admin/publication'
 
 /**
  * Ticket #9 curriculum server module: the Course map read (modules + their
@@ -81,6 +85,18 @@ export interface ToggleResult {
   detail?: string
 }
 
+export interface PublicationCatalogState {
+  status:
+    | 'ok'
+    | 'empty'
+    | 'error'
+    | 'denied'
+    | 'not-configured'
+    | 'unauthorized'
+  detail?: string
+  modules?: PublicationModuleRow[]
+}
+
 /**
  * The session client factory for a curriculum call. The user's JWT (from the
  * request's cookie jar) is the only authority; we do NOT use the service-role
@@ -116,6 +132,64 @@ export async function readCourseMapViaRpc(): Promise<CourseMapState> {
   if (!data || !Array.isArray(data) || data.length === 0)
     return { status: 'empty', detail: 'empty' }
   return { status: 'ok', modules: data as CourseMapState['modules'] }
+}
+
+/**
+ * ADMIN-03: the publication catalog — every module/chapter (including the
+ * soft-archived legacy rows and draft rows, the RPC returns them all for an
+ * admin) plus every lesson inside each row so the console can show the exact
+ * key + publication state per row and let an admin pick a chapter or lesson
+ * without guessing. The map RPC carries the computed lock state; lessons are
+ * read through the session JWT + the existing `ppg_lessons` admin/teacher
+ * SELECT policy (no service-role, no new RPC/migration). A learner who somehow
+ * reached this path sees adapted RLS-filtered rows only; the page/API gates
+ * stay the authority.
+ */
+export async function readPublicationCatalogViaRpc(): Promise<PublicationCatalogState> {
+  const sup = await createSupaSessionClient()
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
+
+  const { data: session } = await sup.auth.getSession()
+  if (!session || !session.session) return { status: 'unauthorized', detail: 'unauthorized' }
+
+  const { data, error } = await sup.rpc('ppg_course_map', {} as never)
+
+  if (error) {
+    const m = error.message.toLowerCase()
+    if (m.includes('permission_denied') || m.includes('violates row-level security'))
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
+  }
+
+  if (!data || !Array.isArray(data) || data.length === 0)
+    return { status: 'empty', detail: 'empty' }
+
+  const modules = data as PublicationModuleRow[]
+  const { data: lessonData, error: lessonError } = await sup
+    .from('ppg_lessons')
+    .select('lesson_key, module_key, order_index, title_th, title_en, publication_state')
+
+  if (lessonError) {
+    const m = lessonError.message.toLowerCase()
+    if (m.includes('permission denied') || m.includes('row-level security'))
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
+  }
+
+  const lessonsByModule = new Map<string, PublicationLessonRow[]>()
+  for (const lesson of (lessonData ?? []) as PublicationLessonRow[]) {
+    const list = lessonsByModule.get(lesson.module_key) ?? []
+    list.push(lesson)
+    lessonsByModule.set(lesson.module_key, list)
+  }
+
+  return {
+    status: 'ok',
+    modules: modules.map((module) => ({
+      ...module,
+      lessons: lessonsByModule.get(module.module_key) ?? [],
+    })),
+  }
 }
 
 /**

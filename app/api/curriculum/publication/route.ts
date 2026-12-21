@@ -7,6 +7,7 @@ import {
   togglePublicationViaRpc,
 } from '../../../../lib/sup/curriculum'
 import { callerRoleGate, gateFailureResponse } from '../../../../lib/sup/roleGate'
+import { adminMutationHttpStatus } from '../../../../lib/admin/actionResult'
 
 import { z } from 'zod'
 
@@ -72,5 +73,5 @@ export async function POST(req: NextRequest) {
     parsed.data.target_key,
     parsed.data.new_state,
   )
-  return NextResponse.json(result)
+  return NextResponse.json(result, { status: adminMutationHttpStatus(result) })
 }
