@@ -236,7 +236,8 @@ export async function generateMetadata({
 }: {
   params: Promise<{ moduleKey: string; phase: string }>
 }): Promise<Metadata> {
-  const { phase } = await params
+  const { moduleKey, phase } = await params
+  if (!isChapterKey(moduleKey) || !isChapterTestPhase(phase)) notFound()
   const t = await getTranslations('metadata')
   const isPre = phase === 'pre'
   return {

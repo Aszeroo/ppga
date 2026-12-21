@@ -321,6 +321,7 @@ async function ChapterOverview({
       {slides.status === 'ok' && slides.slides && slides.slides.length > 0
         ? (
           <SlideGallery
+            key={chapterKey}
             moduleKey={chapterKey}
             slides={slides.slides}
             locale={locale === 'th' ? 'th' : 'en'}

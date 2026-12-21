@@ -528,8 +528,12 @@ export interface ChapterChallengeStepsInput {
  * The CAI chapter flow track: Lesson -> Mission -> Result. The states ride
  * the SAME read truths as the legacy track (`lessonsVisible`, the server's
  * mission availability, the learner's own complete Mission row, and the real
- * reward ledger row); a chapter never fabricates a Self-Check step. Legacy
- * module-NN pages keep the four-step `buildChallengeSteps` untouched.
+ * reward ledger row); a chapter never fabricates a Self-Check step. Because
+ * a chapter Mission opens with the chapter unlock, the Lesson step moves
+ * behind the frontier (cleared) once the Mission is reachable or completed,
+ * so the current marker advances to Mission and then Result instead of
+ * pinning Lesson forever. Legacy module-NN pages keep the four-step
+ * `buildChallengeSteps` untouched.
  */
 export function buildChapterChallengeSteps(input: ChapterChallengeStepsInput): ChallengeStep[] {
   const missionState: StageState = missionStepState(input.completed, input.missionAvailable)
@@ -538,8 +542,13 @@ export function buildChapterChallengeSteps(input: ChapterChallengeStepsInput): C
     : input.missionAvailable || input.completed
       ? 'open'
       : 'locked'
+  const lessonState: StageState = !input.lessonsVisible
+    ? 'locked'
+    : input.missionAvailable || input.completed
+      ? 'cleared'
+      : 'open'
   return [
-    { key: 'lesson', orderIndex: 1, state: lessonStepState(input.lessonsVisible) },
+    { key: 'lesson', orderIndex: 1, state: lessonState },
     { key: 'mission', orderIndex: 2, state: missionState },
     { key: 'result', orderIndex: 3, state: resultState },
   ]
@@ -548,6 +557,8 @@ export function buildChapterChallengeSteps(input: ChapterChallengeStepsInput): C
 /**
  * The chapter track's composed steps: the same view shape and href/state
  * composition as `challengeTrackSteps`, over the three CAI chapter steps.
+ * The chapter Mission page doubles as the score history (the Result
+ * destination), so the Result step is not linked back to the same page.
  * The caller picks this for chapter-NN; module-NN stays on the legacy track.
  */
 export function chapterChallengeTrackSteps(
@@ -566,7 +577,7 @@ export function chapterChallengeTrackSteps(
     steps: chapterSteps,
     current: deriveCurrentStep(chapterSteps),
   }
-  return challengeTrackSteps(chapterCtx, moduleKey, copy)
+  return challengeTrackSteps(chapterCtx, moduleKey, copy, { unlinkedStep: 'result' })
 }
 
 /** The reward chip's props from the module's OWN ledger row (null when

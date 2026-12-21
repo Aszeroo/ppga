@@ -186,7 +186,23 @@ test('CAI chapters use the Lesson -> Mission -> Result track; legacy modules kee
   })
   expect(fresh.map((s) => s.key)).toEqual(['lesson', 'mission', 'result'])
   expect(fresh.map((s) => s.orderIndex)).toEqual([1, 2, 3])
-  expect(fresh.map((s) => s.state)).toEqual(['open', 'open', 'open'])
+  expect(fresh.map((s) => s.state)).toEqual(['cleared', 'open', 'open'])
+
+  const beforeMission = buildChapterChallengeSteps({
+    lessonsVisible: true,
+    missionAvailable: false,
+    completed: false,
+    rewardEventExists: false,
+  })
+  expect(beforeMission.map((s) => s.state)).toEqual(['open', 'locked', 'locked'])
+
+  const resultOpen = buildChapterChallengeSteps({
+    lessonsVisible: true,
+    missionAvailable: true,
+    completed: true,
+    rewardEventExists: false,
+  })
+  expect(resultOpen.map((s) => s.state)).toEqual(['cleared', 'cleared', 'open'])
 
   const cleared = buildChapterChallengeSteps({
     lessonsVisible: true,
@@ -194,7 +210,7 @@ test('CAI chapters use the Lesson -> Mission -> Result track; legacy modules kee
     completed: true,
     rewardEventExists: true,
   })
-  expect(cleared.map((s) => s.state)).toEqual(['open', 'cleared', 'cleared'])
+  expect(cleared.map((s) => s.state)).toEqual(['cleared', 'cleared', 'cleared'])
 
   const locked = buildChapterChallengeSteps({
     lessonsVisible: false,
@@ -213,18 +229,50 @@ test('CAI chapters use the Lesson -> Mission -> Result track; legacy modules kee
     availability: { status: 'ok' },
     map: { status: 'ok', modules: [{ module_key: 'chapter-01', order_index: 1, lock_state: 'open' }] },
   }
-  const ctx = buildChallengeContext('chapter-01', reads)
-  const track = chapterChallengeTrackSteps(ctx, 'chapter-01', {
+  const copy = {
     title: (key: string) => `title:${key}`,
     state: (state: string) => `state:${state}`,
     current: 'now',
-  })
+  }
+  const ctx = buildChallengeContext('chapter-01', reads)
+  const track = chapterChallengeTrackSteps(ctx, 'chapter-01', copy)
   expect(track.map((s) => s.key)).toEqual(['lesson', 'mission', 'result'])
   expect(track.some((s) => s.title.includes('selfcheck'))).toBe(false)
+  expect(track.map((s) => s.state)).toEqual(['cleared', 'open', 'open'])
+  expect(track.find((s) => s.isCurrent)?.key).toBe('mission')
   expect(track[0].href).toEqual({
     pathname: '/course/[moduleKey]/[lessonKey]',
     params: { moduleKey: 'chapter-01', lessonKey: 'chapter-01-lesson-01' },
   })
+  expect(track[1].href).toEqual({
+    pathname: '/course/[moduleKey]/mission',
+    params: { moduleKey: 'chapter-01' },
+  })
+  // The chapter Mission page is the Result destination too: never self-link.
+  expect(track[2].href).toBeUndefined()
+
+  const completedCtx = buildChallengeContext('chapter-01', {
+    ...reads,
+    completed: { status: 'ok', uid: me, rows: [{ module_key: 'chapter-01', learner_id: me }] },
+  })
+  const completedTrack = chapterChallengeTrackSteps(completedCtx, 'chapter-01', copy)
+  expect(completedTrack.map((s) => s.state)).toEqual(['cleared', 'cleared', 'open'])
+  expect(completedTrack.find((s) => s.isCurrent)?.key).toBe('result')
+  expect(completedTrack[2].href).toBeUndefined()
+
+  const allClearedCtx = buildChallengeContext('chapter-01', {
+    ...reads,
+    ledger: {
+      status: 'ok',
+      uid: me,
+      rows: [{ learner_id: me, event_type: 'knowledge_mission_pass', event_ref: 'chapter-01', amount: 100 }],
+    },
+    completed: { status: 'ok', uid: me, rows: [{ module_key: 'chapter-01', learner_id: me }] },
+  })
+  const allCleared = chapterChallengeTrackSteps(allClearedCtx, 'chapter-01', copy)
+  expect(allCleared.map((s) => s.state)).toEqual(['cleared', 'cleared', 'cleared'])
+  expect(allCleared.some((s) => s.isCurrent)).toBe(false)
+
   const missionPage = read('app/[locale]/course/[moduleKey]/mission/page.tsx')
   expect(missionPage).toContain('isChapterKey(moduleKey)')
   expect(missionPage).toContain('chapterChallengeTrackSteps')
@@ -267,6 +315,7 @@ test('Thai metadata: root layout metadata + noscript + per-page generateMetadata
     'adminProvisioning',
     'adminPublication',
     'adminExport',
+    'teacherReview',
   ]) {
     const entry = (meta.pages as Record<string, { title: string; description: string }>)[key]
     expect(entry?.title.length, key).toBeGreaterThan(0)
@@ -301,6 +350,7 @@ test('Thai metadata: root layout metadata + noscript + per-page generateMetadata
     'app/[locale]/teacher/attendance/page.tsx',
     'app/[locale]/teacher/progress/page.tsx',
     'app/[locale]/teacher/review/page.tsx',
+    'app/[locale]/teacher/review/[submissionId]/page.tsx',
     'app/[locale]/admin/users/page.tsx',
     'app/[locale]/admin/audit/page.tsx',
     'app/[locale]/admin/export/page.tsx',
@@ -309,4 +359,37 @@ test('Thai metadata: root layout metadata + noscript + per-page generateMetadata
   ]) {
     expect(read(file), file).toContain('generateMetadata')
   }
+})
+
+test('metadata titles are distinct and validated per route', () => {
+  const pages = thMessages.metadata.pages as Record<string, { title: string; description: string }>
+  expect(pages.chapter.title).not.toBe(pages.lesson.title)
+  expect(pages.chapter.description).not.toBe(pages.lesson.description)
+  expect(pages.preTest.title).not.toBe(pages.chapterTestPre.title)
+  expect(pages.teacherReview.title.length).toBeGreaterThan(0)
+  expect(pages.teacherReview.description.length).toBeGreaterThan(0)
+
+  const chapterTest = read('app/[locale]/course/[moduleKey]/chapter-test/[phase]/page.tsx')
+  const start = chapterTest.indexOf('export async function generateMetadata')
+  const metaFn = chapterTest.slice(start, chapterTest.indexOf('export default', start))
+  expect(metaFn).toContain('const { moduleKey, phase } = await params')
+  expect(metaFn).toContain('isChapterKey(moduleKey)')
+  expect(metaFn).toContain('isChapterTestPhase(phase)')
+  expect(metaFn).toContain('notFound()')
+  expect(metaFn.indexOf('notFound()')).toBeLessThan(metaFn.indexOf('pages.chapterTestPre.title'))
+})
+
+test('route params remount stateful components and the review route drops raw detail', () => {
+  const modulePage = read('app/[locale]/course/[moduleKey]/page.tsx')
+  expect(modulePage).toContain('key={chapterKey}')
+  const lessonPage = read('app/[locale]/course/[moduleKey]/[lessonKey]/page.tsx')
+  expect(lessonPage).toContain('key={lessonKey}')
+
+  const reviewPage = read('app/[locale]/teacher/review/[submissionId]/page.tsx')
+  expect(reviewPage).not.toContain('criteria.detail')
+  expect(reviewPage).not.toMatch(/\.detail\b/)
+  expect(reviewPage).toContain("t('queueUnauthorized')")
+  expect(reviewPage).toContain("t('queueError')")
+  expect(reviewPage).toContain("t('pages.teacherReview.title')")
+  expect(reviewPage).toContain("t('pages.teacherReview.description')")
 })

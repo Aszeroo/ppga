@@ -194,6 +194,7 @@ async function LessonView({
       {row && steps.length > 0
         ? (
           <LessonPlayer
+            key={lessonKey}
             lessonKey={lessonKey}
             steps={steps}
             locale={locale}

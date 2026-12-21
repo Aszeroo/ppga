@@ -992,6 +992,7 @@ a.ppg-quest-link:hover {
   .ppg-sc-cta-row,
   .ppg-read-claim,
   .ppg-slide-controls,
+  .ppg-slide-retry,
   .ppg-slide-thumbs-wrap,
   .ppg-slide-thumbs-hint {
     display: none !important;
@@ -1002,6 +1003,10 @@ a.ppg-quest-link:hover {
     background: none;
     min-height: 0;
     margin-inline-start: 0;
+  }
+
+  .ppg-app-body > #ppg-main {
+    min-height: 0;
   }
 
   .ppg-page-wrap {

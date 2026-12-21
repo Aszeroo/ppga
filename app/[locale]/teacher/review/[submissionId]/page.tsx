@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { getTranslations } from 'next-intl/server'
 import { Link } from '../../../../../lib/i18n/routing'
 
@@ -156,9 +157,9 @@ export async function ReviewForm({
           </div>
         </form>
       ) : criteria.status === 'unauthorized' ? (
-        <p className="ppg-state-line">{t('queueUnauthorized')} {criteria.detail}</p>
+        <p className="ppg-state-line">{t('queueUnauthorized')}</p>
       ) : (
-        <p className="ppg-state-line">{t('queueError')} {criteria.detail}</p>
+        <p className="ppg-state-line">{t('queueError')}</p>
       )}
     </section>
   )
@@ -171,6 +172,14 @@ export async function ReviewForm({
  * submission rows and rubric history remain readable through the admin/export
  * and review-history APIs.
  */
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('metadata')
+  return {
+    title: t('pages.teacherReview.title'),
+    description: t('pages.teacherReview.description'),
+  }
+}
+
 export default async function TeacherReviewSubmissionPage() {
   const t = await getTranslations('review')
   return (

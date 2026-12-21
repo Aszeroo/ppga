@@ -141,7 +141,7 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
   const activeStepRef = useRef<HTMLButtonElement>(null)
   const mounted = useRef(false)
   const armFocusRef = useRef(false)
-  const [hydrated, setHydrated] = useState(false)
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null)
   const storageKey = lessonStorageKey(lessonKey)
 
   const safeIndex = clampSlideIndex(index, steps.length)
@@ -154,17 +154,15 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
   // the heading focus effect, so focus never moves on page load.
   useEffect(() => {
     const restored = readStoredIndex(sessionStorageOrNull(), storageKey, steps.length)
-    if (restored !== null && restored !== 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- post-mount restore keeps hydration deterministic
-      setIndex(restored)
-    }
-    setHydrated(true)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- post-mount restore keeps hydration deterministic
+    setIndex(restored ?? 0)
+    setHydratedKey(storageKey)
   }, [storageKey, steps.length])
 
   useEffect(() => {
-    if (!hydrated || steps.length <= 0) return
+    if (hydratedKey !== storageKey || steps.length <= 0) return
     writeStoredIndex(sessionStorageOrNull(), storageKey, safeIndex)
-  }, [hydrated, safeIndex, storageKey, steps.length])
+  }, [hydratedKey, safeIndex, storageKey, steps.length])
 
   useEffect(() => {
     // Focus the step heading only on a reader-driven step change after the

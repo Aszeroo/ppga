@@ -34,19 +34,24 @@ import {
  *   closure) and both ends stop without wrapping.
  * - The current slide is remembered in `sessionStorage` per module and
  *   restored after mount (never during the first render, so hydration stays
- *   identical to the server HTML).
- * - A failed image or a missing Storage base URL shows an accessible alert
- *   with a retry button (when a URL exists) that appends a cache-busting
- *   query so the browser retries the request. No `<img>` is rendered with an
- *   empty `src`.
+ *   identical to the server HTML). The save effect is guarded by the key it
+ *   hydrated, so a prop change can never write the old position under the
+ *   new key.
+ * - A failed image (including one that errored before hydration completed)
+ *   or a missing Storage base URL shows an accessible alert. When the base
+ *   URL exists a retry button appends a cache-busting query so the browser
+ *   (and the thumbnail remount) retries; a missing base URL shows a
+ *   configuration message with no dead retry control. No `<img>` is rendered
+ *   with an empty `src`.
  *
  * Keyboard: ArrowLeft / ArrowRight move the gallery while focus is anywhere
  * inside it. The thumbnail strip is a labelled, focusable scroll region and
- * the active thumbnail is scrolled into view after mount or interaction
- * (never on the initial paint). Both ends are disabled (never wrapping) so
- * the control state matches what a screen reader is told. The current
- * thumbnail is marked with `aria-current`, and the visible slide counter is a
- * polite live region.
+ * the active thumbnail scrolls horizontally into view inside that wrapper
+ * only after a real reader interaction (never on the initial paint or a
+ * restored slide). Both ends are disabled (never wrapping) so the control
+ * state matches what a screen reader is told. The current thumbnail is
+ * marked with `aria-current`, and the visible slide counter is a polite live
+ * region.
  */
 
 export interface SlideGallerySlide {
@@ -73,15 +78,25 @@ function slideUrl(path: string) {
 export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
   const t = useTranslations('slides')
   const [index, setIndex] = useState(0)
-  const [hydrated, setHydrated] = useState(false)
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null)
   const [failedPaths, setFailedPaths] = useState<Record<string, true>>({})
+  const [failedThumbPaths, setFailedThumbPaths] = useState<Record<string, true>>({})
   const [attempts, setAttempts] = useState<Record<string, number>>({})
   const activeThumbRef = useRef<HTMLButtonElement>(null)
+  const thumbsWrapRef = useRef<HTMLDivElement>(null)
+  const viewerImgRef = useRef<HTMLImageElement>(null)
+  const interactedKeyRef = useRef<string | null>(null)
   const storageKey = slideStorageKey(moduleKey)
   const total = slides.length
   const safeIndex = clampSlideIndex(index, total)
-  const lastScrollIndexRef = useRef(safeIndex)
   const current = total > 0 ? slides[safeIndex] : undefined
+  const currentPath = current?.storage_path ?? ''
+  const baseSrc = currentPath ? slideUrl(currentPath) : ''
+  const attempt = attempts[currentPath] ?? 0
+  const imageSrc = baseSrc ? `${baseSrc}${attempt > 0 ? `?retry=${attempt}` : ''}` : ''
+  const hasStorageBase = Boolean(process.env.NEXT_PUBLIC_SUP_URL)
+  const failed = currentPath ? failedPaths[currentPath] === true : false
+  const showError = failed || !imageSrc
   const alt = current ? (locale === 'th' ? current.alt_th : current.alt_en) : ''
   const atStart = safeIndex === 0
   const atEnd = safeIndex === total - 1
@@ -89,40 +104,57 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
   // Restore the reader's slide after mount (never during SSR/hydration, so
   // the first client render matches the server HTML). sessionStorage is
   // per-tab: refresh and back/forward keep the position; a fresh tab starts
-  // at slide 1.
+  // at slide 1. The hydratedKey records which storageKey this position
+  // belongs to so a reused instance never writes the old position under a
+  // new key.
   useEffect(() => {
     const restored = readStoredIndex(sessionStorageOrNull(), storageKey, total)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- post-mount restore keeps hydration deterministic
-    if (restored !== null) setIndex(restored)
-    setHydrated(true)
+    setIndex(restored ?? 0)
+    setHydratedKey(storageKey)
   }, [storageKey, total])
 
   useEffect(() => {
-    if (!hydrated || total <= 0) return
+    if (hydratedKey !== storageKey || total <= 0) return
     writeStoredIndex(sessionStorageOrNull(), storageKey, safeIndex)
-  }, [hydrated, safeIndex, storageKey, total])
+  }, [hydratedKey, safeIndex, storageKey, total])
 
-  // Bring the active thumbnail into view only when the slide changes after
-  // mount / a reader interaction, never on the initial paint (no hydration
-  // scroll jump, including StrictMode's repeated effect setup).
+  // Detect image failures that happened before React attached onError: a
+  // browser can finish a broken request before hydration, leaving
+  // complete=true with naturalWidth=0 and no error event to observe.
   useEffect(() => {
-    if (lastScrollIndexRef.current === safeIndex) return
-    lastScrollIndexRef.current = safeIndex
-    const active = activeThumbRef.current
-    if (active && typeof active.scrollIntoView === 'function') {
-      active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
+    if (!currentPath || showError) return
+    const img = viewerImgRef.current
+    if (!img) return
+    if (img.complete && img.naturalWidth === 0) {
+      setFailedPaths((currentPaths) => ({ ...currentPaths, [currentPath]: true }))
     }
-  }, [safeIndex])
+  }, [currentPath, imageSrc, showError])
+
+  // Keep the active thumbnail inside its own horizontal scroller after a
+  // real reader interaction (next/prev, keyboard, thumbnail click). Restoring
+  // a saved slide after mount never scrolls anything: the page never jumps
+  // and the wrapper stays put until the reader steps through the gallery.
+  useEffect(() => {
+    if (hydratedKey !== storageKey || interactedKeyRef.current !== storageKey) return
+    const active = activeThumbRef.current
+    const wrap = thumbsWrapRef.current
+    if (!active || !wrap) return
+    const targetLeft = Math.max(0, active.offsetLeft - (wrap.clientWidth - active.offsetWidth) / 2)
+    wrap.scrollLeft = targetLeft
+  }, [hydratedKey, safeIndex, storageKey])
 
   function commitIndex(update: (currentIndex: number) => number) {
     setIndex((currentIndex) => clampSlideIndex(update(clampSlideIndex(currentIndex, total)), total))
   }
 
   function goTo(next: number) {
+    interactedKeyRef.current = storageKey
     commitIndex(() => next)
   }
 
   function stepBy(delta: number) {
+    interactedKeyRef.current = storageKey
     commitIndex((currentIndex) => stepSlideIndex(currentIndex, delta, total))
   }
 
@@ -138,13 +170,23 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
   }
 
   function markFailed(path: string) {
-    setFailedPaths((currentPaths) => ({ ...currentPaths, [path]: true }))
+    setFailedPaths((currentPaths) => (currentPaths[path] ? currentPaths : { ...currentPaths, [path]: true }))
+  }
+
+  function markThumbFailed(path: string) {
+    setFailedThumbPaths((currentPaths) => (currentPaths[path] ? currentPaths : { ...currentPaths, [path]: true }))
   }
 
   function retryCurrent() {
     if (!current) return
     const path = current.storage_path
     setFailedPaths((currentPaths) => {
+      if (!(path in currentPaths)) return currentPaths
+      const next = { ...currentPaths }
+      delete next[path]
+      return next
+    })
+    setFailedThumbPaths((currentPaths) => {
       if (!(path in currentPaths)) return currentPaths
       const next = { ...currentPaths }
       delete next[path]
@@ -179,11 +221,6 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
     )
   }
 
-  const baseSrc = slideUrl(current.storage_path)
-  const attempt = attempts[current.storage_path] ?? 0
-  const imageSrc = baseSrc ? `${baseSrc}${attempt > 0 ? `?retry=${attempt}` : ''}` : ''
-  const failed = failedPaths[current.storage_path] === true
-  const showError = failed || !imageSrc
   const hintId = `ppg-slide-thumbs-hint-${moduleKey}`
 
   return (
@@ -212,8 +249,14 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
         >
           {showError
             ? (
-              <div className="ppg-slide-error" role="alert">
-                <p className="ppg-slide-error-text">{t('loadError')}</p>
+              <div
+                className="ppg-slide-error"
+                role="alert"
+                data-ppg-slide-error={!hasStorageBase ? 'config' : 'load'}
+              >
+                <p className="ppg-slide-error-text">
+                  {!hasStorageBase ? t('configError') : t('loadError')}
+                </p>
                 {failed && baseSrc
                   ? (
                     <button
@@ -234,6 +277,7 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
                 {/* Thumbnails reuse this same cached URL (no separate thumbnail path in the catalog). */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
+                  ref={viewerImgRef}
                   key={`${current.storage_path}:${attempt}`}
                   className="ppg-slide-image"
                   src={imageSrc}
@@ -273,6 +317,7 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
 
           <p id={hintId} className="ppg-slide-thumbs-hint">{t('scrollHint')}</p>
           <div
+            ref={thumbsWrapRef}
             className="ppg-slide-thumbs-wrap"
             role="region"
             aria-label={t('thumbnailsLabel')}
@@ -283,7 +328,12 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
             <ol className="ppg-slide-thumbs">
               {slides.map((slide, thumbIndex) => {
                 const thumbAlt = locale === 'th' ? slide.alt_th : slide.alt_en
-                const thumbSrc = slideUrl(slide.storage_path)
+                const thumbBase = slideUrl(slide.storage_path)
+                const thumbAttempt = attempts[slide.storage_path] ?? 0
+                const thumbSrc = thumbBase
+                  ? `${thumbBase}${thumbAttempt > 0 ? `?retry=${thumbAttempt}` : ''}`
+                  : ''
+                const thumbFailed = failedThumbPaths[slide.storage_path] === true
                 return (
                   <li key={slide.storage_path} className="ppg-slide-thumb-item">
                     <button
@@ -294,18 +344,20 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
                       aria-current={thumbIndex === safeIndex ? 'true' : undefined}
                       aria-label={t('thumbnailLabel', { n: thumbIndex + 1, alt: thumbAlt })}
                     >
-                      {thumbSrc
+                      {thumbSrc && !thumbFailed
                         ? (
                           <>
                             {/* Decorative inside the labelled thumbnail button. */}
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
+                              key={`${slide.storage_path}:${thumbAttempt}`}
                               src={thumbSrc}
                               alt=""
                               width={SLIDE_WIDTH}
                               height={SLIDE_HEIGHT}
                               loading="lazy"
                               decoding="async"
+                              onError={() => markThumbFailed(slide.storage_path)}
                             />
                           </>
                         )

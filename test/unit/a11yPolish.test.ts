@@ -42,6 +42,7 @@ test('print styles hide shell chrome, sidebar and controls while keeping lesson 
     '.ppg-nav',
     '.ppg-step-index',
     '.ppg-slide-controls',
+    '.ppg-slide-retry',
     '.ppg-slide-thumbs-wrap',
     '.ppg-lesson-nav',
     '.ppg-sc-cta-row',
@@ -51,6 +52,7 @@ test('print styles hide shell chrome, sidebar and controls while keeping lesson 
   expect(printBlock).toContain('display: none !important')
   expect(printBlock).toContain('.ppg-slide-viewer')
   expect(printBlock).toContain('.ppg-lesson-layout')
+  expect(printBlock).toMatch(/\.ppg-app-body\s*>\s*#ppg-main\s*\{\s*min-height:\s*0;/)
 })
 
 test('teacher review rubric uses Thai labels/descriptors and meaningful score names', () => {

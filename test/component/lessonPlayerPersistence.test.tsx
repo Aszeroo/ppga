@@ -87,6 +87,25 @@ test('malformed or out-of-range stored steps are ignored or clamped', () => {
   expect(window.sessionStorage.getItem(lessonStorageKey(lessonKey))).toBe('2')
 })
 
+test('a reused player switches storage keys without writing the old step into the new key', () => {
+  const first = renderPlayer()
+  const indexButtons = [...first.container.querySelectorAll<HTMLButtonElement>('.ppg-step-index-item')]
+  fireEvent.click(indexButtons[2])
+  expect(window.sessionStorage.getItem(lessonStorageKey(lessonKey))).toBe('2')
+
+  const nextLessonKey = 'chapter-02-lesson-01'
+  window.sessionStorage.setItem(lessonStorageKey(nextLessonKey), '1')
+  first.rerender(
+    <NextIntlClientProvider locale="th" messages={thMessages}>
+      <LessonPlayer lessonKey={nextLessonKey} steps={steps} locale="th" readAwarded={false} claimable={false} />
+    </NextIntlClientProvider>,
+  )
+
+  expect(first.container.querySelector('.ppg-lesson-player')?.getAttribute('data-ppg-step-index')).toBe('2')
+  expect(window.sessionStorage.getItem(lessonStorageKey(nextLessonKey))).toBe('1')
+  expect(window.sessionStorage.getItem(lessonStorageKey(lessonKey))).toBe('2')
+})
+
 test('the mini-check radiogroup is named by the prompt element id, not a duplicate string', () => {
   const checkSteps: LessonStep[] = [
     {
