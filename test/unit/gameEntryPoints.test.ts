@@ -38,6 +38,14 @@ test('the game route page validates the chapter, reads catalog + start, renders 
   expect(page).toContain('isChapterKey(moduleKey)')
   expect(page).toContain('notFound()')
   expect(page).toContain('readPublishedGameForChapter(moduleKey)')
+  // Empty catalog for a closed-gate learner renders the gate surface instead
+  // of notFound(); the gate is read from the learner's own rows (never the
+  // catalog oracle), and open-gate learners/staff keep the 404 path.
+  expect(page).toContain('readGateViaTable()')
+  expect(page).toContain('readOwnProfile()')
+  expect(page).toContain('isArcadeGateClosedForLearner(gate, role)')
+  expect(page).toContain("bodyKey=\"unavailableGateBody\"")
+  expect(page).toContain("bodyKey === 'unavailableGateBody'")
   expect(page).toContain('readGameStart(catalog.game.game_key)')
   expect(page).toContain('key={start.game.game_key}')
   expect(page).toContain('<GamePlayer key={start.game.game_key} start={start} chapterKey={moduleKey} />')

@@ -44,9 +44,118 @@ const NAMED_COLOR_LIST = `
   .sort((a, b) => b.length - a.length)
 
 const NAMED = new RegExp(
-  `(?:^|[^A-Za-z0-9_-])(?:${NAMED_COLOR_LIST.join('|')})(?![A-Za-z0-9_-])`,
+  `(?:^|[^A-Za-z0-9_-])(?:${NAMED_COLOR_LIST.join('|')})(?![A-Za-z0-9_-])(?!\\s*\\()`,
   'gi',
 )
+
+/**
+ * Extract only CSS declaration values (not selectors, property names or
+ * at-rule preludes). A tiny quote/paren-aware scanner emits the text after the
+ * first top-level `:` of each declaration inside a block (and for bare
+ * declaration snippets such as unit-test fixtures). This keeps `.red {}`,
+ * `@media (min-width: ...)` and `property:` tokens out of the named-colour
+ * scan while preserving values such as `border-color: coral;`.
+ */
+function extractCssDeclarationValues(source: string): string[] {
+  const values: string[] = []
+
+  const processDeclaration = (raw: string) => {
+    const text = raw.trim()
+    if (!text) return
+    let colon = -1
+    let parenDepth = 0
+    let quote: string | null = null
+    let escaped = false
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i]
+      if (quote) {
+        if (escaped) escaped = false
+        else if (ch === '\\') escaped = true
+        else if (ch === quote) quote = null
+        continue
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch
+        continue
+      }
+      if (ch === '(') parenDepth++
+      else if (ch === ')' && parenDepth > 0) parenDepth--
+      else if (ch === ':' && parenDepth === 0) {
+        colon = i
+        break
+      }
+    }
+    if (colon === -1) return
+    const property = text.slice(0, colon).trim()
+    if (!/^(?:--[A-Za-z0-9_-]+|[A-Za-z-]+)$/.test(property)) return
+    values.push(text.slice(colon + 1).trim())
+  }
+
+  let segment = ''
+  let quote: string | null = null
+  let escaped = false
+  let braceDepth = 0
+  let parenDepth = 0
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]
+    if (quote) {
+      segment += ch
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      segment += ch
+      continue
+    }
+    if (ch === '(') {
+      parenDepth++
+      segment += ch
+      continue
+    }
+    if (ch === ')') {
+      if (parenDepth > 0) parenDepth--
+      segment += ch
+      continue
+    }
+    if (parenDepth > 0) {
+      segment += ch
+      continue
+    }
+    if (ch === '{') {
+      // Selector or at-rule prelude: never a declaration value.
+      segment = ''
+      braceDepth++
+      continue
+    }
+    if (ch === ';') {
+      processDeclaration(segment)
+      segment = ''
+      continue
+    }
+    if (ch === '}') {
+      if (braceDepth > 0) {
+        processDeclaration(segment)
+        braceDepth--
+      }
+      segment = ''
+      continue
+    }
+    segment += ch
+  }
+  if (segment.trim()) processDeclaration(segment)
+  return values
+}
+
+/** Mask quoted strings and `url(...)` payloads inside a CSS value: named
+ * colours there are content/URL text, not colour tokens. */
+function maskCssNonColorText(value: string): string {
+  return value
+    .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, ' ')
+    .replace(/\burl\s*\([^)]*\)/gi, ' ')
+}
 
 function stripComments(source: string, kind: 'ts' | 'css'): string {
   const withoutBlock = source.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -112,10 +221,18 @@ export function findAdHocColors(source: string, kind: 'ts' | 'css'): string[] {
   const findings = new Set<string>()
   pushMatches(findings, clean, HEX)
   pushMatches(findings, clean, COLOR_FUNCTION)
-  const withoutVars = unwrapVarFallbacks(clean)
   if (kind === 'css') {
-    pushMatches(findings, withoutVars, NAMED, true)
+    // Named colours are only meaningful in declaration values; var()
+    // fallbacks are unwrapped and quoted/url() text is masked before the
+    // scan so selectors, identifiers, functions and content strings never
+    // trip it.
+    const values = extractCssDeclarationValues(clean)
+    const namedSource = values
+      .map((value) => maskCssNonColorText(unwrapVarFallbacks(value)))
+      .join('\n')
+    pushMatches(findings, namedSource, NAMED, true)
   } else {
+    const withoutVars = unwrapVarFallbacks(clean)
     for (const match of withoutVars.matchAll(STRING_LITERAL)) {
       const literal = match[2] ?? ''
       pushMatches(findings, literal, NAMED, true)

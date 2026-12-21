@@ -133,6 +133,28 @@ test('allows tokens, keywords and non-colour identifiers', () => {
   expect(findAdHocColors('.add-red-border { --not-blue: 1; }', 'css')).toEqual([])
 })
 
+test('does not flag selectors, functions, urls or content strings as named colours', () => {
+  // Selectors / classes named after colours.
+  expect(findAdHocColors('.red { color: var(--ppg-ink); }', 'css')).toEqual([])
+  expect(findAdHocColors('nav.red:hover, .tan > .white { border-color: var(--ppg-line); }', 'css')).toEqual([])
+  // CSS functions whose names collide with named colours.
+  expect(findAdHocColors('transform: rotate(tan(45deg));', 'css')).toEqual([])
+  expect(findAdHocColors('.x { transform: tan(45deg); }', 'css')).toEqual([])
+  // Strings (content) and url() payloads are not colour values.
+  expect(findAdHocColors('.x { content: "white"; }', 'css')).toEqual([])
+  expect(findAdHocColors(".x { content: 'red'; }", 'css')).toEqual([])
+  expect(findAdHocColors('.x { background-image: url(red.png); }', 'css')).toEqual([])
+  expect(findAdHocColors('.x { background: url("coral.svg") no-repeat; }', 'css')).toEqual([])
+  expect(findAdHocColors('.x { content: var(--ppg-label, "white"); }', 'css')).toEqual([])
+  // Real named colours in declaration values and var fallbacks still trip.
+  expect(findAdHocColors('.x { border-color: coral; }', 'css')).toEqual(['coral'])
+  expect(findAdHocColors('.x { color: var(--ppg-ink, red); }', 'css')).toEqual(['red'])
+  expect(
+    findAdHocColors('.x { background: var(--ppg-bg, color-mix(in srgb, red 50%, white)); }', 'css'),
+  ).toEqual(expect.arrayContaining(['color-mix(', 'red', 'white']))
+  expect(findAdHocColors('.x { outline-color: indigo; }', 'css')).toEqual(['indigo'])
+})
+
 test('scans TS/TSX string literals only, ignoring comments and non-literals', () => {
   const ts = `
     // coral in a line comment is ignored

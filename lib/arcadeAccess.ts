@@ -37,3 +37,17 @@ export function canShowChapterGame(input: {
 }): boolean {
   return input.role === 'learner' && input.chapterStatus === 'ok'
 }
+
+/** Whether a learner's consent/Pre-Test gate is closed on a readable gate
+ * (`status === 'ok'`). The catalog RPC hides every game from a gated learner,
+ * so a direct game URL sees an empty catalog; this distinguishes that closed
+ * gate from a genuinely missing/unpublished game. Staff roles and non-ok gate
+ * reads are never treated as a closed gate here. */
+export function isArcadeGateClosedForLearner(
+  gate: ArcadeGateLike | null | undefined,
+  role: ArcadeRole,
+): boolean {
+  if (role !== 'learner') return false
+  if (!gate || gate.status !== 'ok') return false
+  return !canShowArcadeHub(gate, role)
+}

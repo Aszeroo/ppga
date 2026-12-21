@@ -7,6 +7,9 @@ import { Link } from '../../../../../lib/i18n/routing'
 import { isChapterKey } from '../../../../../lib/chapterTest'
 import { readPublishedGameForChapter } from '../../../../../lib/sup/gameCatalog'
 import { readGameStart } from '../../../../../lib/sup/games'
+import { readGateViaTable } from '../../../../../lib/sup/prettest'
+import { readOwnProfile } from '../../../../../lib/sup/profile'
+import { isArcadeGateClosedForLearner } from '../../../../../lib/arcadeAccess'
 import { GamePlayer } from '../../../../../components/games/GamePlayer'
 
 /**
@@ -18,9 +21,13 @@ import { GamePlayer } from '../../../../../components/games/GamePlayer'
  * this component; scoring and rewards happen in `/api/games/submit`.
  *
  * States: an invalid/unknown chapter or a chapter with no published game is
- * the locale Thai 404 (`notFound`); a closed gate, missing session, missing
- * game at start time or upstream error renders a Thai unavailable surface
- * with a back link to the chapter. Raw backend detail is never shown.
+ * the locale Thai 404 (`notFound`) for an open-gate learner or staff. The
+ * catalog RPC hides games from a gated learner, so an empty catalog is
+ * checked against the learner's consent/Pre-Test gate read: a closed gate
+ * renders the Thai unavailable surface (gate body, sign-in and back links)
+ * instead of a misleading 404. A missing session, missing game at start time
+ * or upstream error renders the same unavailable surface. Raw backend detail
+ * is never shown.
  */
 export const dynamic = 'force-dynamic'
 
@@ -36,7 +43,7 @@ async function GameUnavailable({ bodyKey, moduleKey }: { bodyKey: string; module
         <h1 className="ppg-heading ppg-heading-text">{t('unavailableTitle')}</h1>
       </header>
       <p className="ppg-card-text">{t(bodyKey as never)}</p>
-      {bodyKey === 'unavailableUnauthorizedBody' ? (
+      {bodyKey === 'unavailableUnauthorizedBody' || bodyKey === 'unavailableGateBody' ? (
         <p>
           <Link className="ppg-link" href="/login" data-ppg-game-signin="true">
             {t('unavailableSignIn')}
@@ -74,7 +81,19 @@ export default async function GamePage({ params }: { params: Promise<{ moduleKey
   if (!isChapterKey(moduleKey)) notFound()
 
   const catalog = await readPublishedGameForChapter(moduleKey)
-  if (catalog.status === 'empty') notFound()
+  if (catalog.status === 'empty') {
+    // The catalog RPC returns no rows for a learner behind the consent or
+    // Pre-Test gate (the game may exist and be published). Read the gate for
+    // that learner and render the gate surface instead of a misleading 404;
+    // an open-gate learner or staff with an empty catalog is genuinely
+    // missing/unpublished/unsupported and stays notFound().
+    const [profile, gate] = await Promise.all([readOwnProfile(), readGateViaTable()])
+    const role = profile.status === 'ok' ? profile.row?.role : undefined
+    if (isArcadeGateClosedForLearner(gate, role)) {
+      return <GameUnavailable bodyKey="unavailableGateBody" moduleKey={moduleKey} />
+    }
+    notFound()
+  }
   if (catalog.status !== 'ok' || !catalog.game) {
     const bodyKey =
       catalog.status === 'unauthorized' ? 'unavailableUnauthorizedBody'

@@ -72,6 +72,7 @@ export function gameSubmitErrorKey(status: number, detail: unknown): string {
   if (status === 401 || token === 'unauthorized') return 'unauthorized'
   if (token === 'gate_closed') return 'gateClosed'
   if (status === 403 || token === 'forbidden') return 'denied'
+  if (status === 415 || token === 'unsupported_media_type') return 'invalid'
   if (status === 400 || token === 'invalid_input' || token === 'incomplete_answers' || token === 'invalid_answer_format')
     return 'invalid'
   if (status === 404 || token === 'game_not_found' || token === 'game_empty') return 'notFound'

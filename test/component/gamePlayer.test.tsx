@@ -345,6 +345,7 @@ test('Quick Match renders an accessible radio group named by the prompt and subm
     jsonResponse(
       submitOk({
         score: 1000,
+        accuracy: 1,
         stars: 3,
         correct_count: 1,
         total_items: 1,
@@ -386,6 +387,7 @@ test('Order Up reorders with accessible move buttons, announces movement and sub
     jsonResponse(
       submitOk({
         score: 1000,
+        accuracy: 1,
         stars: 3,
         correct_count: 1,
         total_items: 1,
@@ -536,6 +538,27 @@ test('error copy is mapped from status/detail, never rendered raw, live region c
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
+test('415 unsupported media type maps to the Thai invalid copy without exposing the raw detail', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockReturnValueOnce(jsonResponse({ ok: false, detail: 'unsupported_media_type' }, 415))
+  vi.stubGlobal('fetch', fetchMock)
+  const { container, getByRole } = renderPlayer(quickStart())
+  fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
+  fireEvent.click(getByRole('radio', { name: /Column chart/ }))
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+
+  await waitFor(() => {
+    expect(getByRole('alert').getAttribute('data-ppg-game-error')).toBe('invalid')
+  })
+  const alert = getByRole('alert')
+  expect(alert.textContent).toContain(tGames.errors.invalid)
+  expect(alert.textContent).not.toContain('unsupported_media_type')
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe('')
+  expect(container.querySelector('[data-ppg-game-retry]')).toBeTruthy()
+})
+
 test('network failure maps to the Thai network copy, clears the live region and offers retry', async () => {
   const fetchMock = vi.fn().mockRejectedValueOnce(new Error('socket hang up'))
   vi.stubGlobal('fetch', fetchMock)
@@ -558,6 +581,9 @@ test('gameSubmitErrorKey maps every HTTP status/token without exposing detail', 
   expect(gameSubmitErrorKey(403, 'gate_closed')).toBe('gateClosed')
   expect(gameSubmitErrorKey(403, 'forbidden')).toBe('denied')
   expect(gameSubmitErrorKey(400, 'incomplete_answers')).toBe('invalid')
+  expect(gameSubmitErrorKey(415, 'unsupported_media_type')).toBe('invalid')
+  expect(gameSubmitErrorKey(415, null)).toBe('invalid')
+  expect(gameSubmitErrorKey(400, 'unsupported_media_type')).toBe('invalid')
   expect(gameSubmitErrorKey(404, 'game_not_found')).toBe('notFound')
   expect(gameSubmitErrorKey(409, 'conflict')).toBe('conflict')
   expect(gameSubmitErrorKey(429, 'rate_limited')).toBe('rateLimited')
@@ -620,9 +646,11 @@ test('reward reasons, daily progress and result bands render from the server res
       jsonResponse(
         submitOk({
           score: entry.score,
+          accuracy: 1,
           stars: entry.stars,
           correct_count: 1,
           total_items: 1,
+          passed: entry.score >= 600,
           feedback: oneItemFeedback(),
           best: { score: entry.score, stars: entry.stars, is_personal_best: false },
           reward: { xp_awarded: entry.xp, daily_xp: entry.daily, daily_cap: 50, reason: entry.reason },
@@ -996,6 +1024,7 @@ test('Order Up wrong-order review shows the submitted order and the correct orde
     jsonResponse(
       submitOk({
         score: 400,
+        accuracy: 0,
         stars: 1,
         correct_count: 0,
         total_items: 1,
@@ -1038,6 +1067,7 @@ test('unknown feedback keys map to safe Thai copy instead of raw keys', async ()
     jsonResponse(
       submitOk({
         score: 500,
+        accuracy: 0,
         stars: 1,
         correct_count: 0,
         total_items: 1,
@@ -1067,6 +1097,7 @@ test('unknown feedback keys map to safe Thai copy instead of raw keys', async ()
     jsonResponse(
       submitOk({
         score: 500,
+        accuracy: 0,
         stars: 1,
         correct_count: 0,
         total_items: 1,

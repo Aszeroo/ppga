@@ -1,5 +1,9 @@
 import {
+  GAME_DAILY_XP_CAP,
   GAME_MAX_ANSWER_KEYS,
+  GAME_XP_PER_CLEAR,
+  gamePassed,
+  gameStarsForScore,
   isGameKey,
   type GameChoiceOption,
   type GameFeedback,
@@ -34,6 +38,9 @@ const CHAPTER_KEY_RE = /^chapter-\d{2}$/
 const MAX_REWARD_VALUE = 100000
 const MAX_CHOICE_OPTIONS = 10
 const MAX_SLIDE_LINES = 20
+// The RPC stores `round(accuracy, 4)`; exact ratios can differ from the
+// rounded value by at most 0.00005. Allow a tiny float/rounding margin.
+const ACCURACY_TOLERANCE = 0.0001
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -141,14 +148,31 @@ export function validateGameStart(start: GameStartOk | null | undefined): GameSt
   // The intro also dereferences best/attempts/reward: reject a malformed
   // wrapper before rendering rather than crashing later.
   if (!isRecord(candidate.best) || !isRecord(candidate.reward)) return 'invalid'
-  if (!isIntInRange(candidate.best.score, 0, 1000)) return 'invalid'
-  if (!isIntInRange(candidate.best.stars, 0, 3)) return 'invalid'
-  if (!isIntInRange(candidate.attempts, 0, Number.MAX_SAFE_INTEGER)) return 'invalid'
+  const best = candidate.best
+  if (!isIntInRange(best.score, 0, 1000)) return 'invalid'
+  if (!isIntInRange(best.stars, 0, 3)) return 'invalid'
+  const attempts = candidate.attempts
+  if (!isIntInRange(attempts, 0, Number.MAX_SAFE_INTEGER)) return 'invalid'
+  // Server contract: no attempts => { score: 0, stars: 0 }; with attempts,
+  // best.stars is derived from the best attempt's score (1..3).
+  if (attempts === 0) {
+    if (best.score !== 0 || best.stars !== 0) return 'invalid'
+  } else if (best.stars < 1 || best.stars !== gameStarsForScore(best.score)) {
+    return 'invalid'
+  }
+  const reward = candidate.reward
   if (
-    !isIntInRange(candidate.reward.xp_per_clear, 0, MAX_REWARD_VALUE) ||
-    !isIntInRange(candidate.reward.daily_cap, 0, MAX_REWARD_VALUE) ||
-    !isIntInRange(candidate.reward.daily_xp, 0, MAX_REWARD_VALUE) ||
-    typeof candidate.reward.cleared !== 'boolean'
+    !isIntInRange(reward.xp_per_clear, 0, MAX_REWARD_VALUE) ||
+    !isIntInRange(reward.daily_cap, 0, MAX_REWARD_VALUE) ||
+    !isIntInRange(reward.daily_xp, 0, MAX_REWARD_VALUE) ||
+    typeof reward.cleared !== 'boolean'
+  ) {
+    return 'invalid'
+  }
+  if (
+    reward.xp_per_clear !== GAME_XP_PER_CLEAR ||
+    reward.daily_cap !== GAME_DAILY_XP_CAP ||
+    reward.daily_xp > reward.daily_cap
   ) {
     return 'invalid'
   }
@@ -197,38 +221,65 @@ export function gameFeedbackCoversItems(
 }
 
 /** Full guard over the server result payload, mirroring the server helper's
- * contract: score 0..1000, accuracy 0..1, integer stars 1..3, item counts
- * bounded by total_items, 1..50 integer total_items, unique 1..50 feedback
- * order indexes with non-empty answer/explanation, feedback length equal to
- * total_items, integer best/reward values and an enum reward reason. */
+ * contract and server-computed cross-field invariants: score 0..1000,
+ * accuracy 0..1 matching correct_count/total_items (4-decimal rounding),
+ * stars derived from score, passed derived from score, item counts bounded by
+ * total_items, 1..50 integer total_items, feedback length equal to total_items
+ * with unique order indexes in 1..50 (item order indexes may be sparse, so the
+ * count must equal total_items rather than a contiguous 1..total_items range)
+ * and non-empty answer/explanation whose correct count equals correct_count,
+ * integer best/reward values with
+ * best.stars derived from best.score, daily XP within the cap, xp_awarded
+ * matching the reward reason/XP contract, and an enum reward reason consistent
+ * with passed. */
 export function isGameSubmitOkPayload(value: unknown): value is GameSubmitOk {
   if (!isRecord(value) || value.ok !== true) return false
   if (!isIntInRange(value.score, 0, 1000)) return false
   if (!isFiniteNumber(value.accuracy) || value.accuracy < 0 || value.accuracy > 1) return false
   if (!isSubmitStarCount(value.stars)) return false
+  if (value.stars !== gameStarsForScore(value.score)) return false
+  if (typeof value.passed !== 'boolean' || value.passed !== gamePassed(value.score)) return false
   const totalItems = value.total_items
   if (!isIntInRange(totalItems, 1, GAME_MAX_ANSWER_KEYS)) return false
   if (!isIntInRange(value.correct_count, 0, totalItems)) return false
+  if (Math.abs(value.accuracy - value.correct_count / totalItems) > ACCURACY_TOLERANCE) return false
   if (!isIntInRange(value.longest_streak, 0, totalItems)) return false
-  if (typeof value.passed !== 'boolean' || !Array.isArray(value.feedback)) return false
+  if (!Array.isArray(value.feedback)) return false
   if (value.feedback.length !== totalItems) return false
   const seenOrders = new Set<number>()
+  let feedbackCorrect = 0
   for (const entry of value.feedback) {
     if (!isFeedback(entry)) return false
+    if (entry.correct) feedbackCorrect++
     if (seenOrders.has(entry.order_index)) return false
     seenOrders.add(entry.order_index)
   }
+  if (feedbackCorrect !== value.correct_count) return false
   if (!isRecord(value.best) || !isRecord(value.reward)) return false
   if (!isIntInRange(value.best.score, 0, 1000) || !isSubmitStarCount(value.best.stars)) return false
+  if (value.best.stars !== gameStarsForScore(value.best.score)) return false
   if (typeof value.best.is_personal_best !== 'boolean') return false
+  const reward = value.reward
   if (
-    !isIntInRange(value.reward.xp_awarded, 0, MAX_REWARD_VALUE) ||
-    !isIntInRange(value.reward.daily_xp, 0, MAX_REWARD_VALUE) ||
-    !isIntInRange(value.reward.daily_cap, 0, MAX_REWARD_VALUE)
+    !isIntInRange(reward.xp_awarded, 0, MAX_REWARD_VALUE) ||
+    !isIntInRange(reward.daily_xp, 0, MAX_REWARD_VALUE) ||
+    !isIntInRange(reward.daily_cap, 0, MAX_REWARD_VALUE)
   ) {
     return false
   }
-  if (typeof value.reward.reason !== 'string') return false
-  if (!REWARD_REASONS.includes(value.reward.reason as GameRewardReason)) return false
+  if (reward.daily_cap !== GAME_DAILY_XP_CAP) return false
+  if (reward.daily_xp > reward.daily_cap || reward.xp_awarded > reward.daily_xp) return false
+  if (typeof reward.reason !== 'string') return false
+  if (!REWARD_REASONS.includes(reward.reason as GameRewardReason)) return false
+  if (reward.reason === 'first_clear') {
+    if (reward.xp_awarded !== GAME_XP_PER_CLEAR) return false
+  } else if (reward.xp_awarded !== 0) {
+    return false
+  }
+  if (reward.reason === 'not_cleared') {
+    if (value.passed) return false
+  } else if (!value.passed) {
+    return false
+  }
   return true
 }

@@ -1,6 +1,10 @@
 import { test, expect } from 'vitest'
 
-import { canShowArcadeHub, canShowChapterGame } from '../../lib/arcadeAccess'
+import {
+  canShowArcadeHub,
+  canShowChapterGame,
+  isArcadeGateClosedForLearner,
+} from '../../lib/arcadeAccess'
 
 test('dashboard arcade hub requires a learner with an open gate', () => {
   // Unconsented learner: gate read ok but no submission / override → hidden.
@@ -35,4 +39,24 @@ test('chapter game card requires a learner and an accessible (ok) chapter state'
   expect(canShowChapterGame({ chapterStatus: 'ok', role: 'teacher' })).toBe(false)
   expect(canShowChapterGame({ chapterStatus: 'ok', role: 'admin' })).toBe(false)
   expect(canShowChapterGame({ chapterStatus: 'ok', role: undefined })).toBe(false)
+})
+
+test('empty game catalog is a closed gate only for a learner with an ok gate read missing consent or pre-test', () => {
+  // Gated learners: consent missing, pre-test pending, or revoked consent.
+  expect(isArcadeGateClosedForLearner({ status: 'ok', consent: false, submitted: false }, 'learner')).toBe(true)
+  expect(isArcadeGateClosedForLearner({ status: 'ok', consent: true, submitted: false, override: false }, 'learner')).toBe(true)
+  expect(isArcadeGateClosedForLearner({ status: 'ok', consent: false, submitted: true }, 'learner')).toBe(true)
+  expect(isArcadeGateClosedForLearner({ status: 'ok', consent: false, override: true }, 'learner')).toBe(true)
+  // Open-gate learner: catalog empty is a genuinely missing/unpublished game.
+  expect(isArcadeGateClosedForLearner({ status: 'ok', consent: true, submitted: true }, 'learner')).toBe(false)
+  expect(isArcadeGateClosedForLearner({ status: 'ok', consent: true, submitted: false, override: true }, 'learner')).toBe(false)
+  // Staff and unknown roles never get the learner gate surface.
+  expect(isArcadeGateClosedForLearner({ status: 'ok', consent: false, submitted: false }, 'teacher')).toBe(false)
+  expect(isArcadeGateClosedForLearner({ status: 'ok', consent: false, submitted: false }, 'admin')).toBe(false)
+  expect(isArcadeGateClosedForLearner({ status: 'ok', consent: false, submitted: false }, undefined)).toBe(false)
+  // Unreadable gate states fall back to the missing-game 404 path.
+  for (const status of ['error', 'denied', 'unauthorized', 'not-configured']) {
+    expect(isArcadeGateClosedForLearner({ status, consent: false, submitted: false }, 'learner'), status).toBe(false)
+  }
+  expect(isArcadeGateClosedForLearner(null, 'learner')).toBe(false)
 })

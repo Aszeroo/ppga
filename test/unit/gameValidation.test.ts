@@ -187,6 +187,34 @@ test('validateGameStart enforces integer best, attempts and reward bounds', () =
   }
 })
 
+test('validateGameStart enforces best/attempts/reward cross-field consistency', () => {
+  // No attempts => the server returns { score: 0, stars: 0 }.
+  expect(validateGameStart(slideStart({ attempts: 0, best: { score: 900, stars: 3 } }))).toBe('invalid')
+  expect(validateGameStart(slideStart({ attempts: 0, best: { score: 0, stars: 1 } }))).toBe('invalid')
+  // With attempts, best.stars is derived from best.score.
+  expect(validateGameStart(slideStart({ attempts: 2, best: { score: 900, stars: 3 } }))).toBe('ok')
+  expect(validateGameStart(slideStart({ attempts: 2, best: { score: 700, stars: 2 } }))).toBe('ok')
+  expect(validateGameStart(slideStart({ attempts: 2, best: { score: 900, stars: 2 } }))).toBe('invalid')
+  expect(validateGameStart(slideStart({ attempts: 2, best: { score: 500, stars: 2 } }))).toBe('invalid')
+  expect(validateGameStart(slideStart({ attempts: 2, best: { score: 0, stars: 0 } }))).toBe('invalid')
+  // Reward contract: xp_per_clear 10, daily_cap 50, daily_xp <= daily_cap.
+  expect(
+    validateGameStart(
+      slideStart({ reward: { xp_per_clear: 20, daily_cap: 50, daily_xp: 0, cleared: false } }),
+    ),
+  ).toBe('invalid')
+  expect(
+    validateGameStart(
+      slideStart({ reward: { xp_per_clear: 10, daily_cap: 40, daily_xp: 0, cleared: false } }),
+    ),
+  ).toBe('invalid')
+  expect(
+    validateGameStart(
+      slideStart({ reward: { xp_per_clear: 10, daily_cap: 50, daily_xp: 60, cleared: false } }),
+    ),
+  ).toBe('invalid')
+})
+
 test('validateGameStart enforces item list shape and 1..50 integer unique order indexes', () => {
   expect(validateGameStart(slideStart({ items: [] }))).toBe('empty')
   expect(validateGameStart(slideStart({ items: null as never }))).toBe('empty')
@@ -346,6 +374,151 @@ test('isGameSubmitOkPayload accepts a contract-valid result and rejects every ma
   for (const [label, payload] of bad) {
     expect(isGameSubmitOkPayload(payload), label).toBe(false)
   }
+})
+
+test('isGameSubmitOkPayload enforces server cross-field consistency and rejects the QA malformed example', () => {
+  const base = validResult()
+  const feedback = base.feedback
+  const bad: Array<[string, unknown]> = [
+    // The QA round-3 example: score 1000 / accuracy 0 / stars 3 / correct 0 /
+    // passed false / reward xp 99999.
+    [
+      'QA malformed example',
+      {
+        ok: true,
+        score: 1000,
+        accuracy: 0,
+        stars: 3,
+        correct_count: 0,
+        total_items: 4,
+        longest_streak: 0,
+        passed: false,
+        feedback: [1, 2, 3, 4].map((order) => ({
+          order_index: order,
+          correct: false,
+          correct_answer: 'a',
+          explanation_th: 'Because',
+        })),
+        best: { score: 1000, stars: 3, is_personal_best: true },
+        reward: { xp_awarded: 99999, daily_xp: 99999, daily_cap: 50, reason: 'first_clear' },
+      },
+    ],
+    ['passed false on passing score', { ...base, passed: false }],
+    ['passed true on failing score', { ...base, score: 500, stars: 1, passed: true }],
+    ['stars mismatch score', { ...base, stars: 3 }],
+    ['best stars mismatch best score', { ...base, best: { ...base.best, stars: 3 } }],
+    ['accuracy mismatch correct/total', { ...base, accuracy: 0.5 }],
+    ['accuracy too far from 4-decimal rounding', { ...base, accuracy: 0.7449 }],
+    ['correct_count mismatch feedback', { ...base, correct_count: 2 }],
+    [
+      'feedback correct flags mismatch correct_count',
+      {
+        ...base,
+        feedback: feedback.map((entry) => ({ ...entry, correct: false })),
+      },
+    ],
+    [
+      'feedback duplicate order_index',
+      {
+        ...base,
+        feedback: [feedback[0], { ...feedback[1], order_index: 1 }, feedback[2], feedback[3]],
+      },
+    ],
+    ['daily_xp above daily_cap', { ...base, reward: { ...base.reward, daily_xp: 51 } }],
+    ['xp_awarded above daily_xp', { ...base, reward: { ...base.reward, daily_xp: 0, xp_awarded: 10 } }],
+    ['first_clear without 10 xp', { ...base, reward: { ...base.reward, xp_awarded: 0 } }],
+    ['first_clear with wrong xp', { ...base, reward: { ...base.reward, xp_awarded: 20 } }],
+    ['replay with xp awarded', { ...base, reward: { ...base.reward, reason: 'replay', xp_awarded: 10 } }],
+    ['daily_cap with xp awarded', { ...base, reward: { ...base.reward, reason: 'daily_cap', xp_awarded: 10 } }],
+    ['not_cleared while passed', { ...base, reward: { ...base.reward, reason: 'not_cleared', xp_awarded: 0 } }],
+    [
+      'passed without clear reason',
+      { ...base, reward: { ...base.reward, reason: 'not_cleared', xp_awarded: 0 } },
+    ],
+    ['daily_cap outside contract', { ...base, reward: { ...base.reward, daily_cap: 100 } }],
+  ]
+  for (const [label, payload] of bad) {
+    expect(isGameSubmitOkPayload(payload), label).toBe(false)
+  }
+})
+
+test('isGameSubmitOkPayload accepts server-rounded accuracy and passing/clearing fixture variants', () => {
+  // Server scoring for 1/3 correct, completed, longest streak 1:
+  // round(1000 * (0.7/3 + 0.2 + 0.1/3)) = 467; accuracy round(1/3, 4) = 0.3333.
+  const failing = {
+    ...validResult(),
+    score: 467,
+    accuracy: 0.3333,
+    stars: 1,
+    correct_count: 1,
+    total_items: 3,
+    longest_streak: 1,
+    passed: false,
+    feedback: [1, 2, 3].map((order) => ({
+      order_index: order,
+      correct: order === 1,
+      correct_answer: 'a',
+      explanation_th: 'Because',
+    })),
+    best: { score: 467, stars: 1, is_personal_best: true },
+    reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'not_cleared' },
+  }
+  expect(isGameSubmitOkPayload(failing)).toBe(true)
+
+  // 2/3 correct: score 733, accuracy 0.6667, passed, first clear.
+  const passing = {
+    ...failing,
+    score: 733,
+    accuracy: 0.6667,
+    stars: 2,
+    correct_count: 2,
+    longest_streak: 2,
+    passed: true,
+    feedback: failing.feedback.map((entry) => ({
+      ...entry,
+      correct: entry.order_index <= 2,
+    })),
+    best: { score: 733, stars: 2, is_personal_best: true },
+    reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+  }
+  expect(isGameSubmitOkPayload(passing)).toBe(true)
+
+  // Replay and daily-cap server variants award no XP and keep best scores.
+  expect(
+    isGameSubmitOkPayload({
+      ...passing,
+      best: { score: 900, stars: 3, is_personal_best: false },
+      reward: { xp_awarded: 0, daily_xp: 30, daily_cap: 50, reason: 'replay' },
+    }),
+  ).toBe(true)
+  expect(
+    isGameSubmitOkPayload({
+      ...passing,
+      best: { score: 900, stars: 3, is_personal_best: false },
+      reward: { xp_awarded: 0, daily_xp: 50, daily_cap: 50, reason: 'daily_cap' },
+    }),
+  ).toBe(true)
+  // Sparse item order indexes stay valid: two items at orders 1 and 3 return
+  // total_items 2 and feedback order indexes 1 and 3.
+  expect(
+    isGameSubmitOkPayload({
+      ...passing,
+      total_items: 2,
+      correct_count: 2,
+      longest_streak: 2,
+      accuracy: 1,
+      score: 1000,
+      stars: 3,
+      feedback: [1, 3].map((order) => ({
+        order_index: order,
+        correct: true,
+        correct_answer: 'a',
+        explanation_th: 'Because',
+      })),
+      best: { score: 1000, stars: 3, is_personal_best: true },
+      reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+    }),
+  ).toBe(true)
 })
 
 test('gameFeedbackCoversItems requires a one-to-one match with the round items', () => {

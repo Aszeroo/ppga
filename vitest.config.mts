@@ -16,8 +16,12 @@ export default defineConfig({
     // `node:fs` works under jsdom too.
     environment: 'jsdom',
     globals: false,
-    // Docker/psql seam tests can exceed the 5s default under parallel load;
-    // keep unit/component tests fast while giving slow seams room to finish.
+    // The global 20s timeout is intentional for every test in this config:
+    // the docker/psql seam tests frequently run inside the same Vitest
+    // process under parallel load and can exceed the 5s default (cold
+    // container startup, reset hooks, contended DB). Unit/component tests
+    // still finish in milliseconds; the slower ceiling only covers seam runs
+    // and does not delay passing tests.
     testTimeout: 20000,
     hookTimeout: 20000,
     // The navigation wrappers (next-intl's createNavigation) must be

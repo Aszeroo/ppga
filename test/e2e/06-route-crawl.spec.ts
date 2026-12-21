@@ -10,6 +10,7 @@ import {
   signIn,
   t,
 } from './helpers'
+import { decodeNextFlightScripts, extractJsonArrayAfterKey } from '../helpers/nextFlight'
 
 /**
  * Phase 2 TEST-01 route crawl + regression gates (Thai-only prefixless app):
@@ -74,80 +75,18 @@ interface CrawlRoute {
   allowRetiredTerms?: boolean
 }
 
-/** Extract the JSON array value that follows `"<key>":` in the decoded Next
- * flight stream (balanced brackets, string-aware). Returns the first array
- * whose entries look like game start items. */
-function extractJsonArrayAfterKey(source: string, key: string): unknown[] | null {
-  const marker = `"${key}":[`
-  let from = 0
-  let first: unknown[] | null = null
-  while (from < source.length) {
-    const markerIndex = source.indexOf(marker, from)
-    if (markerIndex === -1) break
-    const start = markerIndex + marker.length - 1
-    let depth = 0
-    let inString = false
-    let escaped = false
-    let end = -1
-    for (let i = start; i < source.length; i++) {
-      const ch = source[i]
-      if (inString) {
-        if (escaped) escaped = false
-        else if (ch === '\\') escaped = true
-        else if (ch === '"') inString = false
-        continue
-      }
-      if (ch === '"') inString = true
-      else if (ch === '[') depth++
-      else if (ch === ']') {
-        depth--
-        if (depth === 0) {
-          end = i
-          break
-        }
-      }
-    }
-    if (end === -1) break
-    try {
-      const parsed: unknown = JSON.parse(source.slice(start, end + 1))
-      if (Array.isArray(parsed)) {
-        if (!first) first = parsed
-        if (
-          parsed.some(
-            (entry) =>
-              !!entry &&
-              typeof entry === 'object' &&
-              'prompt_th' in entry &&
-              'order_index' in entry,
-          )
-        ) {
-          return parsed
-        }
-      }
-    } catch {
-      // Not JSON; keep looking for the next occurrence.
-    }
-    from = markerIndex + marker.length
-  }
-  return first
-}
-
-/** Decode the Next.js RSC flight stream from the page's inline push chunks. */
+/** Decode the Next.js RSC flight stream from the page's inline push chunks.
+ * Chunk types 0 (bootstrap) and 2 (form state) carry no data; type 1 is a
+ * UTF-8 string and type 3 is base64 binary decoded through TextDecoder. The
+ * decoder throws on malformed scripts or unknown chunk types so a protocol
+ * change fails loudly instead of weakening the leak assertions below. */
 async function readNextFlight(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const chunks: string[] = []
-    for (const script of Array.from(document.scripts)) {
-      const text = script.textContent ?? ''
-      if (!text.startsWith('self.__next_f.push(')) continue
-      try {
-        const args: unknown = JSON.parse(text.slice(text.indexOf('(') + 1, text.lastIndexOf(')')))
-        if (Array.isArray(args) && typeof args[1] === 'string') chunks.push(args[1])
-      } catch {
-        // Ignore non-JSON chunks.
-      }
-    }
-    return chunks.join('')
-  })
+  const scripts = await page.evaluate(() =>
+    Array.from(document.scripts)
+      .map((script) => script.textContent ?? '')
+      .filter((text) => text.includes('self.__next_f.push(')),
+  )
+  return decodeNextFlightScripts(scripts)
 }
 
 async function expectCrawlPage(page: Page, route: CrawlRoute): Promise<void> {
