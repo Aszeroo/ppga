@@ -24,8 +24,8 @@ locale-switching results are superseded by this plan.
 
 These are pre-rollout results on the Phase 2 branch, not production results.
 
-- **Unit and component tests:** 98 test files, 618 tests passing. Round-2 QA
-  fixes may add tests; final counts are refreshed at rollout.
+- **Unit and component tests:** 100 test files, 648 tests passing (includes QA
+  round-2 fixes).
 - **E2E:** Phase 2 re-run passed 34 tests, including
   `test/e2e/06-route-crawl.spec.ts` and `test/e2e/07-perf-budget.spec.ts`.
 - **Seam suite:** `npm run test:seam` has 162 pass and 2 skip; the full
@@ -39,8 +39,12 @@ These are pre-rollout results on the Phase 2 branch, not production results.
 - **Content validation:** `scripts/validate-content.py --mode replay --strict`
   and `--mode live --strict` both exited 0 with 0 findings and 0 pending items.
 - **Local runtime checks:** confirmed security headers, no `x-powered-by`,
-  cross-site export request returns 403, `/course` makes no prefetch RSC
-  request wave, and the 404 page is Thai.
+  cross-site export request returns 403 on research/pdf/preview, `/course` makes
+  no prefetch RSC request wave, and the 404 page is Thai. Round-2 checks also
+  confirmed trailing-slash/case canonical 308s carry headers + `private, no-store`,
+  `/API/*` non-canonical paths redirect to canonical API paths, Zod runs jitless
+  under CSP (no `securitypolicyviolation`), and no `ENVIRONMENT_FALLBACK` log is
+  emitted with `Asia/Bangkok` timezone configured.
 - **Copy and routing foundation:** Thai-only single locale, prefixless public
   URLs, legacy `/th` and `/en` 307 redirects, full Thai copy cleanup in Phase 2
   commits (including the badge copy migration), and no language selector.

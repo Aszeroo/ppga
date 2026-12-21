@@ -46,14 +46,13 @@ repo's documented gates.
 | Local runtime spot checks | security headers, no `x-powered-by`, cross-site export 403, no prefetch RSC wave on `/course`, Thai 404, `/api/health` | |
 | Secret hygiene | `git status --short`; no `.env*` staged, no secret values in diff or logs | |
 
-Known baseline note (2026-12-21, Phase 2 PR #160): unit/component suite has 98
-test files and 618 tests passing; e2e re-run passed 34 tests, including
+Known baseline note (2026-12-21, Phase 2 PR #160): unit/component suite has 100
+test files and 648 tests passing; e2e re-run passed 34 tests, including
 `06-route-crawl` and `07-perf-budget`; `npm run test:seam` has 162 pass and 2
 skip; the production build succeeded; PR #160 CI is green. Full `vitest run`
 (`npm run test`) still has 6 pre-existing stale seam failures
 (`test/seam/lessonSteps.test.ts` 5, `test/seam/archivedAccess.test.ts` 1);
-record any new failure by file and test. Round-2 QA fixes may add tests, so
-refresh the final counts at rollout. Include build output showing the static
+record any new failure by file and test. Include build output showing the static
 metadata routes (`/icon.svg`, `/manifest.webmanifest`, `/robots.txt`,
 `/sitemap.xml`) when a release touches them.
 
