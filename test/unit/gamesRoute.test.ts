@@ -24,6 +24,23 @@ function request(body: unknown, headers: Record<string, string> = {}, raw?: stri
   })
 }
 
+function requestWithContentType(
+  body: unknown,
+  contentType: string | null,
+  raw?: string,
+) {
+  const payload = raw ?? JSON.stringify(body)
+  const headers: Record<string, string> =
+    contentType === null ? {} : { 'content-type': contentType }
+  // A byte body prevents undici from synthesising `text/plain` when the
+  // caller explicitly omits the content-type header.
+  return new NextRequest('http://127.0.0.1:3000/api/games/submit', {
+    method: 'POST',
+    headers,
+    body: new TextEncoder().encode(payload),
+  })
+}
+
 beforeEach(() => {
   submitGame.mockReset()
   delete process.env.PPGA_ALLOWED_ORIGINS
@@ -39,6 +56,35 @@ test('cross-origin submit is rejected before the server helper', async () => {
   expect(res.headers.get('cache-control')).toBe('private, no-store')
   await expect(res.json()).resolves.toEqual({ ok: false, detail: 'origin_not_allowed' })
   expect(submitGame).not.toHaveBeenCalled()
+})
+
+test('submit requires a JSON content-type before parsing the body', async () => {
+  for (const contentType of [
+    null,
+    'text/plain',
+    'application/x-www-form-urlencoded',
+    'application/jsonp',
+  ]) {
+    const res = await submitPost(requestWithContentType(validBody, contentType))
+    expect(res.status, String(contentType)).toBe(415)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    await expect(res.json()).resolves.toEqual({
+      ok: false,
+      detail: 'unsupported_media_type',
+    })
+  }
+  expect(submitGame).not.toHaveBeenCalled()
+
+  submitGame.mockResolvedValueOnce({
+    ok: false,
+    status: 'invalid_input',
+    detail: 'incomplete_answers',
+  })
+  const withCharset = await submitPost(
+    requestWithContentType(validBody, 'application/json; charset=utf-8'),
+  )
+  expect(withCharset.status).toBe(400)
+  expect(submitGame).toHaveBeenCalledTimes(1)
 })
 
 test('malformed submit bodies return 400 invalid_input without calling the RPC helper', async () => {
@@ -61,6 +107,30 @@ test('malformed submit bodies return 400 invalid_input without calling the RPC h
     { body: { game_key: 'chapter-04-text-doctor', answers: { '1': 'a' }, duration_ms: 2147483648 } },
     { body: { ...validBody, score: 1000 } },
     { raw: 'not json' },
+    {
+      body: {
+        ...validBody,
+        answers: { ...validBody.answers, '1': 'a' + String.fromCharCode(0) },
+      },
+    },
+    {
+      body: {
+        ...validBody,
+        answers: { ...validBody.answers, '1': 'a' + String.fromCharCode(1) },
+      },
+    },
+    {
+      body: {
+        ...validBody,
+        answers: { ...validBody.answers, '1': 'a\tb' },
+      },
+    },
+    {
+      body: {
+        ...validBody,
+        answers: { ...validBody.answers, '1': 'a' + String.fromCharCode(127) },
+      },
+    },
   ]
   for (const entry of cases) {
     const res = await submitPost(request(entry.body, {}, entry.raw))
@@ -68,6 +138,19 @@ test('malformed submit bodies return 400 invalid_input without calling the RPC h
     expect(res.headers.get('cache-control')).toBe('private, no-store')
     await expect(res.json()).resolves.toEqual({ ok: false, detail: 'invalid_input' })
   }
+  expect(submitGame).not.toHaveBeenCalled()
+})
+
+test('NUL and control characters in raw JSON answers return 400 invalid_input', async () => {
+  const nulRaw = JSON.stringify({
+    game_key: 'chapter-04-text-doctor',
+    answers: { '1': 'a' + String.fromCharCode(0) },
+  })
+  expect(nulRaw).toContain('\\u0000')
+  const res = await submitPost(request(undefined, {}, nulRaw))
+  expect(res.status).toBe(400)
+  expect(res.headers.get('cache-control')).toBe('private, no-store')
+  await expect(res.json()).resolves.toEqual({ ok: false, detail: 'invalid_input' })
   expect(submitGame).not.toHaveBeenCalled()
 })
 

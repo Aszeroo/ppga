@@ -6,6 +6,7 @@ import {
   GAME_MAX_ANSWER_KEYS,
   GAME_MAX_ANSWER_LENGTH,
   GAME_TEMPLATES,
+  hasGameAnswerControlChars,
   isGameKey,
   type GameMode,
   type GameStartFailureStatus,
@@ -24,7 +25,8 @@ import {
  * (never service_role). The security-definer RPCs re-check the active learner
  * role, the consent/Pre-Test gate, publication state, answer formats and
  * scoring; these helpers only guard the transport shape and map stable
- * tokens. Upstream errors are logged server-side and never returned raw.
+ * tokens. Answer values reject control characters before reaching PostgREST.
+ * Upstream errors are logged server-side and never returned raw.
  */
 
 type OwnedSessionClient = NonNullable<Awaited<ReturnType<typeof createSupaSessionClient>>>
@@ -251,10 +253,12 @@ export async function readGameStart(gameKey: string): Promise<GameStartResult> {
   }
 
   if (isStartOk(data, gameKey)) return data
-  if (isRecord(data) && typeof data.status === 'string') {
-    const status = START_FAILURE_STATUSES.has(data.status as GameStartFailureStatus)
-      ? (data.status as GameStartFailureStatus)
-      : 'error'
+  if (
+    isRecord(data) &&
+    typeof data.status === 'string' &&
+    START_FAILURE_STATUSES.has(data.status as GameStartFailureStatus)
+  ) {
+    const status = data.status as GameStartFailureStatus
     const detail =
       typeof data.detail === 'string' && data.detail.length > 0 ? data.detail : status
     return { status, detail }
@@ -294,7 +298,8 @@ function validateSubmitInput(
       !/^\d+$/.test(key) ||
       typeof value !== 'string' ||
       value.length > GAME_MAX_ANSWER_LENGTH ||
-      value.trim().length === 0
+      value.trim().length === 0 ||
+      hasGameAnswerControlChars(value)
     )
       return { ok: false, status: 'invalid_input', detail: 'invalid_answer_format' }
   }

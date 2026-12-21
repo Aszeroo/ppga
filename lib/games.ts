@@ -44,6 +44,19 @@ export const GAME_DAILY_XP_CAP = GAME_REWARD_CONTRACT.dailyCap
 export const GAME_MAX_ANSWER_KEYS = 50
 export const GAME_MAX_ANSWER_LENGTH = 512
 
+/**
+ * Answer values are option keys or comma-joined card keys. Reject C0 control
+ * characters (including NUL, tab, newline) and DEL before any upstream JSONB
+ * round trip: PostgREST/Postgres rejects NUL escapes with a 500-class error.
+ */
+export function hasGameAnswerControlChars(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
 const GAME_KEY_RE = /^[a-z0-9][a-z0-9-]{2,63}$/
 
 export function isGameKey(value: unknown): value is string {

@@ -206,6 +206,24 @@ test('readGameStart maps missing configuration, missing session, success and fai
   })
 })
 
+test('readGameStart logs malformed ok/unknown start statuses instead of mapping them', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  for (const payload of [
+    { status: 'ok' },
+    { status: 'ok', detail: 'ok' },
+    { status: 'unexpected', detail: 'ok' },
+  ]) {
+    const client = fakeClient({ data: payload, error: null })
+    createSupaSessionClient.mockResolvedValueOnce(client.sup)
+    await expect(readGameStart('chapter-04-text-doctor')).resolves.toEqual({
+      status: 'error',
+      detail: 'error',
+    })
+  }
+  expect(log).toHaveBeenCalledTimes(3)
+  expect(log).toHaveBeenCalledWith('[games start]', 'malformed start payload')
+})
+
 test('readGameStart deep-validates game metadata, item payload shape and mismatched keys', async () => {
   createSupaSessionClient.mockResolvedValue(null)
   const base = {
@@ -310,6 +328,16 @@ test('submitGame validates input shape before calling Supabase', async () => {
   await expect(
     submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'a'.repeat(513) } }),
   ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })
+  for (const badValue of [
+    'a' + String.fromCharCode(0),
+    'a' + String.fromCharCode(1) + 'b',
+    'a\tb',
+    'a' + String.fromCharCode(127),
+  ]) {
+    await expect(
+      submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': badValue } }),
+    ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })
+  }
   await expect(
     submitGame({ gameKey: 'chapter-04-text-doctor', answers: { x: 'a' } }),
   ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })

@@ -77,9 +77,33 @@ function toCatalogRow(value: unknown, expectedChapterKey?: string): GameCatalogR
   }
 }
 
+const CATALOG_SCOPE = 'game catalog read'
+
 function logMalformedPayload(): GameCatalogState {
-  logUpstreamError('game catalog read', 'malformed catalog payload')
+  logUpstreamError(CATALOG_SCOPE, 'malformed catalog payload')
   return { status: 'error', detail: 'error' }
+}
+
+function parseCatalogRows(
+  data: unknown[],
+  expectedChapterKey?: string,
+): GameCatalogRow[] {
+  const rows: GameCatalogRow[] = []
+  let dropped = 0
+  for (const entry of data) {
+    const row = toCatalogRow(entry, expectedChapterKey)
+    if (row) rows.push(row)
+    else dropped += 1
+  }
+  if (dropped > 0) {
+    logUpstreamError(
+      CATALOG_SCOPE,
+      rows.length === 0
+        ? `malformed catalog payload: all ${dropped} row(s) rejected`
+        : `dropped ${dropped} malformed catalog row(s)`,
+    )
+  }
+  return rows
 }
 
 type OwnedSessionClient = NonNullable<Awaited<ReturnType<typeof createSupaSessionClient>>>
@@ -96,7 +120,7 @@ async function readyClient(): Promise<
 }
 
 function mapReadError(message: string): GameCatalogState {
-  logUpstreamError('game catalog read', message)
+  logUpstreamError(CATALOG_SCOPE, message)
   if (rpcErrorToken(message, []) === 'forbidden') return { status: 'denied', detail: 'forbidden' }
   return { status: 'error', detail: 'error' }
 }
@@ -118,11 +142,10 @@ export async function readPublishedGameForChapter(chapterKey: string): Promise<G
 
   if (error) return mapReadError(error.message)
   if (!Array.isArray(data)) return logMalformedPayload()
-  const game = data
-    .map((row) => toCatalogRow(row, chapterKey))
-    .find((row): row is GameCatalogRow => row !== null)
-  if (!game) return { status: 'empty', detail: 'no published game for chapter' }
-  return { status: 'ok', game }
+  if (data.length === 0) return { status: 'empty', detail: 'no published game for chapter' }
+  const rows = parseCatalogRows(data, chapterKey)
+  if (rows.length === 0) return { status: 'error', detail: 'error' }
+  return { status: 'ok', game: rows[0] }
 }
 
 /** Every playable game in catalog order (dashboard arcade section). */
@@ -136,9 +159,8 @@ export async function listPublishedGames(): Promise<GameCatalogState> {
 
   if (error) return mapReadError(error.message)
   if (!Array.isArray(data)) return logMalformedPayload()
-  const games = data
-    .map((row) => toCatalogRow(row))
-    .filter((row): row is GameCatalogRow => row !== null)
-  if (games.length === 0) return { status: 'empty', detail: 'no published games' }
+  if (data.length === 0) return { status: 'empty', detail: 'no published games' }
+  const games = parseCatalogRows(data)
+  if (games.length === 0) return { status: 'error', detail: 'error' }
   return { status: 'ok', games }
 }

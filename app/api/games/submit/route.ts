@@ -6,6 +6,7 @@ import { z } from '../../../../lib/zodSafe'
 import {
   GAME_MAX_ANSWER_KEYS,
   GAME_MAX_ANSWER_LENGTH,
+  hasGameAnswerControlChars,
   type GameSubmitError,
   type GameSubmitResult,
 } from '../../../../lib/games'
@@ -33,6 +34,10 @@ const answersSchema = z
   .refine((answers) => Object.values(answers).every((value) => value.trim().length > 0), {
     message: 'blank_answer',
   })
+  .refine(
+    (answers) => Object.values(answers).every((value) => !hasGameAnswerControlChars(value)),
+    { message: 'invalid_answer_format' },
+  )
 
 const bodySchema = z
   .object({
@@ -59,6 +64,11 @@ function failureHttpStatus(result: GameSubmitError): number {
 export async function POST(req: NextRequest) {
   const crossOrigin = rejectCrossOrigin(req)
   if (crossOrigin) return crossOrigin
+
+  const mediaType = (req.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+  if (mediaType !== 'application/json') {
+    return jsonNoStore({ ok: false, detail: 'unsupported_media_type' }, { status: 415 })
+  }
 
   const raw = await req.json().catch(() => null)
   const parsed = bodySchema.safeParse(raw)

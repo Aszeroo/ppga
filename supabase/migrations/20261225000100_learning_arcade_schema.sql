@@ -541,6 +541,7 @@ begin
      where jsonb_typeof(e.value) <> 'string'
         or length(btrim(e.value #>> '{}')) = 0
         or length(e.value #>> '{}') > 512
+        or (e.value #>> '{}') ~ '[[:cntrl:]]'
   ) then
     return jsonb_build_object('ok', false, 'status', 'invalid_input', 'detail', 'invalid_answer_format');
   end if;
@@ -798,4 +799,4 @@ grant execute on function public.ppg_game_submit(text, jsonb, text, integer)
   to authenticated;
 
 comment on function public.ppg_game_submit(text, jsonb, text, integer) is
-  'Phase 3 GAME-02: server-authoritative arcade scoring + idempotent reward. Requires an active gated learner and a playable game (published game + published chapter + active course, independent of chapter unlock); bounds answers to <=50 keys and <=512-char values before scanning, throttles to 30 accepted attempts per learner per rolling 60s (too_many_requests/rate_limited), validates the answers object (all items, exact item keys, string values, template answer format), ignores any client score, and serializes per learner with a transaction advisory lock before reading the daily cap or writing attempts/rewards. Inserts one ppg_game_attempts row and grants +10 XP only on the first passing (>=600) clear of each game while under the 50 XP/day Asia/Bangkok cap (ledger event_type game_clear, event_ref game_key). Feedback with explanations is returned only in this post-submit response. Execute is granted to authenticated only (not service_role).';
+  'Phase 3 GAME-02: server-authoritative arcade scoring + idempotent reward. Requires an active gated learner and a playable game (published game + published chapter + active course, independent of chapter unlock); bounds answers to <=50 keys and <=512-char values and rejects control characters before scanning, throttles to 30 accepted attempts per learner per rolling 60s (too_many_requests/rate_limited), validates the answers object (all items, exact item keys, string values, template answer format), ignores any client score, and serializes per learner with a transaction advisory lock before reading the daily cap or writing attempts/rewards. Inserts one ppg_game_attempts row and grants +10 XP only on the first passing (>=600) clear of each game while under the 50 XP/day Asia/Bangkok cap (ledger event_type game_clear, event_ref game_key). Feedback with explanations is returned only in this post-submit response. Execute is granted to authenticated only (not service_role).';

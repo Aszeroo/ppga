@@ -212,7 +212,8 @@ RLS policy; `ppg_game_catalog(p_chapter_key)` implements the catalog read.
 - `score` 0 to 1000, `accuracy` 0 to 1, `correct_count`, `total_items`,
   `longest_streak`, `stars` 1 to 3, `duration_ms` null or at least 0
 - `created_at` default now
-- Indexes on `(learner_id, game_key, created_at desc)` and
+- Indexes on `(learner_id, game_key, created_at desc)`,
+  `(learner_id, created_at desc)` (rate-limit throttle), and
   `(game_key, created_at desc)`
 
 ### Privileges and policies
@@ -234,9 +235,13 @@ RLS policy; `ppg_game_catalog(p_chapter_key)` implements the catalog read.
   resolves to `none` and sees no rows.
 
 The RPCs and `ppg_game_catalog` are `security definer` with
-`set search_path = public, auth`. Execute is revoked from public, anon,
-authenticator, and supabase_auth_admin and granted to authenticated and
-service_role. The internal daily-XP helper `ppg_game_daily_xp` is not callable by
+`set search_path = public, auth`. Execute on the four arcade RPCs
+(`ppg_game_catalog_available`, `ppg_game_catalog`, `ppg_game_start`,
+`ppg_game_submit`) is revoked from public, anon, authenticator,
+supabase_auth_admin, and service_role, and granted to authenticated only.
+service_role does not receive an execute grant because it cannot satisfy the
+caller-role and gate predicates (`auth.uid()` is null). The internal daily-XP
+helper `ppg_game_daily_xp` remains service_role-only and is not callable by
 authenticated or anon roles.
 
 ## RPC contracts for the UI
@@ -372,8 +377,8 @@ Validation rules:
 - Answers are a JSON object capped at 50 keys before any key/item scan; more keys
   return `invalid_answers`.
 - Each answer value is a non-empty string of at most 512 characters (trimmed
-  whitespace still counts as empty). Malformed values return
-  `invalid_answer_format` before scoring.
+  whitespace still counts as empty) with no C0 control characters or DEL.
+  Malformed values return `invalid_answer_format` before scoring.
 - Answers contain exactly the game's item keys. Missing keys return
   `incomplete_answers`; extra keys return `unknown_answers`.
 - Choice answers must match an option key in the item payload.
@@ -429,9 +434,12 @@ Rate limiting and concurrency:
 
 - `POST` only, `force-dynamic`
 - Calls `rejectCrossOrigin` first (403 `origin_not_allowed`)
+- Requires `Content-Type: application/json` (parameters such as `charset` are
+  allowed); other or missing media types return 415
+  `{ ok: false, detail: "unsupported_media_type" }` before parsing
 - Validates strict JSON body with Zod: `game_key`, `answers` string map capped
-  at 50 numeric item keys and 512-character non-blank values, optional `mode`,
-  optional non-negative int4-range `duration_ms`
+  at 50 numeric item keys and 512-character non-blank values without control
+  characters, optional `mode`, optional non-negative int4-range `duration_ms`
 - Malformed bodies return 400 `{ ok: false, detail: "invalid_input" }`
 - Maps result status to HTTP: 400 invalid input, 401 unauthorized, 403 denied,
   404 not found, 409 conflict (reserved), 429 too many requests / rate limited,

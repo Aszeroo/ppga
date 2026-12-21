@@ -85,26 +85,95 @@ const lineValue = (out: string, label: string) => {
 
 const jsonProbe = (out: string, label: string) => JSON.parse(lineValue(out, label))
 
-const psqlAsync = (statement: string) =>
+const psqlAsync = (statement: string, timeoutMs = 15_000) =>
   new Promise<{ out: string; err: string; code: number | null }>((resolve, reject) => {
     // Pass SQL as an argv command so the child never depends on stdin flushing
     // while the test event loop is busy with a synchronous psql probe.
     const child = spawn(
       'docker',
-      ['exec', 'supabase_db_ppga', 'psql', '-U', 'postgres', '-tA', '-c', statement],
+      [
+        'exec',
+        'supabase_db_ppga',
+        'psql',
+        '-U',
+        'postgres',
+        '-tA',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-c',
+        statement,
+      ],
       { stdio: ['ignore', 'pipe', 'pipe'] },
     )
     let out = ''
     let err = ''
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      child.kill('SIGKILL')
+      reject(new Error(`psql timed out after ${timeoutMs}ms: ${statement.slice(0, 160)}`))
+    }, timeoutMs)
     child.stdout.on('data', (chunk) => {
       out += String(chunk)
     })
     child.stderr.on('data', (chunk) => {
       err += String(chunk)
     })
-    child.on('error', reject)
-    child.on('close', (code) => resolve({ out, err, code }))
+    child.on('error', (error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (code) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ out, err, code })
+    })
   })
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+async function waitFor(
+  predicate: () => Promise<boolean>,
+  timeoutMs = 10_000,
+  intervalMs = 25,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await predicate()) return true
+    await new Promise((resolve) => setTimeout(resolve, intervalMs))
+  }
+  return false
+}
+
+const advisoryLockKey = (learnerId: string) =>
+  `hashtextextended('ppg_game_submit:learner:${learnerId}', 0)`
+
+const advisoryLockCount = async (keyExpr: string, granted: boolean) => {
+  const result = await psqlAsync(`
+    SELECT count(*) FROM pg_locks l
+     WHERE l.locktype = 'advisory' AND l.objsubid = 1
+       AND ${granted ? 'l.granted' : 'NOT l.granted'}
+       AND l.classid::bigint = ((${keyExpr} >> 32) & x'ffffffff'::bigint)
+       AND l.objid::bigint = (${keyExpr} & x'ffffffff'::bigint);`)
+  if (result.code !== 0) throw new Error(result.err || result.out)
+  return Number(result.out.trim())
+}
 
 // Simpler explicit submit helper for readable SQL.
 const submit = (
@@ -289,6 +358,9 @@ test(
         SELECT 'm_empty=' || ppg_game_submit('${GAME.chartMatch}', '{"1":"","2":"a","3":"a","4":"b","5":"a","6":"c"}'::jsonb)::text;
         SELECT 'm_blank=' || ppg_game_submit('${GAME.chartMatch}', '{"1":"   ","2":"a","3":"a","4":"b","5":"a","6":"c"}'::jsonb)::text;
         SELECT 'm_long=' || ppg_game_submit('${GAME.chartMatch}', jsonb_build_object('1', repeat('a', 513), '2', 'a', '3', 'a', '4', 'b', '5', 'a', '6', 'c'))::text;
+        SELECT 'm_ctrl=' || ppg_game_submit('${GAME.chartMatch}', jsonb_build_object('1', 'a' || chr(1), '2', 'a', '3', 'a', '4', 'b', '5', 'a', '6', 'c'))::text;
+        SELECT 'm_ctrl_tab=' || ppg_game_submit('${GAME.chartMatch}', jsonb_build_object('1', 'a' || chr(9) || 'b', '2', 'a', '3', 'a', '4', 'b', '5', 'a', '6', 'c'))::text;
+        SELECT 'm_ctrl_del=' || ppg_game_submit('${GAME.chartMatch}', jsonb_build_object('1', 'a' || chr(127), '2', 'a', '3', 'a', '4', 'b', '5', 'a', '6', 'c'))::text;
         SELECT 'm_many=' || ppg_game_submit('${GAME.chartMatch}', (select jsonb_object_agg(i::text, 'a'::text) from generate_series(1, 51) i))::text;
         SELECT 'm_order_dup=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,a,a,a,a","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
         SELECT 'm_order_dup2=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,a,c,d,e","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
@@ -301,6 +373,8 @@ test(
         SELECT 'm_key=' || ppg_game_submit('bad key', ${answersLit(CORRECT.chartMatch)})::text;
         RESET ROLE;
         SELECT 'attempts=' || count(*) FROM public.ppg_game_attempts WHERE learner_id = '${ids.learner2}';
+        SELECT 'ledger=' || count(*) FROM public.ppg_xp_ledger
+          WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear';
       ROLLBACK;`,
     )
 
@@ -397,6 +471,9 @@ test(
       ['m_empty', 'invalid_answer_format'],
       ['m_blank', 'invalid_answer_format'],
       ['m_long', 'invalid_answer_format'],
+      ['m_ctrl', 'invalid_answer_format'],
+      ['m_ctrl_tab', 'invalid_answer_format'],
+      ['m_ctrl_del', 'invalid_answer_format'],
       ['m_many', 'invalid_answers'],
       ['m_order_dup', 'invalid_answer_format'],
       ['m_order_dup2', 'invalid_answer_format'],
@@ -416,6 +493,8 @@ test(
     }
     // 5 chart attempts + 2 timing + 1 text doctor; malformed submissions added none.
     expect(lineValue(out, 'attempts')).toBe('8')
+    // One first-clear ledger row per game from chart_600, timing_1000, td_1000.
+    expect(lineValue(out, 'ledger')).toBe('3')
   },
 )
 
@@ -1180,50 +1259,166 @@ test(
 
 test(
   'Concurrency: submit takes a learner-wide advisory lock, so a concurrent submit waits behind a learner-lock holder',
-  { skip: !hasLocalStack },
+  { skip: !hasLocalStack, timeout: 30_000 },
   async () => {
-    const keyExpr = `hashtextextended('ppg_game_submit:learner:${ids.learner2}', 0)`
-    const holder = psqlAsync(
-      `BEGIN; SELECT pg_advisory_xact_lock(${keyExpr}); SELECT 'lock_ready'; SELECT pg_sleep(2.5); COMMIT;`,
+    const keyExpr = advisoryLockKey(ids.learner2)
+    // An interactive psql session holds the transaction open until we send
+    // ROLLBACK; no fixed sleep, and readiness is observed through pg_locks.
+    const holder = spawn(
+      'docker',
+      ['exec', '-i', 'supabase_db_ppga', 'psql', '-U', 'postgres', '-tA', '-v', 'ON_ERROR_STOP=1'],
+      { stdio: ['pipe', 'pipe', 'pipe'] },
     )
-    try {
-      let held = false
-      const deadline = Date.now() + 2000
-      while (Date.now() < deadline) {
-        const count = sql(`
-          SELECT count(*) FROM pg_locks l
-           WHERE l.locktype = 'advisory' AND l.objsubid = 1
-             AND l.classid::bigint = ((${keyExpr} >> 32) & x'ffffffff'::bigint)
-             AND l.objid::bigint = (${keyExpr} & x'ffffffff'::bigint);`)
-        if (Number(count.trim()) > 0) {
-          held = true
-          break
-        }
-        await new Promise((resolve) => setTimeout(resolve, 25))
+    let holderOut = ''
+    let holderErr = ''
+    holder.stdout.on('data', (chunk) => {
+      holderOut += String(chunk)
+    })
+    holder.stderr.on('data', (chunk) => {
+      holderErr += String(chunk)
+    })
+    const holderExit = new Promise<number | null>((resolve, reject) => {
+      holder.on('error', reject)
+      holder.on('close', (code) => resolve(code))
+    })
+    let released = false
+    const releaseHolder = async () => {
+      if (!released) {
+        released = true
+        holder.stdin.write('ROLLBACK;\n')
+        holder.stdin.end()
       }
+      return withTimeout(holderExit, 5000, 'lock holder')
+    }
+    let submitPromise: ReturnType<typeof psqlAsync> | null = null
+    try {
+      holder.stdin.write(
+        `BEGIN;\nSELECT pg_advisory_xact_lock(${keyExpr});\nSELECT 'lock_ready';\n`,
+      )
+      const held = await waitFor(async () => (await advisoryLockCount(keyExpr, true)) > 0)
       expect(held).toBe(true)
 
-      const started = Date.now()
-      const submitResult = await psqlAsync(`
+      let submitSettled = false
+      submitPromise = psqlAsync(`
         BEGIN;
           ${gateOpen(ids.learner2)}
           ${asRole('learner', ids.learner2)}
           ${submit('after_holder', GAME.chartMatch, CORRECT.chartMatch)}
-        ROLLBACK;`)
-      const elapsed = Date.now() - started
-      expect(submitResult.code).toBe(0)
+        ROLLBACK;`).finally(() => {
+        submitSettled = true
+      })
+      const waiting = await waitFor(async () => (await advisoryLockCount(keyExpr, false)) > 0)
+      expect(waiting).toBe(true)
+      expect(submitSettled).toBe(false)
+
+      const holderCode = await releaseHolder()
+      expect(holderCode, holderErr || holderOut).toBe(0)
+      expect(holderOut).toContain('lock_ready')
+
+      const submitResult = await submitPromise
+      expect(submitResult.code, submitResult.err || submitResult.out).toBe(0)
       expect(jsonProbe(submitResult.out, 'after_holder')).toMatchObject({
         ok: true,
         score: 1000,
         passed: true,
       })
-      expect(elapsed).toBeGreaterThanOrEqual(1200)
-
-      const holderResult = await holder
-      expect(holderResult.code).toBe(0)
-      expect(holderResult.out).toContain('lock_ready')
     } finally {
-      await holder.catch(() => null)
+      await releaseHolder().catch(() => {
+        holder.kill('SIGKILL')
+        return null
+      })
+      if (submitPromise) await submitPromise.catch(() => null)
+    }
+  },
+)
+
+test(
+  'Concurrency: two parallel first-clear submits insert two attempts, award one +10 first_clear and one replay',
+  { skip: !hasLocalStack, timeout: 30_000 },
+  async () => {
+    const tempLearner = '64110099-0099-0099-0099-000900090009'
+    const cleanup = () => {
+      sql(`
+        DELETE FROM public.ppg_xp_ledger WHERE learner_id = '${tempLearner}';
+        DELETE FROM public.ppg_game_attempts WHERE learner_id = '${tempLearner}';
+        DELETE FROM public.ppg_pretest_responses WHERE learner_id = '${tempLearner}';
+        DELETE FROM public.ppg_profiles WHERE id = '${tempLearner}';
+        DELETE FROM auth.users WHERE id = '${tempLearner}';`)
+    }
+    cleanup()
+    try {
+      const setup = sql(`
+        INSERT INTO auth.users (
+          id, instance_id, role, aud, email, email_confirmed_at,
+          confirmation_token, recovery_token, email_change, email_change_token_new,
+          raw_user_meta_data, encrypted_password, raw_app_meta_data, created_at, updated_at
+        ) VALUES (
+          '${tempLearner}', '00000000-0000-0000-0000-000000000000',
+          'authenticated', 'authenticated', '64110099@ppga.local', now(),
+          '', '', '', '',
+          '{"student_id":"64110099","full_name":"Arcade Concurrency","role":"learner"}'::jsonb,
+          '$2b$10$VzQdKrz3ofDl5qOtIPM2FOqVndGoxGW0w06ZZYkQPT/BDF/8rLbja',
+          '{"provider":"email","providers":["email"]}'::jsonb, now(), now()
+        );
+        UPDATE public.ppg_profiles SET consent = true, prettest_unlocked_override = false,
+          session_revoked_at = null WHERE id = '${tempLearner}';
+        DELETE FROM public.ppg_pretest_responses WHERE learner_id = '${tempLearner}';
+        INSERT INTO public.ppg_pretest_responses
+          (learner_id, instrument_version, language, answers, submitted_at)
+        VALUES ('${tempLearner}', '2026.09.1', 'th', '{"item_1":"A"}'::jsonb, now());
+        SELECT 'profile_role=' || role FROM public.ppg_profiles WHERE id = '${tempLearner}';
+        SELECT 'pretest=' || count(*) FROM public.ppg_pretest_responses
+          WHERE learner_id = '${tempLearner}' AND submitted_at IS NOT NULL;
+      `)
+      expect(setup).toContain('profile_role=learner')
+      expect(setup).toContain('pretest=1')
+
+      const runSubmit = (label: string) =>
+        psqlAsync(`
+          BEGIN;
+            ${asRole('learner', tempLearner)}
+            ${submit(label, GAME.chartMatch, CORRECT.chartMatch)}
+          COMMIT;`)
+      const [first, second] = await Promise.all([runSubmit('s1'), runSubmit('s2')])
+      expect(first.code, first.err || first.out).toBe(0)
+      expect(second.code, second.err || second.out).toBe(0)
+
+      const results = [jsonProbe(first.out, 's1'), jsonProbe(second.out, 's2')]
+      for (const result of results) {
+        expect(result).toMatchObject({ ok: true, score: 1000, passed: true })
+      }
+      const firstClears = results.filter((result) => result.reward?.reason === 'first_clear')
+      const replays = results.filter((result) => result.reward?.reason === 'replay')
+      expect(firstClears).toHaveLength(1)
+      expect(replays).toHaveLength(1)
+      expect(firstClears[0].reward).toEqual({
+        xp_awarded: 10,
+        daily_xp: 10,
+        daily_cap: 50,
+        reason: 'first_clear',
+      })
+      expect(replays[0].reward).toEqual({
+        xp_awarded: 0,
+        daily_xp: 10,
+        daily_cap: 50,
+        reason: 'replay',
+      })
+
+      const after = sql(`
+        SELECT 'attempts=' || count(*) FROM public.ppg_game_attempts WHERE learner_id = '${tempLearner}';
+        SELECT 'ledger_rows=' || count(*) FROM public.ppg_xp_ledger
+          WHERE learner_id = '${tempLearner}' AND event_type = 'game_clear';
+        SELECT 'ledger_sum=' || coalesce(sum(amount), 0) FROM public.ppg_xp_ledger
+          WHERE learner_id = '${tempLearner}' AND event_type = 'game_clear';
+        SELECT 'ledger_ref=' || coalesce(string_agg(event_ref, ','), '') FROM public.ppg_xp_ledger
+          WHERE learner_id = '${tempLearner}' AND event_type = 'game_clear';
+      `)
+      expect(lineValue(after, 'attempts')).toBe('2')
+      expect(lineValue(after, 'ledger_rows')).toBe('1')
+      expect(lineValue(after, 'ledger_sum')).toBe('10')
+      expect(lineValue(after, 'ledger_ref')).toBe(GAME.chartMatch)
+    } finally {
+      cleanup()
     }
   },
 )

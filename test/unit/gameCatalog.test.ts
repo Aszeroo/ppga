@@ -99,23 +99,47 @@ test('readPublishedGameForChapter reads the availability-filtered catalog RPC fo
   })
 })
 
-test('readPublishedGameForChapter returns empty when there is no valid published game', async () => {
+test('readPublishedGameForChapter returns empty only for an empty catalog array', async () => {
   const empty = fakeClient({ data: [], error: null })
   createSupaSessionClient.mockResolvedValueOnce(empty.sup)
   await expect(readPublishedGameForChapter('chapter-04')).resolves.toEqual({
     status: 'empty',
     detail: 'no published game for chapter',
   })
+})
 
+test('readPublishedGameForChapter logs and errors when every row in a non-empty array is malformed', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   const invalid = fakeClient({
     data: [{ ...row, template: 'not-a-template' }, { ...row, title_th: 5 }],
     error: null,
   })
   createSupaSessionClient.mockResolvedValueOnce(invalid.sup)
   await expect(readPublishedGameForChapter('chapter-04')).resolves.toEqual({
-    status: 'empty',
-    detail: 'no published game for chapter',
+    status: 'error',
+    detail: 'error',
   })
+  expect(log).toHaveBeenCalledWith(
+    '[game catalog read]',
+    'malformed catalog payload: all 2 row(s) rejected',
+  )
+})
+
+test('readPublishedGameForChapter logs dropped rows and returns the valid subset', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const invalidRow = { ...row, template: 'not-a-template' }
+  const secondRow = {
+    ...row,
+    game_key: 'chapter-04-chart-match',
+    template: 'quick_match',
+  }
+  const mixed = fakeClient({ data: [invalidRow, row, secondRow], error: null })
+  createSupaSessionClient.mockResolvedValueOnce(mixed.sup)
+  await expect(readPublishedGameForChapter('chapter-04')).resolves.toEqual({
+    status: 'ok',
+    game: row,
+  })
+  expect(log).toHaveBeenCalledWith('[game catalog read]', 'dropped 1 malformed catalog row(s)')
 })
 
 test('listPublishedGames reads the full availability-filtered catalog RPC in catalog order', async () => {
@@ -161,14 +185,15 @@ test('listPublishedGames maps empty, unauthorized and error states', async () =>
 })
 
 test('readPublishedGameForChapter rejects malformed keys, mismatched chapters, blank copy and unsupported templates', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   const mismatched = fakeClient({
     data: [{ ...row, chapter_key: 'chapter-06' }],
     error: null,
   })
   createSupaSessionClient.mockResolvedValueOnce(mismatched.sup)
   await expect(readPublishedGameForChapter('chapter-04')).resolves.toEqual({
-    status: 'empty',
-    detail: 'no published game for chapter',
+    status: 'error',
+    detail: 'error',
   })
 
   const badRows = fakeClient({
@@ -187,12 +212,21 @@ test('readPublishedGameForChapter rejects malformed keys, mismatched chapters, b
   })
   createSupaSessionClient.mockResolvedValueOnce(badRows.sup)
   await expect(readPublishedGameForChapter('chapter-04')).resolves.toEqual({
-    status: 'empty',
-    detail: 'no published game for chapter',
+    status: 'error',
+    detail: 'error',
   })
+  expect(log).toHaveBeenCalledWith(
+    '[game catalog read]',
+    'malformed catalog payload: all 1 row(s) rejected',
+  )
+  expect(log).toHaveBeenCalledWith(
+    '[game catalog read]',
+    'malformed catalog payload: all 9 row(s) rejected',
+  )
 })
 
 test('listPublishedGames keeps only UI-supported templates with valid keys and non-blank copy', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   const quick = {
     ...row,
     game_key: 'chapter-06-chart-match',
@@ -221,6 +255,28 @@ test('listPublishedGames keeps only UI-supported templates with valid keys and n
     status: 'ok',
     games: [quick, order],
   })
+  expect(log).toHaveBeenCalledWith('[game catalog read]', 'dropped 4 malformed catalog row(s)')
+})
+
+test('listPublishedGames logs and errors when every row in a non-empty array is malformed', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const client = fakeClient({
+    data: [
+      { ...row, template: 'not-a-template' },
+      { ...row, game_key: 'Bad_Key' },
+      { ...row, title_th: ' ' },
+    ],
+    error: null,
+  })
+  createSupaSessionClient.mockResolvedValueOnce(client.sup)
+  await expect(listPublishedGames()).resolves.toEqual({
+    status: 'error',
+    detail: 'error',
+  })
+  expect(log).toHaveBeenCalledWith(
+    '[game catalog read]',
+    'malformed catalog payload: all 3 row(s) rejected',
+  )
 })
 
 test('non-array catalog RPC payloads are logged errors, not silent empty results', async () => {
