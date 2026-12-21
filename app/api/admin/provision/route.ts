@@ -91,8 +91,8 @@ export async function POST(req: NextRequest) {
   const lines = rosterText
     ? parseRoster(rosterText)
     : (() => {
-      const id = (singleId ?? '').toLowerCase()
-      const name = singleName ?? ''
+      const id = (singleId ?? '').trim().toLowerCase()
+      const name = (singleName ?? '').trim()
       const parsed = provisionLineSchema.safeParse({
         student_id: id,
         full_name: name,
@@ -115,8 +115,7 @@ export async function POST(req: NextRequest) {
       // Rejected line: no create. The audit write still happens (the report
       // stream proves every attempt) — the finalize RPC's null-target UPDATE is
       // a harmless 0-row UPDATE (no target given; gotrue never created anyone).
-      const audit = await provisionFinalizeViaRpc(null, line.student_id, line.full_name, verdict)
-      void audit
+      await provisionFinalizeViaRpc(null, line.student_id, line.full_name, verdict)
       results.push({
         student_id: line.student_id,
         full_name: line.full_name,
@@ -128,6 +127,9 @@ export async function POST(req: NextRequest) {
     const temp = genTempPassword()
     const created = await createUserViaAdminApi(line.student_id, line.full_name, temp)
     if (!created.ok) {
+      // A failed create is still an audited line outcome: record the rejected
+      // attempt with a null target (no account exists to finalize).
+      await provisionFinalizeViaRpc(null, line.student_id, line.full_name, 'malformed')
       results.push({ student_id: line.student_id, full_name: line.full_name, result: 'malformed' })
       continue
     }

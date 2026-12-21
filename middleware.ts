@@ -17,7 +17,10 @@ import { canAccessAdminPath } from './lib/adminAccess'
  * redirect to the prefixless path. The guard runs before the rewrite and keeps
  * its redirects on the public prefixless URLs.
  */
-const protectedRoutes = ['/profile', '/change-password', '/logout', '/admin/users', '/admin/audit', '/admin/provisioning', '/pre-test', '/post-test', '/survey', '/course', '/admin/publication', '/admin/export', '/content', '/teacher/progress', '/teacher/students', '/teacher/attendance', '/teacher/review']
+// ADMIN-06 (decision D3): `/health` now requires a signed-in session like
+// the rest of the framed pages; the public probe stays at `/api/health`
+// (minimal `{status}` payload, used by scripts/verify-production.sh).
+const protectedRoutes = ['/profile', '/change-password', '/logout', '/health', '/admin/users', '/admin/audit', '/admin/provisioning', '/pre-test', '/post-test', '/survey', '/course', '/admin/publication', '/admin/export', '/content', '/teacher/progress', '/teacher/students', '/teacher/attendance', '/teacher/review']
 const sessionCookie = 'ppga_session'
 const mustChangeCookie = 'ppga_must_change_password'
 const consentCookie = 'ppga_consent'

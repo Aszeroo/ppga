@@ -65,7 +65,7 @@ async function ProfileContent() {
               {row.full_name || t('heroTitle')}
             </h1>
             <p className="ppg-card-text">
-              {t('heroTitle')}: {t('enrolled')}, {row.student_id}
+              {t('enrolled')} · {row.student_id}
             </p>
             <p style={{ display: 'flex', gap: 'var(--ppg-space-2)', flexWrap: 'wrap' }}>
               <Badge
@@ -93,7 +93,7 @@ async function ProfileContent() {
               <dd>{ts(ROLE_COPY[row.role])}</dd>
             </div>
             <div className="ppg-account-row">
-              <dt>{tAdmin('users.studentId')}</dt>
+              <dt>{t('accountId')}</dt>
               <dd>{row.student_id}</dd>
             </div>
           </dl>

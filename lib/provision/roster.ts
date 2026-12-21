@@ -60,7 +60,10 @@ export function parseRoster(text: string): ProvisionLine[] {
     // name). The name is what follows, rejoined with single spaces (a name's
     // inner whitespace `Lews A. Boonthi` restores verbatim). V8's
     // `split(…, 1)` cuts the rest off — we split unlimited + rejoin.
-    const parts = line.split(/[\t, ]/)
+    // Tabs, commas, semicolons or any whitespace separate the student ID from
+    // the name; the name's inner words are re-joined below. A leading/trailing
+    // separator never leaves an empty head because the whole line was trimmed.
+    const parts = line.split(/[\t,;]|\s/)
     const head = parts[0]?.trim() ?? ''
     const rest = parts.slice(1).join(' ').trim()
     const parsed = provisionLineSchema.safeParse({
