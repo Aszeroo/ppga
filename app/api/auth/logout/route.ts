@@ -3,9 +3,9 @@ import { rejectCrossOrigin } from '../../../../lib/authGuard'
 
 import {
   createSupaSessionClientForRoute,
-  logoutFormSchema,
   signOutViaSupaHttp,
 } from '../../../../lib/sup/auth'
+import { logoutFormSchema } from '../../../../lib/sup/authSchemas'
 
 /**
  * Ticket #3 logout: the session is revoked at the Supabase Auth service (the

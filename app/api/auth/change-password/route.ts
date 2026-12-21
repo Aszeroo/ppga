@@ -11,10 +11,10 @@ import {
 } from '../../../../lib/authGuard'
 import {
   changePasswordViaSupaHttp,
-  changePasswordFormSchema,
   createSupaSessionClientForRoute,
   newSessionCookieJar,
 } from '../../../../lib/sup/auth'
+import { changePasswordFormSchema } from '../../../../lib/sup/authSchemas'
 import { createSupabaseServerClient } from '../../../../lib/sup/server'
 import { jwtSubjectFromAccessToken } from '../../../../lib/sessionIdentity'
 

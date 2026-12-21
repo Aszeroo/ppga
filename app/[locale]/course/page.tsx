@@ -13,6 +13,7 @@ import { buildStageMapView, type Stage } from '../../../lib/courseStages'
 import { ProgressBar } from '../../../components/ProgressBar'
 import { StageMap } from '../../../components/StageMap'
 import { type StageNodeProps } from '../../../components/StageNode'
+import { PageSkeleton } from '../../../components/Skeleton'
 
 /**
  * Ticket #44 (#41 stage 3) Course Map as a STAGE MAP: the 11 Modules as an
@@ -220,7 +221,7 @@ async function CourseStageMap() {
 export default async function CoursePage() {
   const t = await getTranslations('course')
   return (
-    <Suspense fallback={<div>{t('fallbackSuspense')}</div>}>
+    <Suspense fallback={<PageSkeleton variant="course" label={t('fallbackSuspense')} />}>
       <CourseStageMap />
     </Suspense>
   )

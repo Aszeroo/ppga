@@ -4,16 +4,17 @@ import { Suspense } from 'react'
 
 import { useCallback, useState } from 'react'
 
-import { z } from 'zod'
+import { loginFormRules } from '../../../lib/authFormRules'
 
 import { useTranslations } from 'next-intl'
 
-import { LOGIN_HANDLE_PATTERN, normalizeLoginIdentifier } from '../../../lib/loginHandle'
+import { normalizeLoginIdentifier } from '../../../lib/loginHandle'
 import { Icon } from '../../../components/Icon'
 
 /**
  * Ticket #3 login page — client-side submit so the POST body is JSON (the API
- * route parses `req.json()`), with Zod validating before the network call. The
+ * route parses `req.json()`), with the local dependency-free validator mirroring
+ * the server Zod schema before the network call. The
  * observable outcome is one of: signed-in (the response carries `redirect`),
  * a validation error naming the field, or an Auth-service error carried
  * verbatim. Nothing here is a blank screen. `force-dynamic` so `next build`
@@ -27,19 +28,7 @@ import { Icon } from '../../../components/Icon'
  */
 export const dynamic = 'force-dynamic'
 
-const identifierSchema = z
-  .string()
-  .trim()
-  .min(3)
-  .max(50)
-  .regex(LOGIN_HANDLE_PATTERN)
-
-const formSchema = z
-  .object({
-    identifier: identifierSchema,
-    password: z.string().min(8).max(72),
-  })
-  .strict()
+const formSchema = loginFormRules
 
 export default function LoginPage() {
   const t = useTranslations('login')

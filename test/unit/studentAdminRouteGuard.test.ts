@@ -97,7 +97,9 @@ test('nav, routing and middleware expose the teacher-only page', () => {
   expect(mw.includes("'/teacher/students'")).toBe(true)
 
   const layout = read('app/[locale]/layout.tsx')
-  expect(layout.includes("'studentAdmin'")).toBe(true)
+  expect(layout.includes('clientNamespacesForSuffix')).toBe(true)
+  const namespaces = read('lib/i18n/clientNamespaces.ts')
+  expect(namespaces.includes("'studentAdmin'")).toBe(true)
 })
 
 test('copy is present in Thai', () => {

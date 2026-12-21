@@ -11,6 +11,7 @@ import '../attendance.css'
 import { type ReactNode } from 'react'
 
 import { locales } from '../../lib/i18n/locales'
+import { clientNamespacesForSuffix } from '../../lib/i18n/clientNamespaces'
 import { readOwnProfile } from '../../lib/sup/profile'
 import { readXpSummaryViaRpc } from '../../lib/sup/xp'
 
@@ -60,25 +61,6 @@ import { IdleLogout } from '../../components/IdleLogout'
  */
 export const dynamic = 'force-dynamic'
 
-/** The client components' namespaces; the rest stay server-rendered. */
-const CLIENT_MESSAGE_NAMESPACES = [
-  'gallery',
-  'review',
-  'login',
-  'logout',
-  'changePassword',
-  'admin',
-  'studentAdmin',
-  'nav',
-  'shell',
-  'course',
-  'challenge',
-  'lessonPlayer',
-  'slides',
-  'attendance',
-  'teacherProgress',
-] as const
-
 export default async function LocaleLayout({
   children,
   params,
@@ -87,12 +69,11 @@ export default async function LocaleLayout({
   if (!(locales as readonly string[]).includes(routeLocale)) notFound()
 
   const locale = await getLocale()
-  const allMessages = await getMessages()
-  const clientMessages = Object.fromEntries(
-    CLIENT_MESSAGE_NAMESPACES.flatMap((namespace) =>
-      allMessages[namespace] ? [[namespace, allMessages[namespace]]] : [],
-    ),
-  )
+
+  /** PERF-01: resolve the pathname suffix BEFORE reading the messages so only
+   * the client namespaces this route's Client Components actually translate
+   * are serialized into the RSC payload. Unknown routes keep the full list
+   * (conservative fallback — a raw key can never leak). */
   const jar = await headers()
   const pathname = jar.get('x-ppga-path') ?? ''
 
@@ -100,6 +81,13 @@ export default async function LocaleLayout({
    * already resolved the prefix before this render). The root carries a bare
    * `/`; a sub-path carries NO leading slash (`login`, `course`). */
   const suffix = localePathSuffix(pathname, locale)
+  const clientNamespaces = clientNamespacesForSuffix(suffix)
+  const allMessages = await getMessages()
+  const clientMessages = Object.fromEntries(
+    clientNamespaces.flatMap((namespace) =>
+      allMessages[namespace] ? [[namespace, allMessages[namespace]]] : [],
+    ),
+  )
 
   /** The three frame questions (suffix / standalone / contextual title) are
    * PURE string logic in `lib/shellFrame` - unit-tested there (a Server

@@ -2,9 +2,7 @@ import 'server-only'
 
 import { createClient, type Session } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
-import { z } from 'zod'
-
-import { LOGIN_HANDLE_PATTERN, LOGIN_HANDLE_SUFFIX } from '../loginHandle'
+import { LOGIN_HANDLE_SUFFIX } from '../loginHandle'
 import { looksLikeJwt } from '../sessionIdentity'
 
 /**
@@ -14,32 +12,6 @@ import { looksLikeJwt } from '../sessionIdentity'
  * in localStorage. Missing environment yields `null` so the pages can show
  * "not-configured" instead of crashing.
  */
-
-/** The login identifier scheme (see migration + README): a synthetic
- * `<handle>@ppga.local` email. Learners use their provisioned student-ID,
- * teachers/admin use `<role>@ppga.local`. We never require a real email. */
-const studentIdLoginSchema = z
-  .string()
-  .trim()
-  .min(3)
-  .max(50)
-  .regex(LOGIN_HANDLE_PATTERN)
-
-export const loginFormSchema = z
-  .object({
-    identifier: studentIdLoginSchema,
-    password: z.string().min(8).max(72),
-  })
-  .strict()
-
-export const changePasswordFormSchema = z
-  .object({
-    newPassword: z.string().min(8).max(72),
-    currentPassword: z.string().min(8).max(72),
-  })
-  .strict()
-
-export const logoutFormSchema = z.object({ confirm: z.literal(true) }).strict()
 
 export interface AuthResult {
   ok: boolean

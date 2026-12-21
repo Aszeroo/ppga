@@ -12,10 +12,10 @@ import {
 } from '../../../../lib/authGuard'
 import {
   createSupaSessionClientForRoute,
-  loginFormSchema,
   newSessionCookieJar,
   syntheticEmail,
 } from '../../../../lib/sup/auth'
+import { loginFormSchema } from '../../../../lib/sup/authSchemas'
 import { normalizeLoginIdentifier } from '../../../../lib/loginHandle'
 
 /**

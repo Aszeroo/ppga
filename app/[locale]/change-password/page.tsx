@@ -4,14 +4,15 @@ import { Suspense } from 'react'
 
 import { useCallback, useState } from 'react'
 
-import { z } from 'zod'
+import { changePasswordFormRules } from '../../../lib/authFormRules'
 
 import { useTranslations } from 'next-intl'
 import { Link } from '../../../lib/i18n/routing'
 
 /**
  * Ticket #3 change-password page: the signed-in user sends their current and
- * new password. Zod validates before the POST; the API route re-validates and
+ * new password. The dependency-free client validator mirrors the server Zod
+ * schema before the POST; the API route re-validates and
  * calls the Supabase Auth service. Every outcome is an observable state — the
  * service's message (weak password / needs reauthentication / same password)
  * renders verbatim, never as a blank screen. `force-dynamic`.
@@ -24,12 +25,7 @@ import { Link } from '../../../lib/i18n/routing'
  */
 export const dynamic = 'force-dynamic'
 
-const formSchema = z
-  .object({
-    currentPassword: z.string().min(8).max(72),
-    newPassword: z.string().min(8).max(72),
-  })
-  .strict()
+const formSchema = changePasswordFormRules
 
 export default function ChangePasswordPage() {
   const t = useTranslations('changePassword')

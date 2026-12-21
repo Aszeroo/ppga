@@ -19,6 +19,7 @@ import { findLessonInModule, isLessonKey, isModuleKey, lessonBelongsToModule } f
 import { buildChallengeContext, ledgerEvent, ledgerEventAttr } from '../../../../../lib/challengeStages'
 import { LessonPlayer } from '../../../../../components/LessonPlayer'
 import { SelfCheckPanel } from '../../../../../components/SelfCheckPanel'
+import { PageSkeleton } from '../../../../../components/Skeleton'
 
 /**
  * Ticket #9 + #10 lesson view (#52 V3 dressing; #75 turns the body into a
@@ -271,7 +272,7 @@ export default async function LessonPage({ params }: { params: Promise<{ moduleK
   }
   const t = await getTranslations('lesson')
   return (
-    <Suspense fallback={<p>{t('fallbackSuspense')}</p>}>
+    <Suspense fallback={<PageSkeleton variant="lesson" label={t('fallbackSuspense')} />}>
       <LessonView
         moduleKey={moduleKey}
         lessonKey={lessonKey}
