@@ -125,6 +125,7 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
   const [pending, setPending] = useState(false)
   const [readState, setReadState] = useState<LessonReadClaimState>(() => initialLessonReadState(readAwarded))
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const activeStepRef = useRef<HTMLButtonElement>(null)
   const mounted = useRef(false)
 
   const safeIndex = Math.min(index, Math.max(steps.length - 1, 0))
@@ -139,6 +140,15 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
       return
     }
     headingRef.current?.focus()
+  }, [safeIndex])
+
+  useEffect(() => {
+    // On the mobile chip row keep the active step visible inside its own
+    // horizontal scroller (nearest block avoids scrolling the page itself).
+    const active = activeStepRef.current
+    if (active && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
+    }
   }, [safeIndex])
 
   if (!step) return null
@@ -259,8 +269,10 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
             {steps.map((entry, entryIndex) => (
               <li key={entry.orderIndex}>
                 <button
+                  ref={entryIndex === safeIndex ? activeStepRef : undefined}
                   type="button"
                   className="ppg-step-index-item"
+                  aria-label={`${t('stepOf', { current: entryIndex + 1, total: steps.length })} · ${t(`kind.${entry.kind}`)}`}
                   aria-current={entryIndex === safeIndex ? 'step' : undefined}
                   onClick={() => setIndex(entryIndex)}
                 >

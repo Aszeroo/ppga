@@ -85,7 +85,6 @@ export function SlideGallery({ moduleKey, slides, locale }: SlideGalleryProps) {
       <div className="ppg-slide-gallery-layout">
         <figure
           className="ppg-slide-viewer"
-          tabIndex={0}
           role="group"
           aria-label={t('viewerLabel')}
         >

@@ -49,7 +49,6 @@ export function ProgressBar({ value, min = 0, max = 100, label }: ProgressBarPro
       aria-valuemin={min}
       aria-valuemax={max}
       aria-label={label ?? t('progress.label')}
-      tabIndex={0}
       aria-valuetext={`${t('progress.value')} ${value}/${max}`}
       style={style}
     >

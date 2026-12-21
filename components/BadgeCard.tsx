@@ -6,9 +6,9 @@ import { Icon, type IconName } from './Icon'
 
 /**
  * The BadgeCard primitive — the V3 gallery's `#s-badges` badge card that
- * names an earned or locked achievement. A real focusable `section`
- * (`.ppg-badge-card` + the `.ppg-card` focus target) so the keyboard reaches
- * it; the pixel icon circle (`.ppg-badge-icon`) is `aria-hidden` decoration,
+ * names an earned or locked achievement. A labelled `section` (`region`), not
+ * a tab stop (A11Y-02: only real controls take keyboard focus); the pixel
+ * icon circle (`.ppg-badge-icon`) is `aria-hidden` decoration,
  * NEVER a state marker alone.
  *
  * Tokens only. The heading role inside the card resolves the single-token
@@ -39,7 +39,6 @@ export function BadgeCard({ heading, body, status, icon }: BadgeCardProps) {
       className="ppg-badge-card"
       data-ppg-state={status}
       aria-label={`${t(`states.${status}`)} — ${heading}`}
-      tabIndex={0}
     >
       <span className="ppg-badge-icon" aria-hidden="true">
         <Icon name={icon} size={30} />
