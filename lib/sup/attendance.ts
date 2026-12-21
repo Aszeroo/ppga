@@ -29,18 +29,18 @@ export interface AttendanceReadState {
 
 export async function readAttendanceOverview(): Promise<AttendanceReadState> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing', sessions: [] }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured', sessions: [] }
 
   const { data: session } = await sup.auth.getSession()
-  if (!session?.session) return { status: 'unauthorized', detail: 'no session', sessions: [] }
+  if (!session?.session) return { status: 'unauthorized', detail: 'unauthorized', sessions: [] }
 
   const { data, error } = await sup.rpc('ppg_attendance_overview', {} as never)
   if (error) {
     const message = error.message.toLowerCase()
     if (message.includes('permission_denied') || message.includes('violates row-level security')) {
-      return { status: 'denied', detail: error.message, sessions: [] }
+      return { status: 'denied', detail: 'denied', sessions: [] }
     }
-    return { status: 'error', detail: error.message, sessions: [] }
+    return { status: 'error', detail: 'error', sessions: [] }
   }
 
   const payload = (data ?? {}) as AttendanceOverview
@@ -65,7 +65,7 @@ export async function readAttendanceOverview(): Promise<AttendanceReadState> {
       .order('learner_id', { ascending: true })
       .order('event_type', { ascending: true })
       .range(from, from + pageSize - 1)
-    if (ledgerError) return { status: 'error', detail: ledgerError.message, sessions }
+    if (ledgerError) return { status: 'error', detail: 'error', sessions }
     const page = (data ?? []) as AttendanceLedgerAwardRow[]
     ledger.push(...page)
     if (page.length < pageSize) break
@@ -97,7 +97,7 @@ export async function createAttendanceSession(input: {
   label_en?: string
 }): Promise<AttendanceMutationResult> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { ok: false, status: 500, code: 'not_configured' }
+  if (!sup) return { ok: false, status: 503, code: 'not_configured' }
 
   const { data: session } = await sup.auth.getSession()
   if (!session?.session) return { ok: false, status: 401, code: 'unauthorized' }
@@ -129,7 +129,7 @@ export async function saveAttendance(input: {
   }>
 }): Promise<AttendanceMutationResult> {
   const sup = await createSupaSessionClient()
-  if (!sup) return { ok: false, status: 500, code: 'not_configured' }
+  if (!sup) return { ok: false, status: 503, code: 'not_configured' }
 
   const { data: session } = await sup.auth.getSession()
   if (!session?.session) return { ok: false, status: 401, code: 'unauthorized' }

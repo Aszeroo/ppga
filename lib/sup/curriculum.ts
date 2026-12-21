@@ -27,7 +27,7 @@ import {
  */
 export const contentKeySchema = z
   .string()
-  .regex(/^(module-\d{2}|chapter-\d{2}|(?:module|chapter)-\d{2}-lesson-\d{2})$/i)
+  .regex(/^(module-\d{2}|chapter-\d{2}|(?:module|chapter)-\d{2}-lesson-\d{2})$/)
 
 export const publicationStateSchema = z.enum(['draft', 'published', 'archived'])
 

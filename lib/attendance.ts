@@ -139,7 +139,7 @@ export const saveAttendanceSchema = z
   .object({
     action: z.literal('save'),
     session_id: z.string().regex(UUID),
-    rows: z.array(attendanceRowSchema).max(500),
+    rows: z.array(attendanceRowSchema).min(1, { message: 'rows_required' }).max(500),
   })
   .strict()
   .superRefine((value, ctx) => {

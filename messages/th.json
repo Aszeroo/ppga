@@ -112,7 +112,11 @@
         "student_edit": "แก้ไขข้อมูลผู้เรียน",
         "student_password_reset": "รีเซ็ตรหัสผ่านผู้เรียน",
         "student_delete": "ลบผู้เรียน",
-        "attendance_save": "บันทึกการเช็คชื่อ"
+        "attendance_save": "บันทึกการเช็คชื่อ",
+        "login_failed": "เข้าสู่ระบบไม่สำเร็จ",
+        "login_throttled": "ถูกจำกัดการเข้าสู่ระบบชั่วคราว",
+        "change_password_failed": "เปลี่ยนรหัสผ่านไม่สำเร็จ",
+        "change_password_throttled": "ถูกจำกัดการเปลี่ยนรหัสผ่านชั่วคราว"
       },
       "fields": {
         "old_role": "บทบาทเดิม",
@@ -145,7 +149,12 @@
         "old_student_id": "รหัสนักเรียนเดิม",
         "new_student_id": "รหัสนักเรียนใหม่",
         "old_full_name": "ชื่อเดิม",
-        "new_full_name": "ชื่อใหม่"
+        "new_full_name": "ชื่อใหม่",
+        "handle_kind": "ประเภทชื่อผู้ใช้",
+        "handle_hash": "รหัสย่อชื่อผู้ใช้",
+        "ip_hash": "รหัสย่อที่อยู่เครือข่าย",
+        "reason": "เหตุผล",
+        "retry_after_seconds": "รออีก (วินาที)"
       },
       "values": {
         "yes": "ใช่",
@@ -154,7 +163,15 @@
         "state_published": "เผยแพร่แล้ว",
         "state_archived": "เก็บถาวร",
         "report_cohort_summary": "สรุปภาพรวมกลุ่มตัวอย่าง",
-        "target_all_participants": "ผู้เข้าร่วมทั้งหมด"
+        "target_all_participants": "ผู้เข้าร่วมทั้งหมด",
+        "handle_kind_student_id": "รหัสนักเรียน",
+        "handle_kind_email": "อีเมล",
+        "handle_kind_handle": "ชื่อผู้ใช้",
+        "handle_kind_unknown": "ไม่ทราบ",
+        "reason_invalid_credentials": "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง",
+        "reason_handle": "ชื่อผู้ใช้",
+        "reason_ip": "ที่อยู่เครือข่าย",
+        "reason_account": "บัญชีผู้ใช้"
       },
       "targets": {
         "profile": "โปรไฟล์",
@@ -163,7 +180,8 @@
         "cohort": "กลุ่มตัวอย่าง",
         "module": "โมดูล",
         "lesson": "บทเรียน",
-        "publication": "การเผยแพร่"
+        "publication": "การเผยแพร่",
+        "auth": "การยืนยันตัวตน"
       },
       "paginationLabel": "การแบ่งหน้า"
     },
@@ -354,7 +372,7 @@
     "editLabel": "ข้อมูลบัญชี",
     "accountId": "รหัสบัญชี",
     "documentsLabel": "ทางลัดไปส่วนท้ายหลักสูตร",
-    "documentsPretest": "ผลข้อสอบก่อนเรียน",
+    "documentsPretest": "ข้อสอบก่อนเรียน",
     "documentsFinalTest": "ข้อสอบปลายภาค",
     "documentsSurvey": "แบบสำรวจความพึงพอใจ"
   },
@@ -441,7 +459,7 @@
       "finalLinksLabel": "ทางลัดไปส่วนท้ายหลักสูตร",
       "finalTestLink": "ข้อสอบปลายภาค",
       "surveyLink": "แบบสำรวจความพึงพอใจ",
-      "pretestLink": "ผลข้อสอบก่อนเรียน"
+      "pretestLink": "ข้อสอบก่อนเรียน"
     },
     "chapterStatus": {
       "pre": "ก่อนเรียน",
@@ -669,7 +687,7 @@
       "surveyLinkUnlocked": "ทำแบบสำรวจความพึงพอใจ",
       "surveyLinkLocked": "แบบสำรวจความพึงพอใจ (ยังปิดอยู่ — เปิดหลังส่งข้อสอบปลายภาค)",
       "surveyLinkUnavailable": "ไปที่แบบสำรวจความพึงพอใจ",
-      "pretestLink": "ผลข้อสอบก่อนเรียน"
+      "pretestLink": "ข้อสอบก่อนเรียน"
     },
     "missionLink": "ไปทำภารกิจความรู้"
   },
@@ -1093,7 +1111,7 @@
       "awarded": "ได้รับ +20 XP แล้ว",
       "already": "รับแล้ว",
       "error": "รับแต้มไม่สำเร็จ ลองอีกครั้ง",
-      "closed": "บทนี้เรียนจบแล้ว — ไม่มีแต้มอ่านจบให้รับย้อนหลัง"
+      "closed": "บทเรียนนี้เรียนจบแล้ว — ไม่มีแต้มอ่านจบให้รับย้อนหลัง"
     }
   },
   "teacherProgress": {

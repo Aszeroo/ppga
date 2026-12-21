@@ -39,11 +39,11 @@ async function readOwnProfileUncached(): Promise<ProfileState> {
   // extracted it so the hub read reuses ONE copy).
   const sup = await createSupaSessionClient()
   if (!sup)
-    return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+    return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
   const uid = jwtSubjectFromAccessToken(session.session?.access_token)
-  if (!uid) return { status: 'unauthorized', detail: 'no session' }
+  if (!uid) return { status: 'unauthorized', detail: 'unauthorized' }
 
   // OWN row, by the session's own user id: the `ppg_profiles_select` policy
   // lets a teacher/admin see the WHOLE table (the queue/provisioning reads),
@@ -57,9 +57,9 @@ async function readOwnProfileUncached(): Promise<ProfileState> {
     .eq('id', uid)
     .limit(1)
 
-  if (error) return { status: 'error', detail: error.message }
+  if (error) return { status: 'error', detail: 'error' }
   if (!data || data.length === 0)
-    return { status: 'empty', detail: 'RLS denied the profile (or no rows)' }
+    return { status: 'empty', detail: 'empty' }
 
   return { status: 'ok', row: data[0] as ProfileRow }
 }

@@ -60,7 +60,10 @@ const FOCUSABLE =
 function focusableIn(menu: HTMLElement | null): HTMLElement[] {
   if (!menu) return []
   return Array.from(menu.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (element) => !element.hasAttribute('disabled') && element.getAttribute('aria-hidden') !== 'true',
+    (element) =>
+      !element.hasAttribute('disabled') &&
+      element.getAttribute('aria-hidden') !== 'true' &&
+      !element.hidden,
   )
 }
 
@@ -77,8 +80,14 @@ export function MenuWrap({ labels, menuId = 'ppg-nav-menu', toggleId = 'ppg-menu
   }, [])
 
   const toggleOpen = useCallback(() => {
-    if (open) close(true)
-    else setOpen(true)
+    if (open) {
+      close(true)
+      return
+    }
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px)').matches) {
+      return
+    }
+    setOpen(true)
   }, [open, close])
 
   useEffect(() => {
@@ -95,6 +104,37 @@ export function MenuWrap({ labels, menuId = 'ppg-nav-menu', toggleId = 'ppg-menu
     // previous value on close/unmount.
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
+
+    // Mark the rest of the app inert/aria-hidden while the drawer is open so
+    // pointer/AT virtual-cursor users cannot interact with obscured content.
+    const navRoot = toggle?.closest('.ppg-nav') ?? null
+    const appRoot = navRoot?.parentElement ?? null
+    const inertSiblings = appRoot && navRoot
+      ? Array.from(appRoot.children).filter(
+          (child): child is HTMLElement => child instanceof HTMLElement && child !== navRoot,
+        )
+      : []
+    const inertPrev = inertSiblings.map((element) => ({
+      element,
+      inert: element.hasAttribute('inert'),
+      ariaHidden: element.getAttribute('aria-hidden'),
+    }))
+    for (const element of inertSiblings) {
+      element.setAttribute('inert', '')
+      element.setAttribute('aria-hidden', 'true')
+    }
+
+    // Rotating/resizing to the desktop rail closes the mobile overlay so the
+    // body scroll lock and focus trap never linger on a hidden toggle.
+    const media =
+      typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 1024px)') : null
+    const onMediaChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setOpen(false)
+    }
+    if (media) {
+      if (typeof media.addEventListener === 'function') media.addEventListener('change', onMediaChange)
+      else media.addListener?.(onMediaChange)
+    }
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -132,6 +172,9 @@ export function MenuWrap({ labels, menuId = 'ppg-nav-menu', toggleId = 'ppg-menu
       const target = event.target as Node | null
       if (!target) return
       if (toggle?.contains(target) || menu?.contains(target)) return
+      // The backdrop handles its own close on click, so pointer-down does
+      // not unmount it before the click and let it fall through to content.
+      if (target instanceof Element && target.closest('[data-ppg-menu-backdrop]')) return
       close(false)
     }
 
@@ -156,11 +199,28 @@ export function MenuWrap({ labels, menuId = 'ppg-nav-menu', toggleId = 'ppg-menu
       document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('focus', onFocusIn, true)
       document.body.style.overflow = previousOverflow
+      for (const { element, inert, ariaHidden } of inertPrev) {
+        if (!inert) element.removeAttribute('inert')
+        if (ariaHidden === null) element.removeAttribute('aria-hidden')
+        else element.setAttribute('aria-hidden', ariaHidden)
+      }
+      if (media) {
+        if (typeof media.removeEventListener === 'function') media.removeEventListener('change', onMediaChange)
+        else media.removeListener?.(onMediaChange)
+      }
     }
   }, [open, close])
 
   return (
     <>
+      {open ? (
+        <div
+          className="ppg-nav-backdrop"
+          data-ppg-menu-backdrop="true"
+          aria-hidden="true"
+          onClick={() => close(false)}
+        />
+      ) : null}
       <button
         // the `.ppg-menu-toggle` class is the focus ring + the reduced-motion
         // target in `app/globals.css`; on desktop the media query hides it.

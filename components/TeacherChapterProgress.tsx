@@ -45,7 +45,7 @@ export async function TeacherChapterProgress() {
       <>
         <section aria-label={t('title')} className="ppg-page-wrap">
           <h1 className="ppg-heading ppg-heading-text">{t('title')}</h1>
-          <p className="ppg-state-line">{t(`states.${data.status === 'not-configured' ? 'notConfigured' : data.status}` as never)} {data.detail}</p>
+          <p className="ppg-state-line">{t(`states.${data.status === 'not-configured' ? 'notConfigured' : data.status}` as never)}</p>
         </section>
       </>
     )

@@ -88,7 +88,9 @@ async function readLessonCompletionRecorded(
           (row) => row.event_type === 'chapter_posttest_pass' && row.event_ref === moduleKey,
         ),
         moduleMissionComplete: false,
-        courseCompleted: rewardRows.some((row) => row.event_type === 'final_test_pass'),
+        courseCompleted: rewardRows.some(
+          (row) => row.event_type === 'final_test_pass' && row.event_ref === 'final-test',
+        ),
       }),
     }
   }
@@ -105,6 +107,7 @@ async function readLessonCompletionRecorded(
       .select('event_ref')
       .eq('learner_id', uid)
       .eq('event_type', 'final_test_pass')
+      .eq('event_ref', 'final-test')
       .limit(1),
   ])
   if (mission.error) return { status: 'error', detail: mission.error.message }
@@ -123,14 +126,14 @@ async function readLessonCompletionRecorded(
 
 export async function claimLessonReadViaRpc(lessonKey: string): Promise<LessonReadClaimResult> {
   if (!isLessonKey(lessonKey))
-    return { status: 'denied', detail: 'lesson key not in the seeded shape' }
+    return { status: 'denied', detail: 'invalid_lesson_key' }
 
   const sup = await createSupaSessionClient()
-  if (!sup) return { status: 'not-configured', detail: 'NEXT_PUBLIC_SUP_* missing' }
+  if (!sup) return { status: 'not-configured', detail: 'not-configured' }
 
   const { data: session } = await sup.auth.getSession()
   const uid = jwtSubjectFromAccessToken(session?.session?.access_token)
-  if (!session?.session || !uid) return { status: 'unauthorized', detail: 'no session' }
+  if (!session?.session || !uid) return { status: 'unauthorized', detail: 'unauthorized' }
 
   // LEARN-05 (D2): an existing ledger row stays idempotent (the RPC answers
   // already=true); a NEW claim is closed once the lesson's chapter/module is
@@ -142,17 +145,14 @@ export async function claimLessonReadViaRpc(lessonKey: string): Promise<LessonRe
     .eq('event_type', 'lesson_read')
     .eq('event_ref', lessonKey)
     .limit(1)
-  if (prior.error) return { status: 'error', detail: prior.error.message }
+  if (prior.error) return { status: 'error', detail: 'error' }
   const alreadyRecorded = Array.isArray(prior.data) && prior.data.length > 0
   const moduleKey = lessonModuleKey(lessonKey)
   if (!alreadyRecorded && moduleKey) {
     const completion = await readLessonCompletionRecorded(sup, uid, moduleKey)
-    if (completion.status === 'error') return { status: 'error', detail: completion.detail }
+    if (completion.status === 'error') return { status: 'error', detail: 'error' }
     if (completion.completed) {
-      return {
-        status: 'denied',
-        detail: 'lesson_completed: this lesson belongs to a completed chapter/module — the read reward is not claimable retroactively',
-      }
+      return { status: 'denied', detail: 'lesson_completed' }
     }
   }
 
@@ -163,15 +163,12 @@ export async function claimLessonReadViaRpc(lessonKey: string): Promise<LessonRe
 
   if (error) {
     const message = error.message.toLowerCase()
-    if (
-      message.includes('permission_denied') ||
-      message.includes('gate_closed') ||
-      message.includes('lesson_not_visible') ||
-      message.includes('lesson_denied')
-    ) {
-      return { status: 'denied', detail: error.message }
-    }
-    return { status: 'error', detail: error.message }
+    if (message.includes('lesson_completed')) return { status: 'denied', detail: 'lesson_completed' }
+    if (message.includes('gate_closed')) return { status: 'denied', detail: 'gate_closed' }
+    if (message.includes('lesson_not_visible')) return { status: 'denied', detail: 'lesson_not_visible' }
+    if (message.includes('lesson_denied')) return { status: 'denied', detail: 'lesson_denied' }
+    if (message.includes('permission_denied')) return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
   }
 
   const payload = (data ?? {}) as {

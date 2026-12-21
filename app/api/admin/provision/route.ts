@@ -73,22 +73,24 @@ export async function POST(req: NextRequest) {
   // and a single-add form (`{ student_id, full_name }`). Type/shape guards
   // prevent a non-string body from crashing the route; the client maxLength is
   // mirrored server-side.
+  const hasRoster = rosterText !== undefined && rosterText.trim() !== ''
+  const hasSingle = singleId !== undefined || singleName !== undefined
   if (
     (rosterText !== undefined && rosterText.length > 8192) ||
-    (singleId !== undefined && (singleId.length > 50 || singleName === undefined || singleName.length > 80)) ||
-    (!rosterText && (!singleId || !singleName))
+    (hasSingle && (singleId === undefined || singleId.length > 50 || singleName === undefined || singleName.length > 80)) ||
+    (!hasRoster && !hasSingle)
   ) {
     return NextResponse.json(
       { status: 'error', detail: 'invalid_input' },
       { status: 400 },
     )
   }
-  if (rosterText !== undefined && rosterText.trim() === '' && !singleId) {
+  if (rosterText !== undefined && rosterText.trim() === '' && !hasSingle) {
     return NextResponse.json({ status: 'empty', detail: 'empty', lines: [] } as ProvisionState)
   }
 
-  const existing = new Set(await existingHandles())
-  const lines = rosterText
+  const existing = new Set((await existingHandles()).map((handle) => handle.toLowerCase()))
+  const lines = hasRoster && rosterText !== undefined
     ? parseRoster(rosterText)
     : (() => {
       const id = (singleId ?? '').trim().toLowerCase()
@@ -108,7 +110,7 @@ export async function POST(req: NextRequest) {
   // side, the audit still records the rejected line's result.
   const results: ProvisionState['lines'] = []
   for (const line of lines) {
-    const isDuplicateAgainst = line.result !== 'malformed' && existing.has(line.student_id)
+    const isDuplicateAgainst = line.result !== 'malformed' && existing.has(line.student_id.toLowerCase())
     const verdict = line.result === 'malformed' ? 'malformed' : isDuplicateAgainst ? 'duplicate' : line.result
 
     if (verdict === 'malformed' || verdict === 'duplicate') {

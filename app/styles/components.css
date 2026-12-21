@@ -271,6 +271,8 @@
   margin-top: auto;
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
   gap: var(--ppg-space-1);
   padding: var(--ppg-space-2) var(--ppg-space-3);
   background-color: var(--ppg-pink-100);

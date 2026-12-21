@@ -169,6 +169,7 @@ async function CourseStageMap() {
             data-ppg-final-test-state={finalTest ? 'present' : 'absent'}
             data-ppg-final-test-link="true"
             data-ppg-link-state={closeLinks.finalTest}
+            aria-label={`${t('finalTest.title')}: ${finalTestLinkLabel}`}
           >
             <h2 className="ppg-list-title">{t('finalTest.title')}</h2>
             {finalTest ? (

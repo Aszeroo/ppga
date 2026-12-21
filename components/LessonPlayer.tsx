@@ -142,9 +142,17 @@ export function LessonPlayer({ lessonKey, steps, locale, readAwarded, claimable,
     headingRef.current?.focus()
   }, [safeIndex])
 
+  const scrollMounted = useRef(false)
   useEffect(() => {
     // On the mobile chip row keep the active step visible inside its own
-    // horizontal scroller (nearest block avoids scrolling the page itself).
+    // horizontal scroller. Skip the initial mount (never scroll the page on
+    // hydration) and the desktop sticky index (no horizontal scroller).
+    if (!scrollMounted.current) {
+      scrollMounted.current = true
+      return
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
+        window.matchMedia('(min-width: 1024px)').matches) return
     const active = activeStepRef.current
     if (active && typeof active.scrollIntoView === 'function') {
       active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })

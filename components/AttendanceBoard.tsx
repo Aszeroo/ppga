@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl'
 
 import {
   ATTENDANCE_BEHAVIOR_VALUES,
+  attendanceErrorMessageKey,
   buildDraftRows,
   isRealIsoDate,
   sessionXpPreview,
@@ -14,6 +15,7 @@ import {
   updateDraftRow,
   updateDraftRows,
   type AttendanceDraftRow,
+  type AttendanceErrorCode,
   type AttendanceSessionRow,
 } from '../lib/attendance'
 import { isDemoStudentId } from '../lib/demoAccounts'
@@ -71,7 +73,6 @@ interface MutationResponse {
 
 export function AttendanceBoard({
   status,
-  detail,
   sessions,
   roster,
   chapters,
@@ -80,6 +81,14 @@ export function AttendanceBoard({
 }: AttendanceBoardProps) {
   const t = useTranslations('attendance')
   const router = useRouter()
+  const errorCopy = (code: string | undefined, fallback: string): string => {
+    if (!code) return fallback
+    const key = attendanceErrorMessageKey(code as AttendanceErrorCode)
+    const message = t(key as never)
+    return typeof message === 'string' && message && !message.startsWith('errors.')
+      ? message
+      : fallback
+  }
 
   const [selectedId, setSelectedId] = useState<string | null>(sessions[0]?.id ?? null)
   const [extraSessions, setExtraSessions] = useState<AttendanceSessionRow[]>([])
@@ -206,7 +215,7 @@ export function AttendanceBoard({
       })
       const data = (await response.json().catch(() => ({}))) as MutationResponse
       if (!response.ok || data.ok !== true || !data.session_id) {
-        setCreateError(typeof data.detail === 'string' && data.detail ? data.detail : t('createError'))
+        setCreateError(errorCopy(data.code, t('createError')))
         return
       }
       setSelectedId(data.session_id)
@@ -251,7 +260,7 @@ export function AttendanceBoard({
       })
       const data = (await response.json().catch(() => ({}))) as MutationResponse
       if (!response.ok || data.ok !== true) {
-        setSaveError(typeof data.detail === 'string' && data.detail ? data.detail : t('saveError'))
+        setSaveError(errorCopy(data.code, t('saveError')))
         return
       }
       setSavedLine(
@@ -294,7 +303,6 @@ export function AttendanceBoard({
         </div>
         <div className="ppg-work-card">
           <p className="ppg-state-line" role="alert">{copy}</p>
-          {detail ? <p className="ppg-state-line">{detail}</p> : null}
         </div>
       </div>
     )
@@ -322,6 +330,7 @@ export function AttendanceBoard({
             <input
               className="ppg-input"
               id="attendance_date"
+              name="session_date"
               type="date"
               aria-label={t('dateLabel')}
               value={createDate}
@@ -335,6 +344,7 @@ export function AttendanceBoard({
             <select
               className="ppg-input"
               id="attendance_chapter"
+              name="module_key"
               value={createChapter}
               onChange={(event) => setCreateChapter(event.target.value)}
               required

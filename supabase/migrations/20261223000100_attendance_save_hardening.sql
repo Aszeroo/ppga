@@ -90,6 +90,11 @@ begin
     end if;
     v_seen_learners := array_append(v_seen_learners, v_learner);
 
+    -- Serialise concurrent saves for the same learner/session so the
+    -- behaviour-lock read and the ledger insert cannot race into mismatched
+    -- record/ledger values.
+    perform pg_advisory_xact_lock(hashtext(p_session_id::text || ':' || v_learner::text));
+
     if not exists (
       select 1 from public.ppg_profiles p
        where p.id = v_learner

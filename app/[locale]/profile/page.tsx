@@ -129,10 +129,10 @@ async function ProfileContent() {
           </p>
         </div>
       ) : null}
-      {state.status === 'empty' ? <p className="ppg-state-line">{t('states.empty')} {state.detail}</p> : null}
-      {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')} {state.detail}</p> : null}
-      {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')} {state.detail}</p> : null}
-      {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')} {state.detail}</p> : null}
+      {state.status === 'empty' ? <p className="ppg-state-line">{t('states.empty')}</p> : null}
+      {state.status === 'error' ? <p className="ppg-state-line">{t('states.error')}</p> : null}
+      {state.status === 'unauthorized' ? <p className="ppg-state-line">{t('states.unauthorized')}</p> : null}
+      {state.status === 'not-configured' ? <p className="ppg-state-line">{t('states.notConfigured')}</p> : null}
     </section>
   )
 }

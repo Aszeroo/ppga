@@ -307,3 +307,18 @@ test('role-change form sends the picker-selected target and new role after confi
     expect(within(form).getByText(thMessages.admin.users.roleSuccess)).toBeTruthy()
   })
 })
+
+test('editing a field after arming the inline confirmation disarms the stale action', () => {
+  const { container } = renderConsole()
+  const form = container.querySelector('[data-ppg-admin-form="consent"]') as HTMLFormElement
+  const targetInput = container.querySelector('#admin_consent_target_id') as HTMLInputElement
+  fireEvent.change(targetInput, { target: { value: '64110001-0001-0001-0001-000100010001' } })
+  fireEvent.submit(form)
+  expect(form.querySelector('[data-ppg-admin-confirm]')).toBeTruthy()
+
+  fireEvent.change(targetInput, { target: { value: '64110002-0002-0002-0002-000200020002' } })
+  expect(form.querySelector('[data-ppg-admin-confirm]')).toBeNull()
+
+  fireEvent.submit(form)
+  expect(form.querySelector('[data-ppg-admin-confirm]')?.textContent).toContain('64110002-0002-0002-0002-000200020002')
+})

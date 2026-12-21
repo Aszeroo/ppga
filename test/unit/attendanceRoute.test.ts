@@ -113,3 +113,14 @@ describe('teacher attendance route validation', () => {
     expect(lockedData.detail).not.toContain('behavior_locked:')
   })
 })
+
+test('not-configured staff gate returns 503 with the safe code', async () => {
+  staffGate.mockResolvedValue({ kind: 'not-configured' })
+  const response = await POST(request({
+    action: 'create',
+    session_date: '2026-11-20',
+    module_key: 'chapter-01',
+  }))
+  expect(response.status).toBe(503)
+  expect((await response.json()).code).toBe('not_configured')
+})

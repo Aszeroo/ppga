@@ -29,6 +29,10 @@ export const AUDIT_KNOWN_ACTIONS = [
   'student_password_reset',
   'student_delete',
   'attendance_save',
+  'login_failed',
+  'login_throttled',
+  'change_password_failed',
+  'change_password_throttled',
 ] as const
 
 export const AUDIT_FETCH_LIMITS = [50, 100, 200] as const
@@ -48,6 +52,10 @@ const ACTION_KEYS: Record<string, string> = {
   student_password_reset: 'audit.actions.student_password_reset',
   student_delete: 'audit.actions.student_delete',
   attendance_save: 'audit.actions.attendance_save',
+  login_failed: 'audit.actions.login_failed',
+  login_throttled: 'audit.actions.login_throttled',
+  change_password_failed: 'audit.actions.change_password_failed',
+  change_password_throttled: 'audit.actions.change_password_throttled',
 }
 
 const TARGET_TYPE_KEYS: Record<string, string> = {
@@ -58,6 +66,7 @@ const TARGET_TYPE_KEYS: Record<string, string> = {
   module: 'audit.targets.module',
   lesson: 'audit.targets.lesson',
   publication: 'audit.targets.publication',
+  auth: 'audit.targets.auth',
 }
 
 const DETAIL_FIELD_KEYS: Record<string, string> = {
@@ -92,6 +101,11 @@ const DETAIL_FIELD_KEYS: Record<string, string> = {
   new_student_id: 'audit.fields.new_student_id',
   old_full_name: 'audit.fields.old_full_name',
   new_full_name: 'audit.fields.new_full_name',
+  handle_kind: 'audit.fields.handle_kind',
+  handle_hash: 'audit.fields.handle_hash',
+  ip_hash: 'audit.fields.ip_hash',
+  reason: 'audit.fields.reason',
+  retry_after_seconds: 'audit.fields.retry_after_seconds',
 }
 
 const ROLE_VALUES = new Set(['learner', 'teacher', 'admin'])
@@ -127,6 +141,12 @@ function rawDetailValue(value: unknown): string {
   return String(value)
 }
 
+/** Truncate the hashed auth identifiers for display; full values stay in the
+ * database only. */
+function maskHash(value: string): string {
+  return value.length > 10 ? `${value.slice(0, 8)}…` : value
+}
+
 /** The Thai message key for a known detail value, or null when the raw value
  * is already readable (counts, dates, module keys, file formats). */
 export function auditDetailValueKey(field: string, value: string): string | null {
@@ -145,6 +165,16 @@ export function auditDetailValueKey(field: string, value: string): string | null
     return null
   }
   if (field === 'report' && value === 'cohort_summary') return 'audit.values.report_cohort_summary'
+  if (field === 'handle_kind') {
+    return ['student_id', 'email', 'handle', 'unknown'].includes(value)
+      ? `audit.values.handle_kind_${value}`
+      : null
+  }
+  if (field === 'reason') {
+    return ['invalid_credentials', 'handle', 'ip', 'account'].includes(value)
+      ? `audit.values.reason_${value}`
+      : null
+  }
   return null
 }
 
@@ -165,9 +195,10 @@ export function auditDetailEntries(details: Record<string, unknown> | null | und
   if (!details) return []
   return Object.entries(details).map(([key, value]) => {
     const rawValue = rawDetailValue(value)
+    const displayValue = key === 'handle_hash' || key === 'ip_hash' ? maskHash(rawValue) : rawValue
     return {
       key,
-      rawValue,
+      rawValue: displayValue,
       labelKey: auditDetailFieldKey(key),
       valueKey: auditDetailValueKey(key, rawValue),
     }
@@ -252,7 +283,7 @@ export function parseAuditQuery(
       : AUDIT_DEFAULT_LIMIT
 
   const rawAction = firstParam(input.action)?.trim() ?? ''
-  const action = /^[a-z0-9_]{1,40}$/i.test(rawAction) ? rawAction : undefined
+  const action = (AUDIT_KNOWN_ACTIONS as readonly string[]).includes(rawAction) ? rawAction : undefined
 
   const rawDate = firstParam(input.date)?.trim() ?? ''
   const date = isDateKey(rawDate) ? rawDate : undefined

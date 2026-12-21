@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useId, useMemo, useState } from 'react'
+import {useCallback, useId, useMemo, useRef, useState} from 'react'
 
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
@@ -71,7 +71,7 @@ const DETAIL_KEYS: Record<string, string> = {
   'not-configured': 'states.notConfigured',
 }
 
-export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
+export function StudentAdmin({ rows, status }: StudentAdminProps) {
   const t = useTranslations('studentAdmin')
   const tProv = useTranslations('admin.provisioning')
   const tProvErrors = useTranslations('admin.errors')
@@ -86,6 +86,7 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
 
   // Add block
   const [addBusy, setAddBusy] = useState(false)
+  const addInFlightRef = useRef(false)
   const [addError, setAddError] = useState('')
   const [report, setReport] = useState<ProvisionLine[] | undefined>(undefined)
   const [rosterText, setRosterText] = useState('')
@@ -233,6 +234,8 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
 
   const executeAdd = useCallback(
     async (confirm: AddPending) => {
+      if (addInFlightRef.current) return
+      addInFlightRef.current = true
       setAddBusy(true)
       setAddError('')
       try {
@@ -261,6 +264,7 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
       } catch {
         setAddError(t('errors.failed'))
       } finally {
+        addInFlightRef.current = false
         setAddBusy(false)
         setAddPending(null)
       }
@@ -383,7 +387,6 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
         </div>
         <div className="ppg-work-card">
           <p className="ppg-state-line" role="alert">{copy}</p>
-          {detail ? <p className="ppg-state-line">{detail}</p> : null}
         </div>
       </div>
     )
@@ -422,7 +425,10 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
               required
               placeholder={tProv('placeholder')}
               value={rosterText}
-              onChange={(event) => setRosterText(event.target.value)}
+              onChange={(event) => {
+                setRosterText(event.target.value)
+                if (addPending) setAddPending(null)
+              }}
               aria-describedby="student_admin_roster_counter"
               aria-invalid={rosterPreview.tooLong ? true : undefined}
             />
@@ -480,7 +486,10 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
               maxLength={50}
               autoComplete="off"
               value={addStudentId}
-              onChange={(event) => setAddStudentId(event.target.value)}
+              onChange={(event) => {
+                setAddStudentId(event.target.value)
+                if (addPending) setAddPending(null)
+              }}
             />
             <label className="ppg-field-label" htmlFor="student_admin_full_name">{t('fullNameLabel')}</label>
             <input
@@ -492,7 +501,10 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
               maxLength={80}
               autoComplete="off"
               value={addFullName}
-              onChange={(event) => setAddFullName(event.target.value)}
+              onChange={(event) => {
+                setAddFullName(event.target.value)
+                if (addPending) setAddPending(null)
+              }}
             />
             <input type="hidden" name="ppg_provision_kind" value="single" />
             {addStudentId.trim() !== '' || addFullName.trim() !== '' ? (
@@ -531,6 +543,7 @@ export function StudentAdmin({ rows, status, detail }: StudentAdminProps) {
         {addPending ? (
           <section
             aria-label={tProv('confirmTitle')}
+            role="group"
             className="ppg-provision-confirm"
             data-ppg-provision-confirm={addPending.kind}
           >

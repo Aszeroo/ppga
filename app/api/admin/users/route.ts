@@ -21,8 +21,10 @@ export async function GET(req: NextRequest) {
   const denied = gateStateResponse(gate)
   if (denied) return denied
 
+  const rawPage = new URL(req.url).searchParams.get('page')
+  const pageText = rawPage === null ? '0' : rawPage.trim()
   const parsed = usersPageSchema.safeParse({
-    page: Number(new URL(req.url).searchParams.get('page') ?? 0),
+    page: /^\d+$/.test(pageText) ? Number(pageText) : NaN,
   })
 
   if (!parsed.success) {

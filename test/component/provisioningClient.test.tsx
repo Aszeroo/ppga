@@ -160,3 +160,15 @@ test('failed create shows the error copy and never renders the handout', async (
   await waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe(thMessages.admin.provisioning.states.denied))
   expect(container.querySelector('[data-ppg-provision-handout]')).toBeNull()
 })
+
+test('editing the roster after arming confirmation clears the stale confirmation', () => {
+  const { container } = renderClient()
+  const textarea = container.querySelector('#provision_roster') as HTMLTextAreaElement
+  fireEvent.change(textarea, { target: { value: '64110001 Lew A.' } })
+  const rosterForm = container.querySelector('[data-ppg-provision-form="roster"]') as HTMLFormElement
+  fireEvent.submit(rosterForm)
+  expect(container.querySelector('[data-ppg-provision-confirm]')).toBeTruthy()
+
+  fireEvent.change(textarea, { target: { value: '64110002 Sam B.' } })
+  expect(container.querySelector('[data-ppg-provision-confirm]')).toBeNull()
+})

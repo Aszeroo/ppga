@@ -864,6 +864,10 @@ a.ppg-quest-link:hover {
   display: none;
 }
 
+.ppg-nav .ppg-nav-backdrop {
+  display: none;
+}
+
 @media (max-width: 1023px) {
   .ppg-nav {
     inset-block: 8px auto;
@@ -891,6 +895,14 @@ a.ppg-quest-link:hover {
 
   .ppg-nav .ppg-menu-wrap {
     display: none;
+  }
+
+  .ppg-nav .ppg-nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background-color: color-mix(in srgb, var(--ppg-ink) 55%, transparent);
   }
 
   .ppg-nav .ppg-menu-wrap.ppg-nav-open {

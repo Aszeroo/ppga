@@ -29,7 +29,11 @@ export function AdminConfirmPanel({
   const confirmRef = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     confirmRef.current?.focus()
+    return () => {
+      if (previous && previous.isConnected) previous.focus()
+    }
   }, [])
 
   return (

@@ -59,7 +59,11 @@ export function useAdminAction({
   const clearFeedback = useCallback(() => {
     setError('')
     setSuccess('')
-    setPhase((current) => (current === 'error' || current === 'success' ? 'idle' : current))
+    // Editing a field after arming invalidates the confirmation: the panel
+    // must never post a stale target/role/state that differs from the inputs.
+    setPendingBody(null)
+    setConfirmText('')
+    setPhase((current) => (current === 'busy' ? current : 'idle'))
   }, [])
 
   const fail = useCallback((message: string) => {

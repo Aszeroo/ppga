@@ -47,6 +47,7 @@ function validationResponse(code: AttendanceErrorCode) {
 }
 
 function validationErrorCode(issues: readonly IssueShape[]): AttendanceErrorCode {
+  if (issues.some((issue) => issue.message === 'rows_required')) return 'rows_required'
   if (issues.some((issue) => issue.message === 'duplicate_learner')) return 'duplicate_learner'
   if (issues.some((issue) => issue.path[0] === 'session_date' || issue.message === 'invalid_date')) {
     return 'invalid_date'
@@ -90,7 +91,7 @@ export async function POST(req: NextRequest) {
           : 'forbidden'
     return NextResponse.json(
       { ok: false, code, detail: errorCopy(code) },
-      { status: gate.kind === 'unauthorized' ? 401 : 403 },
+      { status: gate.kind === 'unauthorized' ? 401 : gate.kind === 'not-configured' ? 503 : 403 },
     )
   }
 

@@ -28,16 +28,18 @@ async function PublicationContent() {
         </h1>
         <p className="ppg-work-head-sub">{t('publication.sub')}</p>
       </div>
-      {state.status === 'ok' ? (
-        <PublicationConsole
-          modules={state.modules ?? []}
-          action="/api/curriculum/publication"
-        />
-      ) : null}
-      {state.status === 'empty' ? (
-        <p className="ppg-state-line" role="status">
-          {t('errors.empty')}
-        </p>
+      {state.status === 'ok' || state.status === 'empty' ? (
+        <>
+          {state.status === 'empty' ? (
+            <p className="ppg-state-line" role="status">
+              {t('errors.empty')}
+            </p>
+          ) : null}
+          <PublicationConsole
+            modules={state.modules ?? []}
+            action="/api/curriculum/publication"
+          />
+        </>
       ) : null}
       {state.status === 'error' ? (
         <p className="ppg-state-line" role="alert">

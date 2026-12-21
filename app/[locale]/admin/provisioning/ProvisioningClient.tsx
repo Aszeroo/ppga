@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, useCallback, useMemo, useState } from 'react'
+import { Suspense, useCallback, useMemo, useRef, useState } from 'react'
 
 import { useTranslations } from 'next-intl'
 import { Link } from '../../../../lib/i18n/routing'
@@ -137,18 +137,26 @@ export function ProvisioningClient({
   const [lines, setLines] = useState<ProvisionLine[] | undefined>()
   const [succeeded, setSucceeded] = useState(false)
   const [pending, setPending] = useState<PendingConfirm | null>(null)
+  const [createdHandles, setCreatedHandles] = useState<string[]>([])
+  const creatingRef = useRef(false)
+  const knownHandles = useMemo(
+    () => Array.from(new Set([...existingHandles, ...createdHandles].map((handle) => handle.toLowerCase()))),
+    [existingHandles, createdHandles],
+  )
 
   const rosterPreview = useMemo(
-    () => previewRoster(rosterText, existingHandles),
-    [rosterText, existingHandles],
+    () => previewRoster(rosterText, knownHandles),
+    [rosterText, knownHandles],
   )
   const singlePreview = useMemo(
-    () => previewSingle(singleId, singleName, existingHandles),
-    [singleId, singleName, existingHandles],
+    () => previewSingle(singleId, singleName, knownHandles),
+    [singleId, singleName, knownHandles],
   )
 
   const executeCreate = useCallback(
     async (confirm: PendingConfirm) => {
+      if (creatingRef.current) return
+      creatingRef.current = true
       setBusy(true)
       setMessage('')
       try {
@@ -162,6 +170,12 @@ export function ProvisioningClient({
         if (state.status === 'ok') {
           setSucceeded(true)
           setMessage('')
+          const created = (state.lines ?? [])
+            .filter((line) => line.result === 'created')
+            .map((line) => line.student_id.toLowerCase())
+          if (created.length > 0) {
+            setCreatedHandles((current) => Array.from(new Set([...current, ...created])))
+          }
         } else if (state.status === 'empty') {
           setSucceeded(false)
           setMessage(t('provisioning.states.empty'))
@@ -182,6 +196,7 @@ export function ProvisioningClient({
         setSucceeded(false)
         setMessage(t('errors.network'))
       } finally {
+        creatingRef.current = false
         setBusy(false)
         setPending(null)
       }
@@ -288,7 +303,10 @@ export function ProvisioningClient({
               required
               placeholder={t('provisioning.placeholder')}
               value={rosterText}
-              onChange={(event) => setRosterText(event.target.value)}
+              onChange={(event) => {
+                setRosterText(event.target.value)
+                if (pending) setPending(null)
+              }}
               aria-describedby="provision_roster_counter"
               aria-invalid={rosterPreview.tooLong ? true : undefined}
             />
@@ -342,7 +360,10 @@ export function ProvisioningClient({
               maxLength={STUDENT_ID_MAX_CHARS}
               autoComplete="off"
               value={singleId}
-              onChange={(event) => setSingleId(event.target.value)}
+              onChange={(event) => {
+                setSingleId(event.target.value)
+                if (pending) setPending(null)
+              }}
             />
             <label className="ppg-field-label" htmlFor="provision_full_name">{t('users.fullName')}</label>
             <input
@@ -354,7 +375,10 @@ export function ProvisioningClient({
               maxLength={FULL_NAME_MAX_CHARS}
               autoComplete="off"
               value={singleName}
-              onChange={(event) => setSingleName(event.target.value)}
+              onChange={(event) => {
+                setSingleName(event.target.value)
+                if (pending) setPending(null)
+              }}
             />
             <input type="hidden" name="ppg_provision_kind" value="single" />
             <button className="ppg-btn-secondary" type="submit" disabled={busy}>
@@ -386,6 +410,7 @@ export function ProvisioningClient({
         {pending ? (
           <section
             aria-label={t('provisioning.confirmTitle')}
+            role="group"
             className="ppg-work-card ppg-provision-confirm"
             data-ppg-provision-confirm={pending.kind}
           >

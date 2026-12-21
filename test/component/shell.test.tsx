@@ -250,3 +250,18 @@ test('shellFrame: the locale suffix, standalone screens and course context are p
   expect(hasCourseContext('')).toBe(false)
   expect(hasCourseContext('teacher/review')).toBe(false)
 })
+
+test('MenuWrap backdrop closes on click and does not let pointerdown fall through', () => {
+  renderDrawer()
+  const toggle = document.getElementById('ppg-menu-toggle') as HTMLButtonElement
+  fireEvent.click(toggle)
+  const backdrop = document.querySelector('[data-ppg-menu-backdrop]') as HTMLElement
+  expect(backdrop).toBeTruthy()
+
+  // pointerdown on the backdrop is left for the click handler (no click-through)
+  fireEvent.pointerDown(backdrop)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+
+  fireEvent.click(backdrop)
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+})

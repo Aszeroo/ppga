@@ -64,6 +64,7 @@ test('detail fields map to Thai labels and values map to Thai copy', () => {
     'survey_submitted', 'module_key', 'session_date', 'rows', 'present',
     'early', 'early_submission', 'behavior_points', 'target_profile_id',
     'old_student_id', 'new_student_id', 'old_full_name', 'new_full_name',
+    'handle_kind', 'handle_hash', 'ip_hash', 'reason', 'retry_after_seconds',
   ]
   for (const field of fields) {
     const key = auditDetailFieldKey(field)
@@ -137,6 +138,7 @@ test('parseAuditQuery validates and defaults filters/pagination', () => {
   expect(parseAuditQuery({ limit: 'abc' }).limit).toBe(100)
   expect(parseAuditQuery({ limit: '50' }).limit).toBe(50)
   expect(parseAuditQuery({ action: 'bad action!' }).action).toBeUndefined()
+  expect(parseAuditQuery({ action: 'made_up_action' }).action).toBeUndefined()
   expect(parseAuditQuery({ action: ['consent', 'role_change'] }).action).toBe('consent')
   expect(parseAuditQuery({ date: '2026-02-30' }).date).toBeUndefined()
   expect(parseAuditQuery({ date: 'nope' }).date).toBeUndefined()
@@ -184,4 +186,34 @@ test('paginateAuditEvents slices and clamps out-of-range pages', () => {
 
   const empty = paginateAuditEvents([], 5, 20)
   expect(empty).toMatchObject({ items: [], page: 1, totalPages: 1, total: 0 })
+})
+
+test('auth audit events map to Thai actions/targets/fields/values and mask hashes', () => {
+  for (const action of ['login_failed', 'login_throttled', 'change_password_failed', 'change_password_throttled']) {
+    expect(auditActionKey(action)).toBe(`audit.actions.${action}`)
+  }
+  expect(auditTargetTypeKey('auth')).toBe('audit.targets.auth')
+  for (const field of ['handle_kind', 'handle_hash', 'ip_hash', 'reason', 'retry_after_seconds']) {
+    expect(auditDetailFieldKey(field)).toBe(`audit.fields.${field}`)
+  }
+  for (const kind of ['student_id', 'email', 'handle', 'unknown']) {
+    expect(auditDetailValueKey('handle_kind', kind)).toBe(`audit.values.handle_kind_${kind}`)
+  }
+  for (const reason of ['invalid_credentials', 'handle', 'ip', 'account']) {
+    expect(auditDetailValueKey('reason', reason)).toBe(`audit.values.reason_${reason}`)
+  }
+  const entries = auditDetailEntries({
+    handle_hash: 'abcdef0123456789abcdef0123456789',
+    ip_hash: '0123456789abcdef0123456789abcdef',
+    handle_kind: 'handle',
+    reason: 'invalid_credentials',
+    retry_after_seconds: 900,
+  })
+  const byKey = Object.fromEntries(entries.map((entry) => [entry.key, entry]))
+  expect(byKey.handle_hash.rawValue).toBe('abcdef01\u2026')
+  expect(byKey.ip_hash.rawValue).toBe('01234567\u2026')
+  expect(byKey.handle_hash.valueKey).toBeNull()
+  expect(messageAt(byKey.handle_kind.valueKey!)).toBeTruthy()
+  expect(messageAt(byKey.reason.valueKey!)).toBeTruthy()
+  expect(byKey.retry_after_seconds.rawValue).toBe('900')
 })

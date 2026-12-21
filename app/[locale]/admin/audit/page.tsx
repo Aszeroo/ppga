@@ -93,9 +93,11 @@ async function AuditStream({ params }: { params: Record<string, string | string[
     const key = auditTargetTypeKey(targetType)
     return key ? t(key) : t('audit.unknownTarget')
   }
-  const targetIdLabel = (targetId: string): string => {
+  const targetIdLabel = (targetType: string, targetId: string): string => {
     const key = auditTargetValueKey(targetId)
-    return key ? t(key) : targetId
+    if (key) return t(key)
+    if (targetType === 'auth' && targetId.length > 10) return `${targetId.slice(0, 8)}\u2026`
+    return targetId
   }
 
   return (
@@ -177,7 +179,7 @@ async function AuditStream({ params }: { params: Record<string, string | string[
                         <td className="ppg-audit-action">{actionLabel(event.action)}</td>
                         <td className="ppg-audit-target">
                           <span className="ppg-audit-target-type">{targetTypeLabel(event.target_type)}</span>{' '}
-                          <span className="ppg-audit-target-id">{targetIdLabel(event.target_id)}</span>
+                          <span className="ppg-audit-target-id">{targetIdLabel(event.target_type, event.target_id)}</span>
                         </td>
                         <td className="ppg-audit-detail-cell">
                           {entries.length > 0 ? (

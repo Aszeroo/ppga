@@ -193,6 +193,7 @@ export async function provisionGate(): Promise<{
   kind: 'ok' | 'denied' | 'unauthorized' | 'not-configured'
   role?: 'admin' | 'teacher'
 }> {
+  if (!createSupaServiceClient()) return { kind: 'not-configured' }
   const sup = await createSupaSessionClient()
   if (!sup) return { kind: 'not-configured' }
 
