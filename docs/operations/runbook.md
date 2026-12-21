@@ -21,7 +21,7 @@ or a redirect from a file outside the repo (`vercel env add NAME production <
 | Production migrations | 52 applied, head `20261223000200_lesson_read_completion_gate.sql` |
 | Repo migration head | 53 files, ending `20261224000100_badge_copy_cai.sql` |
 | Pending migration | `20261224000100_badge_copy_cai.sql` is **not applied in production** until the Phase 2 rollout |
-| Phase 2 status | **Not deployed**; branch `phase-2-integration` at `dd81e5b` (documentation branch `feat/phase2-ops-docs`) |
+| Phase 2 status | **Not deployed**; PR #160 (branch `phase-2-integration`; final head hash and test counts refreshed at rollout) |
 | App shape | Thai-only, prefixless public URLs, V3 design, single `th` locale |
 | Function region | `iad1` on the current Hobby plan; `preferredRegion = 'sin1'` is ignored (see D6 in `docs/operations/decisions-signoff.md`) |
 | Supabase project ref | Read from the Vercel Production scope or the Supabase dashboard. A remembered ref is not authoritative; the ref from #48 did not resolve on 2026-10-19. |
@@ -145,10 +145,12 @@ scripts/verify-production.sh [supabase-project-ref]
 ```
 
 The script checks `/api/health` (`status: ok`, `no-store`), security headers on
-`/login` and `/api/health`, the V3 build markers, legacy `/th` and `/en`
-redirects, static metadata routes (`/icon.svg`, `/robots.txt`, `/sitemap.xml`,
-`/manifest.webmanifest`), `/foo.txt` 404, cross-site export refusal (403
-`origin_not_allowed`), anonymous redirects for `/course`,
+`/login` and `/api/health`, the V3 build markers, anonymous `/` and legacy
+`/th` and `/en` redirects without following them (`/th/login` and `/en/login`
+return 307 to `/login`; `/th` and `/en` return 307 to `/`; anonymous `/`
+returns 307 to `/login`), static metadata routes (`/icon.svg`, `/robots.txt`,
+`/sitemap.xml`, `/manifest.webmanifest`), `/foo.txt` 404, cross-site export
+refusal (403 `origin_not_allowed`), anonymous redirects for `/course`,
 `/teacher/attendance`, and `/Admin/users`, Supabase host DNS, and prints
 `x-vercel-id` plus TTFB for `/login`. It warns (does not fail) when the
 function region is `iad1`.
@@ -206,13 +208,19 @@ Then eyeball signed-in pages after a deployment:
 
 ### 4.1 Pre-change backup
 
-Run from the repo root:
+Run from the repo root. Confirm the project ref in the Supabase dashboard or
+Vercel Production scope first; never trust a remembered ref (section 1):
 
 ```bash
-npm run backup
-# or for another project ref:
 node scripts/backup-production.mjs <project-ref>
+# or:
+PPGA_PROJECT_REF=<project-ref> npm run backup
 ```
+
+The script keeps a built-in fallback ref so the installed daily timer keeps
+working, and plain `npm run backup` uses it. For a release backup, pass the
+confirmed ref explicitly; the fallback is not a substitute for checking the
+dashboard.
 
 The snapshot is written outside the repo, to
 `~/ppga-backups/auto/<timestamp>/`. The directory is mode `700`; each file is
@@ -465,17 +473,22 @@ enabled). Re-uploading with the script below sets a long cache header on the
 objects; image transforms remain unavailable, so do not build UI or checks
 that depend on them.
 
-Local `supabase db reset` has only the private `ppg-submissions` bucket and no
-slide files; the public slide bucket and objects are hosted out-of-band. Local
-gallery pages therefore show the empty or configuration error state unless
-objects are uploaded to a project.
+Local `supabase db reset` seeds the slide catalog rows in `ppg_lesson_slides`
+but creates only the private `ppg-submissions` bucket, not the public
+`ppg-lesson-slides` bucket or its objects; the public slide bucket and files
+are hosted out-of-band. With catalog rows present, a missing local bucket or
+objects make the gallery images fail and show the gallery load error with a
+retry action. The empty state appears only when a chapter has no catalog rows,
+and the configuration error appears only when `NEXT_PUBLIC_SUP_URL` is unset.
+Local seed accounts are `admin`, `teacher`, `64110003`, `64110001`, and
+`64110002` (`ploenta` is not seeded locally).
 
 ### 5.3 Re-upload slides and check delivery
 
 Source files must live outside the repo. The upload script refuses any path
 inside the repo, including the owner content folder, and never edits it. Use a
 copy outside the repo as `<source-dir>`; layout mirrors `storage_path`
-(`<source-dir>/chapter-01/001.webp` uploads to `chapter-01/001.webp`).
+(`<source-dir>/chapter-01/01.webp` uploads to `chapter-01/01.webp`).
 
 ```bash
 # 1) Plan only: no network calls, no credentials needed.
@@ -669,7 +682,8 @@ incident. Ordered steps with expected results:
    policies present; `ppg-lesson-slides` public with objects uploaded.
 6. `vercel redeploy <full-deployment-id>` if env values changed (section 6).
 7. `scripts/verify-production.sh <ref>` passes; confirm legacy `/th` and `/en`
-   redirects reach the prefixless Thai login and security headers are present.
+   redirects return 307 to `/login` or `/`, anonymous `/` returns 307 to
+   `/login`, and security headers are present.
 8. Signed-in smoke check: learner reaches the chapter loop (pre-test, course,
    lesson, mission, post-test); staff role doors behave as in section 7.
 9. Re-check `64110001` XP invariant, profile role counts, and attendance

@@ -7,8 +7,8 @@
 #
 # Checks:
 #   1. /api/health (status ok, no-store, security headers)
-#   2. / anonymous redirect, /login build markers and security headers
-#   3. legacy /th and /en prefixes redirect to prefixless Thai routes
+#   2. anonymous / redirect (307 /login), /login build markers and security headers
+#   3. legacy /th and /en prefixes redirect (307) to prefixless Thai routes
 #   4. static metadata routes (/icon.svg, /robots.txt, /sitemap.xml,
 #      /manifest.webmanifest), Thai-only robots/sitemap, /foo.txt 404
 #   5. audited exports refuse cross-site requests (403 origin_not_allowed)
@@ -36,6 +36,48 @@ fetch() { curl -sS -m 20 "$1" 2>/dev/null; }
 # Response headers only, CR stripped.
 header_block() {
   curl -sS -m 20 -D - -o /dev/null "$1" 2>/dev/null | tr -d '\r'
+}
+
+# Normalize a Location header value to an origin-relative path. Accepts both
+# relative values (/login) and absolute URLs (https://host/login), ignoring
+# any query string or fragment so the path comparison is stable.
+location_path() {
+  _loc="$1"
+  _loc="${_loc%%#*}"
+  _loc="${_loc%%\?*}"
+  case "$_loc" in
+    http://*|https://*)
+      _rest="${_loc#*://}"
+      case "$_rest" in
+        */*) _loc="/${_rest#*/}" ;;
+        *) _loc="/" ;;
+      esac ;;
+  esac
+  case "$_loc" in
+    '') ;;
+    /*) ;;
+    *) _loc="/$_loc" ;;
+  esac
+  if [ "$_loc" != "/" ]; then _loc="${_loc%/}"; fi
+  printf '%s' "$_loc"
+}
+
+# redirect_check <label> <path> <expected-status> <expected-location-path>
+# Uses no-follow request headers; a 200 or a wrong/absent Location fails.
+redirect_check() {
+  _label="$1"; _path="$2"; _want_code="$3"; _want_loc="$4"
+  _resp="$(curl -sS -m 20 -D - -o /dev/null "$BASE$_path" 2>/dev/null | tr -d '\r')"
+  _code="$(printf '%s\n' "$_resp" | awk 'NR==1 {print $2}')"
+  _loc="$(printf '%s\n' "$_resp" | grep -i '^location:' | head -1 | sed 's/^[^:]*:[[:space:]]*//; s/[[:space:]]*$//')"
+  _loc_path=""
+  [ -n "$_loc" ] && _loc_path="$(location_path "$_loc")"
+  if [ "$_code" = "$_want_code" ] && [ "$_loc_path" = "$_want_loc" ]; then
+    pass "$_label -> $_want_code Location $_want_loc"
+  else
+    _detail="HTTP ${_code:-no response}"
+    [ -n "$_loc" ] && _detail="$_detail, Location $_loc"
+    fail "$_label expected $_want_code Location $_want_loc (got $_detail)"
+  fi
 }
 
 # expect_header <label> <headers> <name> <extended-regex on the value>
@@ -90,13 +132,7 @@ expect_header "/api/health" "$health_headers" 'Cache-Control' 'no-store'
 check_security_headers "/api/health" "$health_headers"
 
 hr; echo "2) $BASE/ anonymous redirect, /login build generation, and security headers"
-root_code="$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$BASE/" 2>/dev/null)"
-root_loc="$(curl -sS -m 20 -D - -o /dev/null "$BASE/" 2>/dev/null | grep -i '^location:' | tr -d '\r' | head -1)"
-case "$root_code" in
-  307|308) pass "anonymous / redirects to the login screen (${root_loc:-no Location})" ;;
-  200)    warn "anonymous / served 200; expected a redirect to /login" ;;
-  *)      fail "/ HTTP ${root_code:-no response}" ;;
-esac
+redirect_check "anonymous /" "/" "307" "/login"
 page="$(fetch "$BASE/login")"
 if [ -z "$page" ]; then
   fail "no response from $BASE/login"
@@ -118,10 +154,10 @@ login_headers="$(header_block "$BASE/login")"
 check_security_headers "/login" "$login_headers"
 
 hr; echo "3) legacy /th and /en prefixes redirect to prefixless Thai routes"
-for prefix in th en; do
-  code="$(curl -sS -L -m 20 -o /dev/null -w '%{http_code}' "$BASE/$prefix/login" 2>/dev/null)"
-  if [ "$code" = "200" ]; then pass "/$prefix/login reaches the login screen (200 after redirect)"; else fail "/$prefix/login HTTP ${code:-no response}"; fi
-done
+redirect_check "/th/login" "/th/login" "307" "/login"
+redirect_check "/en/login" "/en/login" "307" "/login"
+redirect_check "/th" "/th" "307" "/"
+redirect_check "/en" "/en" "307" "/"
 
 hr; echo "4) static metadata routes, Thai-only robots/sitemap, and /foo.txt 404"
 for path in /icon.svg /robots.txt /sitemap.xml /manifest.webmanifest; do

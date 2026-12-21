@@ -3,12 +3,15 @@
 Date: 2026-12-21. Target: `https://ppga.vercel.app`.
 Status: Phase 2 is **not deployed yet**. Production remains `main@d09f90b`
 with 52 applied migrations until the rollout sequence in
-`docs/operations/runbook.md` runs. This plan replaces the 2026-11-17
+`docs/operations/runbook.md` runs. Pre-rollout local and CI results are in
+`docs/testing/production-test-results.md`. This plan replaces the 2026-11-17
 bilingual plan for the current Thai-only, prefixless contract.
 
-Test accounts: local/e2e seeds and production owner accounts. Seeded learner
-`64110001` is completed (XP invariant 2300); `64110002` is fresh; seeded
-teacher/admin accounts cover staff surfaces. Use test data only.
+Test accounts: local/e2e seeds and production owner accounts. Local seeds are
+`admin`, `teacher`, `64110003`, `64110001`, and `64110002` (`ploenta` exists
+only in the hosted roster). Seeded learner `64110001` is completed (XP
+invariant 2300); `64110002` is fresh; seeded teacher/admin accounts cover staff
+surfaces. Use test data only.
 
 ## 1. Goals
 
@@ -29,7 +32,7 @@ teacher/admin accounts cover staff surfaces. Use test data only.
 | Item | Value |
 |---|---|
 | Production before rollout | `main@d09f90b`, 52 migrations, head `20261223000200_lesson_read_completion_gate.sql` |
-| Phase 2 branch baseline | `phase-2-integration@dd81e5b` |
+| Phase 2 branch baseline | `phase-2-integration` PR #160 (final head refreshed after round-2 fixes) |
 | Pending production migration | `20261224000100_badge_copy_cai.sql` (53rd migration) |
 | Production locale | Single Thai locale; public URLs prefixless |
 | Previous 2026-11-17 pass | Bilingual `/th` and `/en` contract; superseded and not comparable to this release |
@@ -145,8 +148,10 @@ login/client payloads did not grow from the Phase 2 changes.
 - [ ] XP ledger total, level, and leaderboard order match ledger events.
 - [ ] `64110001` XP total remains exactly 2300 after deploy; no retroactive
       `lesson_read` rows are added for the completed learner.
-- [ ] Badges page shows earned badges only; badge labels and award rules
-      reflect the 9-chapter CAI copy after `20261224000100_badge_copy_cai.sql`.
+- [ ] Badges page shows earned and locked badges with their criteria and the
+      All / Earned / Locked counts derived from real badge rows; earned status
+      comes only from real award rows; labels and award rules show the
+      9-chapter CAI copy after `20261224000100_badge_copy_cai.sql`.
 - [ ] Learner, teacher, and admin nav sets match Phase 1; teacher cannot open
       admin-only pages; admin can reach all admin surfaces.
 - [ ] Teacher progress page shows chapter progress; review queue remains

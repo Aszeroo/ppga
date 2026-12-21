@@ -6,7 +6,7 @@
  * Usage:
  *   node scripts/check-slide-delivery.mjs <base-url> <storage/path> [more paths...]
  *   NEXT_PUBLIC_SUP_URL=https://<project>.supabase.co \
- *     node scripts/check-slide-delivery.mjs chapter-01/001.webp chapter-01/002.webp
+ *     node scripts/check-slide-delivery.mjs chapter-01/01.webp chapter-01/02.webp
  *
  * The base URL may be passed as the first argument when it starts with
  * http(s); otherwise NEXT_PUBLIC_SUP_URL is used. Each path is checked at

@@ -14,11 +14,15 @@
  *
  * Credentials:
  *   SUPABASE_ACCESS_TOKEN or ~/.supabase/access-token
- *   project ref: PPGA_PROJECT_REF or the first argument, default below
+ *   project ref: first argument, then PPGA_PROJECT_REF, then the built-in
+ *   fallback below (kept so the installed daily timer still runs). For release
+ *   backups pass the ref confirmed in the dashboard explicitly (runbook 4.1);
+ *   the fallback is not confirmation of the current project ref.
  *
  * Usage:
- *   node scripts/backup-production.mjs [project-ref]
- *   npm run backup
+ *   node scripts/backup-production.mjs <project-ref>
+ *   PPGA_PROJECT_REF=<project-ref> npm run backup
+ *   npm run backup   # fallback ref; timer/legacy convenience only
  *
  * Environment:
  *   PPGA_BACKUP_DIR   default ~/ppga-backups/auto
@@ -30,7 +34,14 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const DEFAULT_PROJECT_REF = 'ywbpefrcepgvkgchruhk'
-const projectRef = process.argv[2] || process.env.PPGA_PROJECT_REF || DEFAULT_PROJECT_REF
+const explicitProjectRef = process.argv[2] || process.env.PPGA_PROJECT_REF
+const projectRef = explicitProjectRef || DEFAULT_PROJECT_REF
+if (!explicitProjectRef) {
+  console.warn(
+    `No project ref given; using the built-in fallback ${DEFAULT_PROJECT_REF}. ` +
+      'Confirm the project ref in the Supabase dashboard for release backups (runbook 4.1).',
+  )
+}
 const backupRoot = process.env.PPGA_BACKUP_DIR || join(homedir(), 'ppga-backups', 'auto')
 const keep = Math.max(1, Number.parseInt(process.env.PPGA_BACKUP_KEEP || '14', 10) || 14)
 

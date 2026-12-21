@@ -38,27 +38,33 @@ repo's documented gates.
 |---|---|---|
 | Typecheck | `npm run typecheck` | |
 | Lint | `npm run lint` | |
-| Content validation (content migrations or copy changes) | `npm run validate:content` (or `npm run validate:content -- --mode live` with local Supabase) | |
+| Content validation (content migrations or copy changes) | `npm run validate:content -- --strict` (or `npm run validate:content -- --mode live --strict` with local Supabase) | |
 | Production build | `npm run build` | |
 | Unit and component tests | `npm run test` (or targeted Vitest run) | |
-| Seam tests (local Supabase with `SUP_*` env) | `npm run test` with local stack; record known stale failures separately | |
+| Seam tests (local Supabase with `SUP_*` env) | `npm run test:seam` with local stack; record stale failures from full `npm run test` separately | |
 | E2E critical journey | `supabase start`, write local `.env.local`, `supabase db reset`, `npm run build`, `npx playwright test --reporter=line` | |
 | Local runtime spot checks | security headers, no `x-powered-by`, cross-site export 403, no prefetch RSC wave on `/course`, Thai 404, `/api/health` | |
 | Secret hygiene | `git status --short`; no `.env*` staged, no secret values in diff or logs | |
 
-Known baseline note (2026-12-21): the full local seam suite has 6 pre-existing
-stale failures (`test/seam/lessonSteps.test.ts` 5, `test/seam/archivedAccess.test.ts`
-1); record any new failure by file and test. Unit/component suite was reported
-at about 97 files and 612+ tests passing; e2e baseline was 24 passed before the
-Phase 2 changes and must be re-run after them. Include build output showing the
-static metadata routes (`/icon.svg`, `/manifest.webmanifest`, `/robots.txt`,
+Known baseline note (2026-12-21, Phase 2 PR #160): unit/component suite has 98
+test files and 618 tests passing; e2e re-run passed 34 tests, including
+`06-route-crawl` and `07-perf-budget`; `npm run test:seam` has 162 pass and 2
+skip; the production build succeeded; PR #160 CI is green. Full `vitest run`
+(`npm run test`) still has 6 pre-existing stale seam failures
+(`test/seam/lessonSteps.test.ts` 5, `test/seam/archivedAccess.test.ts` 1);
+record any new failure by file and test. Round-2 QA fixes may add tests, so
+refresh the final counts at rollout. Include build output showing the static
+metadata routes (`/icon.svg`, `/manifest.webmanifest`, `/robots.txt`,
 `/sitemap.xml`) when a release touches them.
 
 ## Backup, migrations, and invariants
 
 ### Backup
 
-- [ ] `npm run backup` completed (or `node scripts/backup-production.mjs <ref>`)
+- [ ] `PPGA_PROJECT_REF=<ref> npm run backup` or
+      `node scripts/backup-production.mjs <ref>` completed with a ref confirmed
+      in the dashboard or Vercel Production scope (plain `npm run backup` uses
+      the script's built-in fallback ref and is not enough on its own)
 - [ ] Snapshot path recorded above (outside repo, `~/ppga-backups/auto/<timestamp>/`)
 - [ ] Directory mode `700`, files mode `600`
 - [ ] `manifest.json` file sizes and SHA-256 verified; row counts and
@@ -100,8 +106,9 @@ Record exact values. Use the queries in `docs/operations/runbook.md` section
 
 - [ ] PR squash-merged to `main`
 - [ ] Vercel production deployment Ready; promoted commit matches the PR
-- [ ] `scripts/verify-production.sh <ref>` exits 0 (health, headers, legacy
-      redirects, metadata 200, `/foo.txt` 404, cross-site export 403, anonymous
+- [ ] `scripts/verify-production.sh <ref>` exits 0 (health, headers, anonymous
+      `/` 307 to `/login`, legacy `/th` and `/en` 307 redirects to `/login` and
+      `/`, metadata 200, `/foo.txt` 404, cross-site export 403, anonymous
       protected-route redirects, DNS, region/TTFB printout)
 - [ ] `npx supabase migration list --linked` shows no drift
 - [ ] Key routes checked: `/login`, `/`, `/course`, `/health` (signed in),

@@ -4,14 +4,14 @@ A Thai-only gamified computer-assisted instruction (CAI) platform for vocational
 
 ## Stack
 
-Next.js (App Router, TypeScript) + Supabase (Auth, Postgres, Storage), GitHub → Vercel. Zod validation later; Vitest, React Testing Library, Playwright.
+Next.js (App Router, TypeScript) + Supabase (Auth, Postgres, Storage), GitHub → Vercel. Zod validation for API inputs; Vitest, React Testing Library, Playwright.
 
 ## Documentation & operations
 
 - **Runbook** — env vars, Supabase link/migrations, the `ppg-submissions` bucket, deploys, rollback, known failure modes, post-deploy health checks: [`docs/operations/runbook.md`](docs/operations/runbook.md).
 - **Production probe** — `scripts/verify-production.sh` checks the public health endpoint, the served build generation, and the Supabase host's DNS. Read-only, takes no credentials, prints no secrets. Run it after every deploy (and pass the project ref for the DNS check).
 - **Course & assessment model** — PPGA delivers the CAI course for 21910-2006 Presentation Program as 9 chapters. Each chapter runs a pre-test, lessons with inline mini-checks, one Knowledge Mission, and a post-test at 70% or higher to unlock the next chapter. A global 50-item Research Pre-Test and a 50-item Final Test form the research pair. The vocabulary is in [`CONTEXT.md`](CONTEXT.md); the decisions and item blueprint are in [`docs/adr/0005-adopt-cai-chapter-assessment-model.md`](docs/adr/0005-adopt-cai-chapter-assessment-model.md). Practical Missions and rubric scoring are legacy and soft-archived.
-- **UI design** — the app is being redesigned to the user-authored V3 design; the decision is recorded in `docs/adr/0004-adopt-user-authored-v3-design.md`, which lands with the V3 reskin PR #57 (issues #50–#56). Until that PR merges, `main` (and production) serve the previous design.
+- **UI design** — the app implements the user-authored V3 design; the decision is recorded in `docs/adr/0004-adopt-user-authored-v3-design.md`.
 - **Middleware** — the app runs `middleware.ts` on Next 16 (the installed version). Next 16 deprecates the `middleware` convention in favour of `proxy.ts` (same functionality; `npx @next/codemod@canary middleware-to-proxy` migrates it — see `node_modules/next/dist/docs/01-app/02-guides/upgrading/version-16.md`). The rename is tracked as future work; `middleware.ts` remains the file in use.
 
 
@@ -22,7 +22,9 @@ Next.js (App Router, TypeScript) + Supabase (Auth, Postgres, Storage), GitHub �
 - `npm run start` — serve production build
 - `npm run lint` — ESLint flat config (env/secret guards)
 - `npm run typecheck` — `tsc --noEmit`
+- `npm run validate:content -- --strict` — seeded content gate (replay; add `--mode live --strict` with local Supabase)
 - `npm run test` / `test:watch` — Vitest
+- `npm run verify:production` — read-only production probe (`scripts/verify-production.sh`)
 - `npm ci` — CI install path
 
 ## Supabase CLI migration workflow (dev/preview/prod)
@@ -101,9 +103,13 @@ bucket provisioning, deploy/rollback and post-deploy health checks all live in
 
 ## CI
 
-`.github/workflows/ci.yml` runs `typecheck + lint` and `tests` on every push.
-No secrets are committed; real-database tests are guarded by the presence of
-`SUP_*` environment variables so the pipeline passes without credentials.
+`.github/workflows/ci.yml` runs three jobs on pushes to `main` and pull
+requests: `typecheck` (TypeScript, ESLint, Thai/copy validators, and strict
+content validation over replayed migrations), `test` (Vitest), and `e2e`
+(local Supabase stack, strict live content validation, seam tests, production
+build, and Playwright). No secrets are committed; real-database tests are
+guarded by the presence of `SUP_*` environment variables so the pipeline passes
+without credentials.
 
 ## Ticket #3 — Auth, roles & profiles
 
@@ -122,8 +128,9 @@ Routes:
   and both session cookies are cleared.
 - `/api/auth/change-password` + `/change-password` — PUT to the service; the
   weak-password / reauthentication / same-password gate renders verbatim.
-- `/profile` — name + role only (Level/XP arrive later); the row is read from
-  Postgres with the user's own JWT so RLS decides what the user may see.
+- `/profile` — name, student ID, and role only; the XP/Level HUD lives in the
+  shell and dashboard, not on the profile page. The row is read from Postgres
+  with the user's own JWT so RLS decides what the user may see.
 - `middleware.ts` guards `/profile`, `/change-password`, `/logout`: an
   unsigned request redirects to `/login` (the unauthorized state), never a
   blank screen.

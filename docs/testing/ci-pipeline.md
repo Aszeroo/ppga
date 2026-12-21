@@ -6,13 +6,13 @@
 
 ### `typecheck`
 
-Runs `npm run typecheck`, `npm run lint`, `npm run validate:thai`, `npm run validate:copy`, and `npm run validate:content` in that order.
+Runs `npm run typecheck`, `npm run lint`, `npm run validate:thai`, `npm run validate:copy`, and `npm run validate:content -- --strict` in that order.
 
 `validate:thai` runs `python3 scripts/validate-thai.py`. It rejects Thai combining-mark corruption in `messages/th.json`.
 
 `validate:copy` runs `node scripts/validate-copy.mjs`. It scans every leaf string in `messages/th.json` and fails on the login typo, ASCII `...`, `Immutable` tags, `Final Project` and other retired flow terms, raw debug strings and patterns (`network error`, HTTP status codes, `NEXT_PUBLIC_`, `permission_denied`, `no session`, `not-configured`, `undefined`, `[object Object]`), and raw i18n key leaks for any top-level message namespace.
 
-`validate:content` replays the migrations into memory because this job has no Postgres. It checks the effective seeded Thai copy, placeholder seed markers, and CAI assessment blueprints. The run is staged without `--strict` until the remaining content tickets land.
+`validate:content` replays the migrations into memory because this job has no Postgres. It checks the effective seeded Thai copy, placeholder seed markers, CAI assessment blueprints, and the content tickets (#78-#84). The run uses `--strict`, so any pending content item fails the job; the current seed set has none.
 
 ### `test`
 
@@ -25,7 +25,7 @@ Runs after `typecheck` and `test` succeed. The job starts a local Supabase stack
 1. Stop stale local Supabase containers and free port 54322.
 2. `supabase start`, then write `.env.local` from `supabase status --output json`.
 3. `supabase db reset` for one fresh baseline. Playwright's `globalSetup` skips its own reset when `PPG_E2E_SKIP_DB_RESET=true`, which the workflow sets.
-4. `npm run validate:content -- --mode live` to confirm the replayer and the live database agree.
+4. `npm run validate:content -- --mode live --strict` to confirm the replayer and the strict live scan agree.
 5. `npm run test:seam` to execute the real-database seam suite.
 6. `npm run build`, install Chromium, and run `npx playwright test`.
 7. Upload failure artifacts.
@@ -65,6 +65,7 @@ npm run typecheck
 npm run lint
 npm run validate:thai
 npm run validate:copy
+npm run validate:content -- --strict
 npx vitest run --maxWorkers=4 test/unit test/component
 ```
 

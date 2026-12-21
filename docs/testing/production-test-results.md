@@ -2,7 +2,7 @@
 
 Date: 2026-12-21. Target: `https://ppga.vercel.app`.
 Plan: [`production-test-plan.md`](production-test-plan.md).
-Phase 2 branch baseline: `phase-2-integration@dd81e5b`.
+Phase 2 branch baseline: `phase-2-integration` PR #160 (final head hash refreshed after round-2 fixes).
 
 **Rollout status: Phase 2 is not deployed yet.** Production is still
 `main@d09f90b` with 52 applied migrations, head
@@ -24,19 +24,25 @@ locale-switching results are superseded by this plan.
 
 These are pre-rollout results on the Phase 2 branch, not production results.
 
-- **Unit and component tests:** about 97 test files, 612+ tests passing.
-- **E2E:** 24 passed on the e2e baseline; the Phase 2 e2e re-run is pending
-  after the Phase 2 changes.
-- **Seam suite:** full local seam run has 6 known pre-existing stale failures
-  (`test/seam/lessonSteps.test.ts` 5, `test/seam/archivedAccess.test.ts` 1) and
-  no new failures attributed to Phase 2.
-- **Production build:** build output includes the static metadata routes
-  `/icon.svg`, `/manifest.webmanifest`, `/robots.txt`, and `/sitemap.xml`.
+- **Unit and component tests:** 98 test files, 618 tests passing. Round-2 QA
+  fixes may add tests; final counts are refreshed at rollout.
+- **E2E:** Phase 2 re-run passed 34 tests, including
+  `test/e2e/06-route-crawl.spec.ts` and `test/e2e/07-perf-budget.spec.ts`.
+- **Seam suite:** `npm run test:seam` has 162 pass and 2 skip; the full
+  `vitest run` (`npm run test`) still has 6 known pre-existing stale seam
+  failures (`test/seam/lessonSteps.test.ts` 5, `test/seam/archivedAccess.test.ts`
+  1) and no new failures attributed to Phase 2.
+- **Production build:** build succeeded; output includes the static metadata
+  routes `/icon.svg`, `/manifest.webmanifest`, `/robots.txt`, and
+  `/sitemap.xml`.
+- **CI:** PR #160 CI is green.
+- **Content validation:** `scripts/validate-content.py --mode replay --strict`
+  and `--mode live --strict` both exited 0 with 0 findings and 0 pending items.
 - **Local runtime checks:** confirmed security headers, no `x-powered-by`,
   cross-site export request returns 403, `/course` makes no prefetch RSC
   request wave, and the 404 page is Thai.
 - **Copy and routing foundation:** Thai-only single locale, prefixless public
-  URLs, legacy `/th` and `/en` redirects, full Thai copy cleanup in Phase 2
+  URLs, legacy `/th` and `/en` 307 redirects, full Thai copy cleanup in Phase 2
   commits (including the badge copy migration), and no language selector.
 - **Slide gallery code checks:** gallery error/retry states, thumbnail retry
   handling, functional next/previous updates, and session position restore are
@@ -69,7 +75,8 @@ result. Do not copy cookies, tokens, or raw upstream error text.
 - [ ] Migration state: 53 applied, head `20261224000100_badge_copy_cai`; drift
       check result:
 - [ ] Security headers on `/login` and `/api/health`:
-- [ ] Legacy `/th` and `/en` redirects to prefixless Thai routes:
+- [ ] Anonymous `/` redirects 307 to `/login`; legacy `/th` and `/en` redirect
+      307 to prefixless Thai routes (`/login` and `/`):
 - [ ] Static metadata 200 and no `/th` or `/en` links; `/foo.txt` 404:
 - [ ] Cross-site export 403 `origin_not_allowed`:
 - [ ] Role doors (anonymous, learner, teacher, admin):

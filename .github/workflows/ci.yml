@@ -27,11 +27,11 @@ jobs:
       - run: npm run validate:copy
       # No Postgres here: the validator deterministically replays the
       # migrations and checks the EFFECTIVE seeded Thai copy + placeholder
-      # seed markers (#62) plus the CAI assessment blueprints (#77). Content
-      # tickets #78-#84 have not landed, so this is the staged normal run;
-      # add --strict once they do. Python 3 ships on ubuntu-latest.
+      # seed markers (#62), the CAI assessment blueprints (#77), and the
+      # content tickets (#78-#84). --strict fails the job on any pending
+      # content item. Python 3 ships on ubuntu-latest.
       - name: Validate seeded content (Thai copy, placeholders, CAI blueprints)
-        run: npm run validate:content
+        run: npm run validate:content -- --strict
 
   test:
     name: Tests
@@ -92,11 +92,11 @@ jobs:
       # One fresh baseline: the workflow resets before the run; globalSetup
       # skips its own reset via this env so CI pays for it exactly once.
       - run: supabase db reset
-      # The same gate against the real reset DB — proves the replayer and a
-      # live scan agree in the one job that owns a local stack (#62), including
-      # the CAI blueprints (#77). Still the staged normal run; no --strict yet.
+      # The same strict gate against the real reset DB — proves the replayer
+      # and a live scan agree in the one job that owns a local stack (#62),
+      # including the CAI blueprints (#77) and content tickets (#78-#84).
       - name: Validate seeded content (live local DB, CAI blueprints)
-        run: npm run validate:content -- --mode live
+        run: npm run validate:content -- --mode live --strict
       # Real-database seam coverage: RLS, Phase 0 security, attendance,
       # content integrity, reviews, provisioning and the CAI flows. These
       # tests detect the live local stack and skip in the unit `test` job;

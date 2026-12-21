@@ -8,8 +8,8 @@
  * visits re-download the deck. Re-upload the existing exported slide files
  * once with this script so repeat visits reuse the browser/CDN cache.
  *
- * Source layout mirrors `storage_path`: `<source>/chapter-01/001.webp`
- * uploads to bucket key `chapter-01/001.webp`. Only image files (.webp, .png,
+ * Source layout mirrors `storage_path`: `<source>/chapter-01/01.webp`
+ * uploads to bucket key `chapter-01/01.webp`. Only image files (.webp, .png,
  * .jpg, .jpeg, .avif) are read, recursively. The source directory MUST be
  * outside this repository: the script refuses any path inside the repo,
  * including the owner's Thai-named content folder (OWNER_CONTENT_FOLDER
