@@ -2,15 +2,13 @@
 
 import { type CSSProperties } from 'react'
 
-import { useTranslations } from 'next-intl'
-
 /**
  * The StatusPill primitive — the small pixel capsule that reports a lesson
  * status. The 4 tokens map colour; the pill is always the pill's *own*
- * `aria-label` text + the `role="status"` so the alert is announced too —
+ * `aria-label` text + the `role="status"` so the alert is announced too;
  * state never rides the hue alone (`app/globals.css`'s `.ppg-state-locked`
- * stripe + the `“Locked”` prefix). A focusable `tabIndex` reaches the pill
- * by keyboard.
+ * stripe + the `“Locked”` prefix). The pill is non-interactive: no tab stop,
+ * and its accessible name is the status label itself (no tone-word prefix).
  *
  * Tokens only: the `--ppg-status-{success|warning|error|locked}` colour,
  * the pastel-blue face, the pixel border. The heading-role family
@@ -23,8 +21,6 @@ export interface StatusPillProps {
 }
 
 export function StatusPill({ label, tone }: StatusPillProps) {
-  const t = useTranslations('gallery')
-
   const style: CSSProperties = {
     fontFamily: 'var(--font-ppg-display), var(--font-ppg-body)',
     backgroundColor: 'var(--ppg-blue-100)',
@@ -48,8 +44,7 @@ export function StatusPill({ label, tone }: StatusPillProps) {
       className="ppg-status-pill"
       data-ppg-tone={tone}
       role="status"
-      aria-label={`${t(`tones.${tone}`)} — ${label}`}
-      tabIndex={0}
+      aria-label={label}
       style={style}
     >
       {label}

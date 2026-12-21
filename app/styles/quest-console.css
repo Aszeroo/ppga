@@ -878,8 +878,10 @@ a.ppg-quest-link:hover {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
     border: 2px solid var(--ppg-ink);
     background-color: var(--ppg-gold);
@@ -895,23 +897,41 @@ a.ppg-quest-link:hover {
     display: block;
     position: fixed;
     inset-block-start: 108px;
+    inset-block-end: 0;
     inset-inline-start: 0;
+    box-sizing: border-box;
     width: min(340px, 88vw);
-    height: calc(100vh - 108px);
-    height: calc(100dvh - 108px);
-    padding: 16px;
+    max-width: 100vw;
+    height: auto;
+    max-height: calc(100vh - 108px);
+    max-height: calc(100dvh - 108px);
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
     background-color: var(--ppg-ink);
     border-inline-end: 3px solid var(--ppg-pink-300);
     box-shadow: 8px 0 0 var(--ppg-shadow-drawer);
     overflow-x: clip;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    scroll-padding-block: 12px;
     z-index: 60;
   }
 
   .ppg-nav .ppg-menu-wrap.ppg-nav-open .ppg-nav-item {
     display: flex;
+    min-height: 44px;
+    box-sizing: border-box;
     padding: 12px;
     color: var(--ppg-rail-text-strong);
+  }
+
+  .ppg-nav .ppg-menu-wrap.ppg-nav-open .ppg-drawer-account {
+    margin-top: 16px;
+    padding-top: 12px;
+  }
+
+  .ppg-nav .ppg-menu-wrap.ppg-nav-open .ppg-drawer-account .ppg-logout-chip {
+    min-height: 44px;
   }
 
   .ppg-nav .ppg-menu-wrap.ppg-nav-open .ppg-nav-current {

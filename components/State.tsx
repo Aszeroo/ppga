@@ -55,7 +55,6 @@ export function AvailableState({ label, children }: StateProps) {
       className="ppg-state-available"
       data-ppg-state="available"
       aria-label={`${t('states.available')} — ${label}`}
-      tabIndex={0}
     >
       {children}
     </span>

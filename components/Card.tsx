@@ -6,8 +6,9 @@ import { useTranslations } from 'next-intl'
 
 /**
  * The Card primitive — the pastel-blue 8-bit surface a slide / a lesson
- * lives on. A real focusable `section` (`.ppg-card` is the focus target) so
- * the keyboard reaches it, the pixel shadow (`--ppg-shadow-pixel-*`) steps
+ * lives on. A labelled `section` (`region`) names its state and heading; it is
+ * not a tab stop (A11Y-02: only real controls take keyboard focus), the pixel
+ * shadow (`--ppg-shadow-pixel-*`) steps
  * the 8-bit depth, and the border is a pixel (`--ppg-border-1`) not a
  * smoothing curve.
  *
@@ -48,7 +49,6 @@ export function Card({ heading, body, status = 'available', headingLevel = 'h1' 
       className="ppg-card"
       data-ppg-state={status}
       aria-label={`${t(`states.${status}`)} — ${heading}`}
-      tabIndex={0}
       style={style}
     >
       <Heading

@@ -125,7 +125,7 @@ export async function Nav({ role, activeSection, tools }: NavProps) {
   const items = role ? NAV_ITEMS[role] : []
 
   return (
-    <nav className="ppg-nav" id="ppg-nav-menu" aria-label={t('navLabel')}>
+    <nav className="ppg-nav" aria-label={t('navLabel')}>
       <MenuWrap
         labels={{
           menuLabel: t('menuLabel'),

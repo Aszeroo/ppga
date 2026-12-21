@@ -50,7 +50,6 @@ export function XPBar({ xp, level = 0 }: XPBarProps) {
       aria-valuemax={levelThreshold}
       aria-label={t('xp.label')}
       aria-valuetext={`${t('xp.value')} ${xp}`}
-      tabIndex={0}
       style={style}
     >
       <div

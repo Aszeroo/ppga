@@ -37,11 +37,14 @@ import thMessages from '../../messages/th.json'
 
 /**
  * Ticket #5 design-system primitives (CI runs them in jsdom): every primitive
- * is a real accessible control (a `button`/`progressbar`/`status` role, a real
- * `aria-label`, a keyboard `tabIndex`) whose *state* is announced by text +
- * `aria-disabled` / `aria-valuetext` + the stripe/`data-*` marker — never by
- * the colour alone. The tokens ride `app/globals.css` (no ad-hoc colours in
- * any component) and the `--ppg-*` custom properties are the single palette.
+ * is a real accessible control (a `button`/`progressbar`/`status` role and a
+ * real `aria-label`) whose *state* is announced by text + `aria-disabled` /
+ * `aria-valuetext` + the stripe/`data-*` marker, never by the colour alone.
+ * A11Y-02: only interactive controls take tab stops — badges, status pills,
+ * progress bars and plain cards are non-interactive and carry no `tabIndex`;
+ * their accessible names are the visible text (no tone-word prefix). The
+ * tokens ride `app/globals.css` (no ad-hoc colours in any component) and the
+ * `--ppg-*` custom properties are the single palette.
  */
 test('Button is a real accessible button whose state is never colour-alone', () => {
   const { getByRole } = render(
@@ -57,24 +60,22 @@ test('Button is a real accessible button whose state is never colour-alone', () 
   cleanup()
 })
 
-test('Badge is a focusable accessible label whose tone maps to the token', () => {
+test('Badge is a non-interactive note whose tone maps to the token and name is its text', () => {
   const { getByRole } = render(
     <NextIntlClientProvider locale="th" messages={thMessages}>
       <Badge text="slide" tone="success" />
     </NextIntlClientProvider>,
   )
-  // A focusable `span` gets the `generic` role in jsdom; the `data-*` marker
-  // + the `aria-label` name it.
-  const badge = getByRole('note', { name: /— slide/ })
+  const badge = getByRole('note', { name: 'slide' })
   expect(badge.getAttribute('data-ppg-tone')).toBe('success')
-  expect(badge.getAttribute('aria-label')).toContain(
-    `${thMessages.gallery.tones.success} — slide`,
-  )
+  expect(badge.getAttribute('aria-label')).toBe('slide')
+  expect(badge.getAttribute('aria-label')).not.toContain(thMessages.gallery.tones.success)
+  expect(badge.getAttribute('tabIndex')).toBeNull()
   expect(badge.getAttribute('class')).toContain('ppg-badge')
   cleanup()
 })
 
-test('StatusPill is a live-status region whose state rides the aria-label text', () => {
+test('StatusPill is a non-interactive live-status region whose name is the status label', () => {
   const { getByRole } = render(
     <NextIntlClientProvider locale="th" messages={thMessages}>
       <StatusPill label="lesson" tone="locked" />
@@ -82,9 +83,9 @@ test('StatusPill is a live-status region whose state rides the aria-label text',
   )
   const pill = getByRole('status')
   expect(pill.getAttribute('data-ppg-tone')).toBe('locked')
-  expect(pill.getAttribute('aria-label')).toContain(
-    `${thMessages.gallery.tones.locked} — lesson`,
-  )
+  expect(pill.getAttribute('aria-label')).toBe('lesson')
+  expect(pill.getAttribute('aria-label')).not.toContain(thMessages.gallery.tones.locked)
+  expect(pill.getAttribute('tabIndex')).toBeNull()
   cleanup()
 })
 
@@ -101,6 +102,7 @@ test('ProgressBar is a real progressbar whose number is the aria value', () => {
   expect(bar.getAttribute('aria-valuetext')).toContain(
     `${thMessages.gallery.progress.value} 68/100`,
   )
+  expect(bar.getAttribute('tabIndex')).toBeNull()
   cleanup()
 })
 
@@ -115,31 +117,32 @@ test('XPBar is a real progressbar whose XP numeral rides the swap-pointed family
   // The `.ppg-xp-numeral` span rides the single-token swap point stack.
   const numeral = bar.querySelector('.ppg-xp-numeral')
   expect(numeral?.getAttribute('class')).toContain('ppg-xp-numeral')
+  expect(bar.getAttribute('tabIndex')).toBeNull()
   cleanup()
 })
 
-test('Card is focusable and names its heading in the aria-label', () => {
+test('Card names its heading in the aria-label and is not a tab stop', () => {
   const { getByRole } = render(
     <NextIntlClientProvider locale="th" messages={thMessages}>
       <Card heading="Pastel card" body="A slide lives on this surface." />
     </NextIntlClientProvider>,
   )
-  // A focusable `section` is a `region` role in jsdom.
+  // A labelled `section` is a `region` role in jsdom.
   const card = getByRole('region')
   expect(card.getAttribute('aria-label')).toContain(
     `${thMessages.gallery.states.available} — Pastel card`,
   )
-  expect(card.getAttribute('tabIndex')).toBe('0')
+  expect(card.getAttribute('tabIndex')).toBeNull()
   cleanup()
 })
 
-test('BadgeCard is a focusable earned/locked badge card whose state rides the data-ppg-state + the aria-label text', () => {
+test('BadgeCard is a non-interactive earned/locked badge card whose state rides the data-ppg-state + the aria-label text', () => {
   const { getByRole } = render(
     <NextIntlClientProvider locale="th" messages={thMessages}>
       <BadgeCard heading="First Steps" body="Criteria shown" status="locked" icon="star" />
     </NextIntlClientProvider>,
   )
-  // A focusable `section` is a `region` role in jsdom; the `.ppg-badge-card`
+  // A labelled `section` is a `region` role in jsdom; the `.ppg-badge-card`
   // class + the `data-ppg-state` are the card's own state marker, and the
   // locked card's `aria-label` carries the “Locked” text (never the hue
   // alone). The icon circle is `aria-hidden` decoration only.
@@ -149,7 +152,7 @@ test('BadgeCard is a focusable earned/locked badge card whose state rides the da
   expect(card.getAttribute('aria-label')).toContain(
     `${thMessages.gallery.states.locked} — First Steps`,
   )
-  expect(card.getAttribute('tabIndex')).toBe('0')
+  expect(card.getAttribute('tabIndex')).toBeNull()
   const icon = card.querySelector('.ppg-badge-icon')
   expect(icon?.getAttribute('aria-hidden')).toBe('true')
   cleanup()
@@ -184,7 +187,7 @@ test('LockedState announces the locked state by text + aria-disabled, never hue-
   cleanup()
 })
 
-test('AvailableState is focusable and names the available state by text', () => {
+test('AvailableState is non-interactive and names the available state by text', () => {
   const { getByRole } = render(
     <NextIntlClientProvider locale="th" messages={thMessages}>
       <AvailableState label="lesson">
@@ -197,8 +200,18 @@ test('AvailableState is focusable and names the available state by text', () => 
     `${thMessages.gallery.states.available} — lesson`,
   )
   expect(available.getAttribute('data-ppg-state')).toBe('available')
-  expect(available.getAttribute('tabIndex')).toBe('0')
+  expect(available.getAttribute('tabIndex')).toBeNull()
   cleanup()
+})
+
+test('A11Y-02: no non-interactive primitive carries a tabIndex={0} tab stop', async () => {
+  const fs = await import('node:fs')
+  const sources = ['Badge', 'StatusPill', 'ProgressBar', 'XPBar', 'Card', 'BadgeCard', 'State'].map(
+    (name) => fs.readFileSync(`components/${name}.tsx`, 'utf8'),
+  )
+  for (const src of sources as string[]) {
+    expect(src).not.toMatch(/tabIndex=\{?0\}?/)
+  }
 })
 
 /**
