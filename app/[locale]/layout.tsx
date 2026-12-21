@@ -1,7 +1,6 @@
 import 'server-only'
 
 import { getLocale, getMessages, getTranslations } from 'next-intl/server'
-import { NextIntlClientProvider } from 'next-intl'
 
 import { cookies, headers } from 'next/headers'
 import { notFound } from 'next/navigation'
@@ -11,12 +10,12 @@ import '../attendance.css'
 import { type ReactNode } from 'react'
 
 import { locales } from '../../lib/i18n/locales'
-import { humanReadableFallback } from '../../lib/i18n/fallbackText'
 import { readOwnProfile } from '../../lib/sup/profile'
 import { readXpSummaryViaRpc } from '../../lib/sup/xp'
 
 import { hasCourseContext, isStandaloneScreen, localePathSuffix } from '../../lib/shellFrame'
 
+import { ClientIntlProvider } from '../../components/ClientIntlProvider'
 import { Shell } from '../../components/Shell'
 import { IdleLogout } from '../../components/IdleLogout'
 
@@ -138,13 +137,9 @@ export default async function LocaleLayout({
   const sessioned = Boolean(cookieJar.get('ppga_session')?.value)
 
   return (
-    <NextIntlClientProvider
-      locale={locale}
-      messages={clientMessages}
-      getMessageFallback={({ key, namespace }) => humanReadableFallback(key, namespace)}
-    >
+    <ClientIntlProvider locale={locale} messages={clientMessages}>
       <Shell role={role} contextTitle={contextTitle} standalone={standalone} activeSection={suffix} xpSummary={xpSummary}>{children}</Shell>
       {!standalone && sessioned ? <IdleLogout /> : null}
-    </NextIntlClientProvider>
+    </ClientIntlProvider>
   )
 }

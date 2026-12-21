@@ -12,6 +12,7 @@ import { join } from 'node:path'
 const base = process.cwd()
 const read = (file: string) => readFileSync(`${base}/${file}`, 'utf8')
 const layout = read('app/[locale]/layout.tsx')
+const provider = read('components/ClientIntlProvider.tsx')
 
 const listMatch = layout.match(/const CLIENT_MESSAGE_NAMESPACES = \[([\s\S]*?)\] as const/)
 const layoutNamespaces = [...(listMatch?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1])
@@ -74,8 +75,13 @@ test('layout does not subset client messages by pathname and wires the fallback'
   const block = layout.slice(start, layout.indexOf('const jar = await headers()'))
   expect(block).toContain('CLIENT_MESSAGE_NAMESPACES.flatMap')
   expect(block).not.toMatch(/suffix|pathname|jar\.get/)
-  expect(layout).toContain("import { humanReadableFallback } from '../../lib/i18n/fallbackText'")
-  expect(layout).toContain('getMessageFallback={({ key, namespace }) => humanReadableFallback(key, namespace)}')
+  expect(layout).toContain("import { ClientIntlProvider } from '../../components/ClientIntlProvider'")
+  expect(layout).toContain('<ClientIntlProvider locale={locale} messages={clientMessages}>')
+  // The fallback function must live in the Client Component (Next rejects
+  // function props passed from a Server Component across the RSC boundary).
+  expect(provider).toMatch(/^\s*['"]use client['"]/)
+  expect(provider).toContain("import { humanReadableFallback } from '../lib/i18n/fallbackText'")
+  expect(provider).toContain('getMessageFallback={({ key, namespace }) => humanReadableFallback(key, namespace)}')
   // Suffix still drives the frame decisions.
   expect(layout).toContain('const suffix = localePathSuffix(pathname, locale)')
   expect(layout).toContain('isStandaloneScreen(suffix)')
