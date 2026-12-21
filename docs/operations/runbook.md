@@ -1,128 +1,441 @@
-# PPGA Operations Runbook — hosted deployment (Vercel + Supabase)
+# PPGA operations runbook (hosted: Vercel + Supabase)
 
-Scope: everything an operator must know to keep the **hosted** environment
-healthy — Vercel project, Supabase project, migrations, the private storage
-bucket, deploys, rollbacks, and the post-deploy checks. Local development is
-covered in the README; this file assumes production credentials.
+Scope: operating the hosted environment for the Thai-only PPGA course:
+Vercel project, Supabase project, migrations, storage buckets, deploy and
+rollback, post-deploy checks, and the recovery checklist. Local development is
+covered in the README. This file assumes production credentials for the
+owner-only actions.
 
-**Secret rule (applies to every command below):** secret *values* never appear
-in tickets, commits, logs, shell history, or chat output — only variable
-*names* and the non-secret project ref. Set values through the interactive
-prompt or a redirect from a file outside the repo (`vercel env add NAME
-production < /tmp/value.txt`); never `echo <value> | vercel env add` (it
-lands in bash history).
+**Secret rule (applies to every command below):** secret values never appear
+in tickets, commits, logs, shell history, or chat output. Write variable names
+and the non-secret project ref only. Set values through an interactive prompt
+or a redirect from a file outside the repo (`vercel env add NAME production <
+/tmp/value.txt`); never `echo <value> | vercel env add`.
+
+## Current production baseline (2026-12-21)
+
+| Item | State |
+|---|---|
+| Production URL | `https://ppga.vercel.app` |
+| Production commit | `main@d09f90b` |
+| Production migrations | 52 applied, head `20261223000200_lesson_read_completion_gate.sql` |
+| Repo migration head | 53 files, ending `20261224000100_badge_copy_cai.sql` |
+| Pending migration | `20261224000100_badge_copy_cai.sql` is **not applied in production** until the Phase 2 rollout |
+| Phase 2 status | **Not deployed**; branch `phase-2-integration` at `dd81e5b` (documentation branch `feat/phase2-ops-docs`) |
+| App shape | Thai-only, prefixless public URLs, V3 design, single `th` locale |
+| Function region | `iad1` on the current Hobby plan; `preferredRegion = 'sin1'` is ignored (see D6 in `docs/operations/decisions-signoff.md`) |
+| Supabase project ref | Read from the Vercel Production scope or the Supabase dashboard. A remembered ref is not authoritative; the ref from #48 did not resolve on 2026-10-19. |
 
 ## 1. Production inventory
 
 | Item | Value |
 |---|---|
-| Vercel project | `ppga` — production alias `https://ppga.vercel.app` |
-| Supabase project ref | read it from the Vercel env value or the dashboard. The ref recorded through #48 (`ywbpefrcepgvkgchruhk`, host `ywbpefrcepgvkgchruhk.supabase.co`) **did not resolve DNS on 2026-10-19** — treat it as stale until verified (§6.1). A project ref is not a secret, but do not treat a remembered ref as current. |
-| Redesign preview alias | `https://ppga-redesign.vercel.app` (serves PR #57's branch; behind Vercel Deployment Protection — log in with the Vercel team account) |
-| Repo → production flow | push/merge to `main` builds on Vercel; `middleware.ts` (Next 16, deprecated in favour of `proxy.ts` — see README) runs per request |
+| Vercel project | `ppga`, production alias `https://ppga.vercel.app` |
+| Supabase project | Project ref from the dashboard or Vercel env; host `<ref>.supabase.co` |
+| Repo to production flow | Squash-merge to `main` -> Vercel auto-build and promote -> run `scripts/verify-production.sh <ref>` |
+| Request guard | `middleware.ts` (Next 16; Next 16 deprecates the `middleware` name in favour of `proxy.ts`, rename tracked as future work) |
 
-### Required environment variables (names only)
+### Required environment variable names
 
-Defined by `.env.example`; every one of these must exist on the **Production**
-scope of the Vercel project (and on Preview/Development for branch deploys):
+All values live on the Vercel **Production** scope (and Preview/Development
+for branch deploys). Names only:
 
 | Variable | Reaches browser? | Notes |
 |---|---|---|
-| `NEXT_PUBLIC_SUP_URL` | yes | bundled **at build time** — changing it requires a redeploy to take effect |
-| `NEXT_PUBLIC_SUP_ANON_KEY` | yes | the only key that may reach the browser; also baked at build time |
-| `SUP_URL` | no | server-side (health probe, admin/service-role calls); snapshotted per deployment |
-| `SUP_SERVICE_ROLE_KEY` | no | server-side only (`lib/sup/server.ts` carries `import 'server-only'`; ESLint bans browser use) |
+| `NEXT_PUBLIC_SUP_URL` | yes | Bundled at build time; changing it requires a redeploy |
+| `NEXT_PUBLIC_SUP_ANON_KEY` | yes | The only key allowed in the browser; bundled at build time |
+| `SUP_URL` | no | Server-side health probe and service-role calls; snapshotted per deployment |
+| `SUP_SERVICE_ROLE_KEY` | no | Server-side only; `lib/sup/server.ts` carries `import 'server-only'` |
 
-`vercel env ls` gotcha (learned during #48): the default listing can hide
-per-scope rows — **always** filter by scope before concluding a variable is
-missing:
+Optional tuning names (see `.env.example`): `PPGA_AUTH_HANDLE_MAX_ATTEMPTS`,
+`PPGA_AUTH_IP_MAX_ATTEMPTS`, `PPGA_AUTH_WINDOW_SECONDS`, and
+`PPGA_ALLOWED_ORIGINS` (comma-separated absolute origins; unset derives the
+request's own origin). Rate-limit counters are in-process, so serverless
+instances count separately.
+
+`vercel env ls production` can hide per-scope rows; filter by scope before
+concluding a variable is missing. Missing server variables make `/api/health`
+answer `not-configured` and leave the shell with the build-time fallback.
+
+## 2. Routing, language, and authority contract
+
+### Thai-only prefixless routing
+
+- The app has one locale: `th`. `lib/i18n/locales.ts` exports only `th`,
+  `messages/` contains only `th.json`, and `<html lang="th">`.
+- Public URLs carry no locale prefix: `/login`, `/course`, `/teacher/attendance`,
+  `/admin/users`, `/health`, and the rest of the app routes.
+- `middleware.ts` rewrites valid prefixless paths internally to the `/th` route
+  segment so `app/[locale]` keeps rendering. Legacy `/th/...` and `/en/...`
+  links redirect (307) to the same path without the prefix; `/th` and `/en`
+  redirect to `/`.
+- There is no language selector and no English route. Do not bring back a
+  locale prefix or a second message bundle.
+- Canonical paths are lowercase with collapsed slashes and no trailing slash;
+  non-canonical paths get one 308 redirect to the canonical form.
+- Public metadata assets (`/icon.svg`, `/robots.txt`, `/sitemap.xml`,
+  `/manifest.webmanifest`, `/favicon.ico`, `/assets/...`) pass through
+  middleware untouched. Unknown dotted paths such as `/foo.txt` are rewritten
+  into the Thai route tree and return the 404 page.
+- Anonymous `/` and protected routes redirect (307) to `/login` with
+  `Cache-Control: private, no-store`. Protected routes include `/course`,
+  `/teacher/attendance`, `/admin/users`, `/admin/audit`,
+  `/admin/publication`, `/admin/provisioning`, `/admin/export`, `/health`,
+  `/profile`, `/pre-test`, `/post-test`, `/survey`, and `/content`.
+- `/gallery` is still public (not in the protected-route list). That exposure
+  is pending owner decision D3; see `docs/operations/decisions-signoff.md`.
+
+### Session, auth, and RLS authority
+
+The database is authoritative. Middleware and layout gates are user
+experience; RLS policies and security-definer RPC gates decide row access.
+
+- `ppg_profiles.role` is the single role source of truth. `ppg_caller_role()`
+  resolves the caller's profile role and returns `none` when the profile is
+  missing, the session was revoked, or a subject-less token carries a
+  non-service role. `ppg_session_revoked_at` is enforced in that check: a JWT
+  with `iat <= session_revoked_at` is rejected, and the middleware clears all
+  session and gate cookies on the next request.
+- `ppg_session_state()` returns active session, role, `must_change_password`,
+  `consent`, Pre-Test override, and Pre-Test submitted flags in one call.
+  Middleware uses this DB state when the probe answers; cookies are only a
+  transient-failure fallback.
+- Role changes (`ppg_change_role`) update `auth.users.role` and metadata, bump
+  `session_revoked_at`, delete GoTrue refresh tokens/sessions, refuse
+  self-changes, and write one audit row. Staff password reset
+  (`ppg_student_reset_sessions_and_audit`) also bumps `session_revoked_at`.
+- Signup is disabled: no signup route, page, or API exists. Accounts are
+  provisioned by staff. `ppg_profile_for_user()` ignores user-writable metadata
+  flags and defaults `consent`, override, and `must_change_password` to false.
+  A signup trigger hardens the profile row; it is not a registration feature.
+- SEC-02 write lockdown: `ppg_profiles_update` was dropped, so no client role
+  can UPDATE profiles directly. Legitimate writes go through security-definer
+  RPCs (`ppg_set_consent`, `ppg_prettest_unlock_override`,
+  `ppg_student_edit_with_audit`, `ppg_change_role`,
+  `ppg_clear_must_change_password`) or the service role.
+- SEC-03 research-integrity lockdown: learner INSERT on `ppg_audit_events` and
+  direct INSERT/UPDATE policies on Pre-Test, Post-Test, retry-attempt, and
+  Survey response rows were dropped. Autosave only through the security-definer
+  upsert RPCs; submission only through scoring definer RPCs. No DELETE policy
+  exists for these tables.
+- Answer-key and reward lockdown: answer-key columns are revoked from client
+  SELECT on `ppg_knowledge_mission_questions` and `ppg_self_check_questions`
+  (safe display columns are granted). Execute on `ppg_grant_xp`,
+  `ppg_grant_badge`, `ppg_grant_chapter_rewards`,
+  `ppg_grant_final_test_reward`, and `ppg_practical_award_xp` is revoked from
+  `anon`/`authenticated` and granted to `service_role` only.
+- Legacy practical submissions are archived. Direct `ppg_submissions` insert
+  policy is dropped, and the private storage policies use `ppg_caller_role()`
+  with active learner checks.
+- Role doors (as shipped in Phase 1; D4): `/admin/users`, `/admin/audit`, and
+  `/admin/publication` are admin-only. `/admin/export` and
+  `/admin/provisioning` are staff (`admin` or `teacher`). Every other `/admin`
+  path fails closed as admin-only. Learner, teacher, and admin navigation sets
+  come from `components/Nav.tsx`; hiding navigation is not a security boundary.
+- `/health` requires a signed-in session and renders Thai status copy.
+  `/api/health` stays public with a minimal JSON payload (`status`, `detail`)
+  and `Cache-Control: no-store`, for `scripts/verify-production.sh`.
+
+## 3. Health checks (run after every deploy)
+
+The public read-only probe needs no credentials and prints no secrets:
 
 ```bash
-vercel env ls production
+scripts/verify-production.sh [supabase-project-ref]
 ```
 
-Expected: all four names present for `Production`. Missing any of them is the
-#48 failure mode (`/api/health` answers `not-configured`).
+The script checks `/api/health` (`status: ok`, `no-store`), security headers on
+`/login` and `/api/health`, the V3 build markers, legacy `/th` and `/en`
+redirects, static metadata routes (`/icon.svg`, `/robots.txt`, `/sitemap.xml`,
+`/manifest.webmanifest`), `/foo.txt` 404, cross-site export refusal (403
+`origin_not_allowed`), anonymous redirects for `/course`,
+`/teacher/attendance`, and `/Admin/users`, Supabase host DNS, and prints
+`x-vercel-id` plus TTFB for `/login`. It warns (does not fail) when the
+function region is `iad1`.
 
-## 2. Health checks — run after EVERY deploy
-
-The fastest public probe is the read-only script (no credentials, no secrets,
-safe in CI):
-
-```bash
-scripts/verify-production.sh [project-ref]
-```
+| `/api/health` response | Meaning | Action |
+|---|---|---|
+| `{"status":"ok","detail":"ok"}` | Data layer healthy | Continue with post-deploy checks |
+| `{"status":"not-configured",...}` | `SUP_URL`/`SUP_SERVICE_ROLE_KEY` missing on Production scope | Re-set section 1 and redeploy |
+| `{"status":"error","detail":"fetch failed"}` | Supabase host unreachable (DNS, paused, deleted, or stale ref) | Section 8.1 |
+| `{"status":"error","detail":"no rows"}` | `ppg_health` has no row; baseline migration missing or altered | Section 4 |
+| Any other error payload | Upstream error sanitized to `database_unreachable` | Check Supabase logs and section 8 |
 
 Manual equivalents:
 
 ```bash
-curl -s https://ppga.vercel.app/api/health
+curl -sS -D - https://ppga.vercel.app/api/health
+curl -sS -D - -o /dev/null https://ppga.vercel.app/login
 ```
 
-| Response | Meaning | Action |
-|---|---|---|
-| `{"status":"ok", ...}` | data layer healthy | continue render checks |
-| `{"status":"not-configured", ...}` | `SUP_URL`/`SUP_SERVICE_ROLE_KEY` missing on the Production scope | re-set (§1), then redeploy |
-| `{"status":"error","detail":"TypeError: fetch failed"}` | variables exist but the Supabase host is unreachable (DNS/dead/paused project) | §6.1 |
-| `{"status":"error","detail":"ppg_health returned no rows"}` | migrations not applied (baseline `20260925000000_health_table.sql` missing) | §3 |
+Then eyeball signed-in pages after a deployment:
 
-Then eyeball the rendered pages:
+- `/login`: Thai title screen, styled V3 shell, no raw message keys.
+- `/` and `/course` as a learner: styled dashboard and course map; no prefetch
+  wave of RSC requests.
+- `/health` as a signed-in user: Thai status pill, no raw `ok`/`true`.
+- If build generation is in doubt, V3 pages reference `ppg-` design classes
+  and the `press_start_2p`/`noto_sans_thai` font modules; `ta16bit`/`mitr`
+  markers mean an old pre-V3 build is still promoted.
 
-- `https://ppga.vercel.app/` — styled app shell (legacy `/th/...` and `/en/...` links redirect to the prefixless route) (header, HUD,
-  locale selector), **not** raw unstyled HTML (raw HTML = the `NEXT_PUBLIC_*`
-  bake-time problem, §6.3), and not the degraded "no session" fallback.
-- `https://ppga.vercel.app/health` — renders the ok state (it runs the same
-  `ppg_health` probe server-side).
-- If a build change is being verified, confirm the build generation: V3 pages
-  reference `ppg-` design classes and the `press_start_2p`/`noto_sans_thai`
-  font modules; main-era pages reference `ta16bit`/`mitr` (§5).
+## 4. Supabase migrations and the mandatory production change sequence
 
-## 3. Supabase: link, migrate, verify (no drift)
+### Migration count and head
 
-Commands run from the repo root (the `supabase` npm dev-dependency provides
-the CLI via `npx`):
+- Repository head: **53** files under `supabase/migrations/`, starting at
+  `20260925000000_health_table.sql` and ending at
+  `20261224000100_badge_copy_cai.sql`.
+- Production today (`main@d09f90b`): **52** applied migrations, ending at
+  `20261223000200_lesson_read_completion_gate.sql`.
+- The badge copy migration `20261224000100_badge_copy_cai.sql` is pending
+  production application until the Phase 2 rollout. Do not report it as live
+  before it is applied and verified.
+- Applied migrations are immutable (ADR-0003); content or copy corrections are
+  new migrations, not edits to old files or hand-edits in the SQL console.
+
+### Mandatory sequence for every production change
+
+1. Run a fresh backup and verify it.
+2. Capture preflight invariants.
+3. Apply the migration SQL through the Management API in one transaction,
+   including its `schema_migrations` row.
+4. Verify migration count, history row, and database function checks.
+5. Squash-merge the PR to `main`, wait for the Vercel production deployment,
+   then run `scripts/verify-production.sh <ref>`.
+6. Complete the post-deploy checks in section 7 and record results.
+
+### 4.1 Pre-change backup
+
+Run from the repo root:
 
 ```bash
-npx supabase login                      # or SUPABASE_ACCESS_TOKEN env var in CI
-npx supabase link --project-ref <ref>   # ref from the dashboard, §1
-npx supabase migration list --linked    # remote history vs local files
-npx supabase db push --dry-run          # what would be applied
-npx supabase db push                    # apply
+npm run backup
+# or for another project ref:
+node scripts/backup-production.mjs <project-ref>
 ```
 
-`migration list` must show **all** repo migrations
-(`supabase/migrations/20260925000000_health_table.sql` through the current
-head — 36 as of 2026-11-17, ending `20261117000300_final_test_unlock_cai.sql`)
-as applied, with no `≠`/missing
-rows on either side. If the remote history table diverged (e.g. migrations
-applied before the CLI tracked them), `npx supabase db push --include-all`
-replays everything not in the remote history — review first with
-`--dry-run`, and never hand-edit remote schema ("never modify the remote
-database directly").
+The snapshot is written outside the repo, to
+`~/ppga-backups/auto/<timestamp>/`. The directory is mode `700`; each file is
+mode `600`. `manifest.json` records table row counts, byte sizes, and SHA-256
+checksums; `migrations.json` records applied history. Details and restore
+steps are in [`backup.md`](backup.md). Do one restore drill per term on a local
+Supabase stack, never against production.
 
-Drift can also surface as health `error` with a Postgres message about a
-missing column/table even though `/api/health` answers — fix by pushing the
-migration, not by patching the dashboard SQL console ad hoc.
+Record the snapshot path in the release note and verify it before changing
+production:
 
-## 4. `ppg-submissions` bucket (private) — one-time, verify every incident
+```bash
+snap=~/ppga-backups/auto/<timestamp>
 
-Practical-Mission uploads target the private bucket `ppg-submissions` with
-object paths `submissions/{learnerId}/{missionId}/{submissionId}` (the
-append-only design forbids updates/deletes; reads go through short-lived
-signed URLs — never public).
+# Directory 700, files 600
+stat -c '%a %n' "$snap"                          # expect 700
+find "$snap" -maxdepth 1 -type f -exec stat -c '%a %n' {} + | sort  # expect 600
 
-Two provisioning paths exist:
+# Row counts, migration count, sizes, and SHA-256 checksums
+python3 - "$snap" <<'PY'
+import hashlib, json, pathlib, sys
+snap = pathlib.Path(sys.argv[1])
+manifest = json.loads((snap / "manifest.json").read_text())
+bad = []
+for entry in manifest["files"]:
+    path = snap / entry["name"]
+    if not path.is_file():
+        bad.append(f"{entry['name']}: missing")
+        continue
+    if path.stat().st_size != entry["bytes"]:
+        bad.append(f"{entry['name']}: size mismatch")
+    if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
+        bad.append(f"{entry['name']}: sha256 mismatch")
+print("snapshot OK" if not bad else "\n".join(bad))
+raise SystemExit(1 if bad else 0)
+PY
+```
 
-1. **Migrations** — `supabase/migrations/20260926001000_practical_missions_submissions.sql`
-   creates the bucket idempotently (`insert into storage.buckets … on conflict
-   do nothing`) plus the three storage RLS policies, so a clean `db push` (§3)
-   provisions it.
-2. **Dashboard, if it is missing anyway** (push interrupted, or an older
-   project predates #13): Storage → New bucket → name `ppg-submissions`,
-   **private**. Then re-run §3 so the policies apply; policies only work
-   against the exact bucket id.
+Also inspect `manifest.json` for the expected table counts and
+`migrations.json` for the current migration count (52 before the Phase 2
+rollout).
 
-Verify both (SQL editor on the hosted project):
+### 4.2 Preflight invariants
+
+Run these read-only queries in the Supabase SQL editor or through the
+Management API `/database/query` endpoint. Record the before values in the PR
+or release note; section 7 compares after deploy.
+
+```sql
+-- Migration count and head (expect 52 before the Phase 2 rollout,
+-- latest version 20261223000200; no 20261224000100 row).
+select count(*) as migrations from supabase_migrations.schema_migrations;
+select version, name from supabase_migrations.schema_migrations
+ order by version desc limit 3;
+
+-- Data layer baseline.
+select ok from public.ppg_health limit 1;
+
+-- XP invariant: seeded completed learner 64110001 stays at 2300 total XP.
+-- Record lesson_read_rows so the post-deploy comparison proves no retroactive
+-- reading-claim backfill.
+select p.student_id,
+       coalesce(sum(x.amount), 0) as xp_total,
+       count(*) filter (where x.event_type = 'lesson_read') as lesson_read_rows
+  from public.ppg_profiles p
+  left join public.ppg_xp_ledger x on x.learner_id = p.id
+ where p.student_id = '64110001'
+ group by p.student_id;
+
+-- Profile role counts: record all rows; compare post-deploy.
+select role::text, count(*) as profiles
+  from public.ppg_profiles
+ group by role::text
+ order by role::text;
+
+-- Attendance baseline: sessions, records, and attendance XP ledger total.
+select
+  (select count(*) from public.ppg_attendance_sessions) as sessions,
+  (select count(*) from public.ppg_attendance_records) as records,
+  (select coalesce(sum(amount), 0) from public.ppg_xp_ledger
+    where event_type in ('attendance_present', 'attendance_early',
+                         'behavior_award', 'early_submission')) as attendance_xp;
+```
+
+### 4.3 Apply migration SQL via the Management API
+
+The pending badge migration contains plain `UPDATE` statements and has no
+`BEGIN`/`COMMIT` of its own. Confirm that before wrapping:
+
+```bash
+grep -niE '^[[:space:]]*(begin|commit);' \
+  supabase/migrations/20261224000100_badge_copy_cai.sql
+# expect no output
+```
+
+Wrap the file contents and its history insert in one transaction. `version` is
+the leading timestamp; `name` is the filename stem without `.sql` (matching
+existing rows in `schema_migrations` and `migrations.json`):
+
+```sql
+begin;
+-- paste the full contents of supabase/migrations/20261224000100_badge_copy_cai.sql
+insert into supabase_migrations.schema_migrations (version, name)
+values ('20261224000100', '20261224000100_badge_copy_cai');
+commit;
+```
+
+Send that combined SQL as one query to the same endpoint
+`scripts/backup-production.mjs` uses:
+`POST https://api.supabase.com/v1/projects/<ref>/database/query` with header
+`Authorization: Bearer <token>` and body `{"query": "<combined SQL>"}`. The
+token comes from `SUPABASE_ACCESS_TOKEN` or `~/.supabase/access-token`; never
+print it.
+
+```bash
+REF=<project-ref>
+MIGRATION_FILE=supabase/migrations/20261224000100_badge_copy_cai.sql
+VERSION=20261224000100
+NAME=20261224000100_badge_copy_cai
+
+python3 - "$REF" "$MIGRATION_FILE" "$VERSION" "$NAME" <<'PY'
+import json, os, pathlib, sys, urllib.request
+ref, path, version, name = sys.argv[1:5]
+body = pathlib.Path(path).read_text()
+sql = (
+    "begin;\n" + body +
+    "\ninsert into supabase_migrations.schema_migrations (version, name) "
+    f"values ('{version}', '{name}');\ncommit;\n"
+)
+token = os.environ.get("SUPABASE_ACCESS_TOKEN")
+if not token:
+    token = pathlib.Path.home().joinpath(".supabase", "access-token").read_text().strip()
+req = urllib.request.Request(
+    f"https://api.supabase.com/v1/projects/{ref}/database/query",
+    data=json.dumps({"query": sql}).encode(),
+    headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(req) as res:
+    print(res.status)
+    print(res.read().decode()[:500])
+PY
+```
+
+If a future migration file already contains its own `BEGIN`/`COMMIT`, do not
+nest a second transaction around it; apply its statements and the history
+insert in a single transaction instead. Never hand-edit remote schema outside
+the migration path.
+
+### 4.4 Verify migration count and database checks
+
+```sql
+-- Expect 53 after the Phase 2 rollout; head is 20261224000100_badge_copy_cai.
+select count(*) as migrations from supabase_migrations.schema_migrations;
+select version, name from supabase_migrations.schema_migrations
+ order by version desc limit 3;
+
+-- Phase 0/1/2 functions exist and are security definer.
+select p.proname, p.prosecdef
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public'
+   and p.proname in ('ppg_caller_role', 'ppg_session_state',
+                     'ppg_mark_lesson_read', 'ppg_save_attendance')
+ order by p.proname;
+
+-- SEC-02: direct profile update policy stays dropped.
+select count(*) as profiles_update_policy
+  from pg_policies
+ where schemaname = 'public'
+   and tablename = 'ppg_profiles'
+   and policyname = 'ppg_profiles_update'; -- expect 0
+
+-- Reward helpers stay service-role only (expect false, false).
+select has_function_privilege('anon',
+         'public.ppg_grant_xp(uuid,text,text,integer)', 'execute') as anon_grant,
+       has_function_privilege('authenticated',
+         'public.ppg_grant_xp(uuid,text,text,integer)', 'execute') as authenticated_grant;
+
+-- Badge copy landed (compare the text with the migration file).
+select badge_key, label_th, award_rule_th
+  from public.ppg_badge_types
+ where badge_key in ('module_01_mission', 'final_boss', 'course_complete')
+ order by badge_key;
+```
+
+If the remote history diverged, `npx supabase migration list --linked` shows
+`!=` or missing rows. Review with `npx supabase db push --dry-run` before any
+push; never replay blindly over production.
+
+### 4.5 Merge, deploy, verify
+
+1. Squash-merge the PR to `main`.
+2. Wait for the Vercel production deployment to reach Ready and confirm the
+   promoted commit.
+3. Run `scripts/verify-production.sh <ref>` and keep its output in the release
+   note (no secrets are printed).
+4. Run the owner-only checks in section 7.
+
+## 5. Storage buckets and slide gallery operations
+
+Hosted storage has two buckets with different exposure. Verify both:
+
+```sql
+select id, public from storage.buckets
+ where id in ('ppg-submissions', 'ppg-lesson-slides')
+ order by id;
+-- expect ppg-lesson-slides public = true, ppg-submissions public = false
+```
+
+### 5.1 `ppg-submissions` (private, legacy)
+
+The private bucket serves the archived practical-mission model (ADR-0005).
+No active learner flow uploads here and no practical entry point appears in
+the learner or teacher journey. Object paths use
+`submissions/{learnerId}/{missionId}/{submissionId}`; uploads/deletes are
+append-only by policy and reads go through short-lived signed URLs.
+
+Provisioning: `20260926001000_practical_missions_submissions.sql` creates the
+bucket idempotently and the storage RLS policies; `supabase/seed.sql` creates
+it for local `db reset`. Phase 0 QA (`20261222000200_phase0_qa_hardening.sql`)
+drops the direct `ppg_submissions` insert policy and rewrites the storage
+policies with `ppg_caller_role()`. Verify:
 
 ```sql
 select id, public from storage.buckets where id = 'ppg-submissions';
@@ -130,112 +443,237 @@ select id, public from storage.buckets where id = 'ppg-submissions';
 
 select policyname from pg_policies
  where schemaname = 'storage' and tablename = 'objects'
-   and policyname like 'ppg_submissions%';
--- expect three rows: ppg_submissions_write_own_prefix,
--- ppg_submissions_read, ppg_submissions_owner_delete_denied
+   and policyname like 'ppg_submissions%'
+ order by policyname;
+-- expect ppg_submissions_owner_delete_denied, ppg_submissions_read,
+-- ppg_submissions_write_own_prefix
 ```
 
-Functional proof (acceptance for #64): log in with a real learner account on
-production, submit a `.pptx` on a Practical Mission, see the pending state,
-then download it via the signed URL as teacher/admin. A 4xx/5xx on upload
-means the bucket or policies are missing (§4.2) or the session's role fails the
-path check (policies enforce `split_part(name,'/',2) = auth.uid()`).
+### 5.2 `ppg-lesson-slides` (public)
 
-## 5. Deploy & rollback
+The public `ppg-lesson-slides` bucket exists in production. Chapter slide
+images are exported WebP files uploaded out-of-band, not by a migration and
+not by `supabase/seed.sql`. Migrations only seed the catalog:
+`ppg_lesson_slides` (chapters 1-3 in `20261120000100_lesson_slide_galleries.sql`,
+chapters 4-9 in `20261220000200_lesson_slide_galleries_ch04_09.sql`) plus the
+authenticated read policy. `SlideGallery` builds public object URLs as
+`<NEXT_PUBLIC_SUP_URL>/storage/v1/object/public/ppg-lesson-slides/<storage_path>`.
 
-- **Normal deploy:** merge to `main` → Vercel auto-builds and promotes to
-  `ppga.vercel.app`. From a checkout: `vercel deploy --prod` (reads the
-  project link; token interactively or via `VERCEL_TOKEN`, never committed).
-- **Redeploy without new code** (e.g. after fixing an env var — required
-  because `NEXT_PUBLIC_*` bake at build time and server vars snapshot per
-  deployment): `vercel redeploy <full-deployment-id>` — use the *full* id from
-  `vercel ls` or the dashboard; truncated ids fail with "Can't find the
-  deployment".
-- **Rollback:** `vercel rollback` switches the production alias back to the
-  previous deployment (`vercel rollback <deployment-url>` for a specific one;
-  or the dashboard's deployment list → ⋯ → "Roll back to this deployment").
-  Rollback does not touch the database — if the code being rolled back predates
-  applied migrations, verify health after rolling.
-- **Restore a known-good build** (alias serving the wrong generation): find
-  the deployment by its commit sha in `vercel ls`, then
-  `vercel redeploy <full-deployment-id>` and confirm the alias updated.
+Known production state: existing objects serve `Cache-Control: private,
+no-cache`, and the Supabase image transforms endpoint returns 403 (not
+enabled). Re-uploading with the script below sets a long cache header on the
+objects; image transforms remain unavailable, so do not build UI or checks
+that depend on them.
 
-Serving the V3 redesign on the live URL additionally requires PR #57
-(#50–#56 branch) to be merged first — production on `main` is main-era by
-design until it lands (issue #64).
+Local `supabase db reset` has only the private `ppg-submissions` bucket and no
+slide files; the public slide bucket and objects are hosted out-of-band. Local
+gallery pages therefore show the empty or configuration error state unless
+objects are uploaded to a project.
 
-## 6. Known failure modes (all observed on this project)
+### 5.3 Re-upload slides and check delivery
 
-### 6.1 Supabase host unreachable — paused vs deleted vs stale ref
-
-`/api/health` answers `{"status":"error","detail":"TypeError: fetch failed"}`
-while the four variables are set. The server client cannot reach the project
-host. Signals (the script in §2 reports all three):
+Source files must live outside the repo. The upload script refuses any path
+inside the repo, including the owner content folder, and never edits it. Use a
+copy outside the repo as `<source-dir>`; layout mirrors `storage_path`
+(`<source-dir>/chapter-01/001.webp` uploads to `chapter-01/001.webp`).
 
 ```bash
-getent hosts <ref>.supabase.co    # or: python3 -c "import socket;socket.gethostbyname('<ref>.supabase.co')"
-curl -s "https://dns.google/resolve?name=<ref>.supabase.co&type=A" | head -c 400
+# 1) Plan only: no network calls, no credentials needed.
+node --env-file=.env.local scripts/upload-lesson-slides.mjs <source-dir> --dry-run
+
+# 2) Overwrite existing objects to refresh cacheControl (default max-age 31536000).
+node --env-file=.env.local scripts/upload-lesson-slides.mjs <source-dir> --upsert
+
+# 3) Verify public delivery with HEAD requests (no credentials; pass storage paths).
+NEXT_PUBLIC_SUP_URL=https://<ref>.supabase.co \
+  node scripts/check-slide-delivery.mjs chapter-01/01.webp chapter-01/02.webp
 ```
 
-- **NXDOMAIN** (`Status: 3`) on the project host while `supabase.co` itself
-  resolves — the 2026-10-19 state — means the subdomain is gone: a deleted and
-  purged project, a project renamed (new ref), or a stale ref in `SUP_URL`.
-  DNS is a heuristic, not proof — the **dashboard is authoritative**: the
-  organization's project list shows `Paused` (Restore button), a new ref, or no
-  project at all.
-- **Resolves but requests fail / dashboard shows `Paused`**: free-plan pause
-  usually keeps DNS alive. Pause → Restore from the dashboard (takes minutes),
-  then re-run §2.
-- **Project exists but `SUP_URL` points elsewhere**: copy the current ref from
-  the dashboard into §1's env procedure, redeploy.
-- Deleted/purged: create a new project, `link` + `db push` (§3), reseed
-  content, recreate the bucket path (§4), re-point all four variables (§1),
-  redeploy. Treat data loss as a separate owner decision — nothing here
-  restores a purged project's rows.
+The script reads service credentials from `SUPABASE_URL` (or
+`NEXT_PUBLIC_SUP_URL`) and `SUPABASE_SERVICE_ROLE_KEY` (or
+`SUP_SERVICE_ROLE_KEY`). `.env.local` stays uncommitted. `check-slide-delivery`
+passes only when each object answers HTTP 200 with an `image/*` content type
+and a `cache-control` max-age of at least 30 days. Before re-upload, the known
+`private, no-cache` headers fail this check.
 
-### 6.2 "Resource provisioning failed" (no build log, `builds: []`)
+Slide alt text is still generic (`alt_th`/`alt_en` describe chapter and slide
+number only). Meaningful alt text is pending owner content sign-off (D7).
+`/gallery` remains public pending D3.
 
-A Vercel platform-side failure, not a code failure (seen 2026-10-02, ≥5.4 h
-across 13 attempts including known-good production code). Diagnose by
-redeploying the last known-good deployment (§5). If a known-good commit fails
-identically, it is platform-side — `status.vercel.com` can read all-green
-because per-project capacity problems aren't listed. Retry periodically; only
-touch code once the failure follows a *specific* commit.
+## 6. Deploy, rollback, and region reality
 
-### 6.3 Raw unstyled HTML / "NEXT_PUBLIC_SUP_* missing" fallback
+- **Normal deploy:** squash-merge to `main`; Vercel builds and promotes to
+  `ppga.vercel.app`. From a checkout: `vercel deploy --prod` (token
+  interactive or `VERCEL_TOKEN`, never committed).
+- **Redeploy without new code:** `vercel redeploy <full-deployment-id>` after
+  an env change (`NEXT_PUBLIC_*` bake at build time; server values snapshot per
+  deployment). Use the full id from `vercel ls` or the dashboard.
+- **Rollback:** `vercel rollback` or `vercel rollback <deployment-url>` switches
+  the production alias to the previous deployment; the dashboard deployment
+  list has the same action. Rollback does not touch the database. Applied
+  migrations and their history rows stay in place; verify health and the
+  post-deploy checks after rolling back, and confirm old code tolerates the
+  applied schema/copy.
 
-The aliased build predates the variables landing on the Production scope
-(`NEXT_PUBLIC_*` bake at build time — history of #48). Re-set the variables
-(§1), then **redeploy** — a plain environment push is not enough. If a
-production build is old *and* pre-V3, §5's restore applies.
+### Rollback note template
 
-### 6.4 `ppg-submissions` missing on hosted environments
+Copy this into the PR or release note when rolling back:
 
-`supabase/seed.sql` provisions the bucket only for the local `db reset` flow;
-hosted projects rely on the migration insert (§4). Practical-Mission uploads
-fail without it — verify with §4's SQL after any project restore/creation.
+```text
+Rollback note
+- PR / commit(s) rolled back:
+- Previous production commit and Vercel deployment id:
+- Migrations applied in this release (version, filename stem):
+- Backup snapshot path:
+- Snapshot manifest verified (permissions 700/600, SHA-256 match):
+- Reason for rollback:
+- Code rollback action (vercel rollback target or dashboard action):
+- Database decision (leave applied schema/copy, or restore from snapshot with owner approval):
+- Data or research impact:
+- Post-rollback verification (scripts/verify-production.sh <ref>, /api/health, /login, role doors, invariants):
+- Owner approval, name and time:
+```
 
-## 7. Incident 2026-10-19 — owner restore checklist
+### D6 region reality
 
-External input required (owner credentials); ordered, with expected results:
+`preferredRegion = 'sin1'` is set in `app/layout.tsx` and
+`app/api/health/route.ts`. The Vercel project is on the Hobby plan, which
+ignores `preferredRegion`; functions run in `iad1`. Expect `x-vercel-id` to end
+in `::iad1` (for example `sin1::iad1`). Read-only probe:
 
-1. Supabase dashboard → confirm the production project's fate (paused / new ref
-   / deleted) — §6.1 decides the path. If paused: Restore; if gone: create a
-   project and note the ref.
-2. `vercel env ls production` → all four names (§1). Re-add/update values from
-   the dashboard's API settings (anon + service-role keys) per §1's secret rule;
-   if the ref changed, **all four** values change.
-3. `npx supabase link --project-ref <ref>` then
-   `npx supabase migration list --linked` → all repo migrations applied, no drift (§3);
-   `npx supabase db push` if not.
-4. SQL editor: `select ok from ppg_health limit 1;` → one row. (If the project
-   was recreated, also re-seed content — §6.1.)
-5. Bucket + policies check — §4.
-6. `vercel redeploy <full-deployment-id>` (env vars snapshotted; §5).
-7. `scripts/verify-production.sh <ref>` → expect `{"status":"ok", ...}`,
-   styled prefixless Thai routes, NXDOMAIN gone.
-8. Real submission round-trip — §4's functional proof.
-9. V3 on the live URL only after PR #57 merges to `main` (§5); until then
-   production serves the main-era build by design.
-10. Update this runbook's §1 ref table when the ref is reconfirmed; comment
-    verification results (statuses only, never values) on issue #64.
+```bash
+curl -sS -D - -o /dev/null \
+  -w 'TTFB=%{time_starttransfer}s TOTAL=%{time_total}s\n' \
+  https://ppga.vercel.app/login \
+  | grep -iE '^(x-vercel-id:|cache-control:|TTFB=)'
+```
+
+Record the header and TTFB with the date in the release note. Do not claim
+region optimization while the value is `iad1`. Changing the plan or accepting
+`iad1` latency is owner decision D6 (pending).
+
+## 7. Post-deploy checks
+
+Run after every production deployment. Record pass/fail with the deployment
+commit and timestamp in the release note; update
+`docs/testing/production-test-results.md`.
+
+1. **Automated public probe:** `scripts/verify-production.sh <ref>` exits 0.
+2. **Migration state:** `npx supabase migration list --linked` shows all repo
+   migrations applied with no drift; after the Phase 2 rollout expect 53 and
+   history head `20261224000100_badge_copy_cai`. Re-run the section 4.4
+   checks.
+3. **Key routes:** `/login` renders in Thai; `/` redirects anonymous callers to
+   `/login`; `/api/health` returns `status: ok` with `no-store`; signed-in
+   learner reaches `/` and `/course`; `/health` requires a session and renders
+   Thai status; `/gallery` is still public until D3 is decided.
+4. **Security headers:** `/login` and `/api/health` carry CSP with
+   `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
+   `X-Frame-Options: DENY`, `Referrer-Policy:
+   strict-origin-when-cross-origin`, `Permissions-Policy`, and no
+   `x-powered-by`. The script checks these; spot-check an authenticated page
+   in browser devtools without pasting cookies or headers containing secrets
+   into tickets.
+5. **Role doors:** anonymous `/course`, `/teacher/attendance`, and
+   `/Admin/users` redirect to `/login`. A learner hitting `/admin/*` is
+   redirected to `/`; a teacher cannot open `/admin/users`, `/admin/audit`, or
+   `/admin/publication` but can reach `/admin/export` and
+   `/admin/provisioning`; an admin can reach all admin surfaces. Learner,
+   teacher, and admin nav item sets match the shipped Phase 1 sets.
+6. **Static metadata and 404:** `/icon.svg`, `/robots.txt`, `/sitemap.xml`,
+   and `/manifest.webmanifest` return 200; robots and sitemap contain no `/th`
+   or `/en` links; `/foo.txt` returns 404 with the Thai not-found page.
+   Cross-site export requests (`Sec-Fetch-Site: cross-site` to
+   `/api/export/research?format=csv` and `/api/export/pdf`) return 403
+   `origin_not_allowed`.
+7. **XP invariant:** re-run the `64110001` query from section 4.2; expect
+   `xp_total = 2300` and no new `lesson_read` rows for the completed learner.
+8. **Profile role counts and attendance baseline:** re-run the two queries from
+   section 4.2 and compare with preflight. Role counts must not change because
+   of a release. Attendance sessions, records, and attendance XP ledger total
+   must equal the preflight baseline unless the release explicitly changed
+   attendance data (it should not).
+9. **Slide delivery:** if slide objects were re-uploaded, run
+   `node scripts/check-slide-delivery.mjs <base-url> <storage/path>...` and
+   confirm long cache headers. Otherwise record that production objects still
+   serve `private, no-cache` and image transforms are 403.
+10. **Vercel and Supabase logs:** review the Vercel deployment/build log and
+    runtime logs for function errors, plus Supabase Auth, PostgREST, and
+    Storage logs for unexpected 4xx/5xx bursts or denied-write attempts.
+    Expected auth throttle responses (`429`) only appear after repeated failed
+    sign-ins. Never copy tokens, cookies, or raw SQL errors into tickets.
+
+## 8. Known failure modes
+
+### 8.1 Supabase host unreachable: paused vs deleted vs stale ref
+
+`/api/health` answers `{"status":"error","detail":"fetch failed"}` while the
+four variables are set. Probe DNS read-only:
+
+```bash
+getent hosts <ref>.supabase.co
+curl -sS "https://dns.google/resolve?name=<ref>.supabase.co&type=A" | head -c 400
+```
+
+NXDOMAIN (`Status: 3`) while `supabase.co` resolves means the subdomain is
+gone: deleted/purged project, renamed project (new ref), or stale `SUP_URL`.
+DNS is only a heuristic; the Supabase dashboard is authoritative. If the
+dashboard shows `Paused`, restore it and re-run section 3. If the project was
+deleted, create a new project, apply all migrations in order (section 4), seed
+content, recreate both storage buckets and upload slides (section 5), re-point
+all four variables, and redeploy. Data loss from a purged project is a
+separate owner decision; backups must be restored from a verified snapshot
+(see [`backup.md`](backup.md)).
+
+### 8.2 "Resource provisioning failed" (no build log, `builds: []`)
+
+A Vercel platform-side failure, not a code failure. Diagnose by redeploying the
+last known-good deployment (section 6). If a known-good commit fails the same
+way, wait and retry; only touch code when the failure follows a specific
+commit. `status.vercel.com` can be all-green while a project is capacity
+constrained.
+
+### 8.3 Raw unstyled HTML or build-time env fallback
+
+The promoted build predates the Production env variables (`NEXT_PUBLIC_*` bake
+at build time). Re-set variables (section 1), then redeploy; an env push alone
+is not enough.
+
+### 8.4 Storage buckets missing on hosted environments
+
+`supabase/seed.sql` provisions only the private `ppg-submissions` bucket for
+local `db reset`. Hosted `ppg-submissions` relies on the migration insert.
+`ppg-lesson-slides` is created out-of-band in the Supabase dashboard, and its
+files are uploaded out-of-band with `scripts/upload-lesson-slides.mjs`.
+Missing slide objects surface as gallery error/retry states, not missing
+catalog rows.
+
+## 9. Recovery checklist (owner credentials required)
+
+Use this after a project restore, a region/host migration, or a major
+incident. Ordered steps with expected results:
+
+1. Supabase dashboard: confirm the production project state (paused, new ref,
+   or deleted) and decide the path in section 8.1. Record the project ref.
+2. `vercel env ls production`: all four required names present (names only,
+   never values). Re-set values from the dashboard per section 1 if the ref
+   changed; all four values change with the ref.
+3. `npx supabase link --project-ref <ref>`, then
+   `npx supabase migration list --linked`: all repo migrations applied, no
+   drift. Apply missing migrations through the section 4 sequence, starting
+   with a fresh backup if production is reachable.
+4. SQL editor: `select ok from ppg_health limit 1;` returns one row. If the
+   project was recreated, re-seed content from migrations and perform a restore
+   from the latest verified snapshot when needed.
+5. Buckets and policies check (section 5): `ppg-submissions` private, bucket
+   policies present; `ppg-lesson-slides` public with objects uploaded.
+6. `vercel redeploy <full-deployment-id>` if env values changed (section 6).
+7. `scripts/verify-production.sh <ref>` passes; confirm legacy `/th` and `/en`
+   redirects reach the prefixless Thai login and security headers are present.
+8. Signed-in smoke check: learner reaches the chapter loop (pre-test, course,
+   lesson, mission, post-test); staff role doors behave as in section 7.
+9. Re-check `64110001` XP invariant, profile role counts, and attendance
+   baseline against the latest backup/expected values.
+10. Update this runbook's baseline table when the ref or production commit is
+    reconfirmed. Record statuses only, never secret values, on the relevant
+    issue or release note.

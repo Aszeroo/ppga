@@ -1,0 +1,154 @@
+# Release checklist (per remediation PR)
+
+Use this template for every remediation PR that reaches production. Copy it
+into the PR description or release note and fill each field. Do not mark a box
+until the result is recorded.
+
+## Release identity
+
+| Field | Value |
+|---|---|
+| PR / issue | |
+| Branch / commit | |
+| Owner / preparer | |
+| Target deploy date | |
+| Production commit before | |
+| Production migrations before | |
+| Production commit after | |
+| Production migrations after | |
+| Backup snapshot path | |
+| Snapshot manifest verified (mode 700/600, SHA-256) | |
+
+## Scope and decisions
+
+- What changes for users (Thai copy, routes, role doors, APIs, storage,
+  performance):
+- What changes in the database (migration filenames):
+- What is explicitly out of scope:
+- Decisions affected (D1-D9, see `docs/operations/decisions-signoff.md`):
+- Owner approval required before rollout? (yes/no, decision IDs):
+- Env variable names touched (names only, never values):
+
+## Pre-merge verification
+
+Run locally on the branch and record the result. Commands below are the
+repo's documented gates.
+
+| Gate | Command | Result |
+|---|---|---|
+| Typecheck | `npm run typecheck` | |
+| Lint | `npm run lint` | |
+| Content validation (content migrations or copy changes) | `npm run validate:content` (or `npm run validate:content -- --mode live` with local Supabase) | |
+| Production build | `npm run build` | |
+| Unit and component tests | `npm run test` (or targeted Vitest run) | |
+| Seam tests (local Supabase with `SUP_*` env) | `npm run test` with local stack; record known stale failures separately | |
+| E2E critical journey | `supabase start`, write local `.env.local`, `supabase db reset`, `npm run build`, `npx playwright test --reporter=line` | |
+| Local runtime spot checks | security headers, no `x-powered-by`, cross-site export 403, no prefetch RSC wave on `/course`, Thai 404, `/api/health` | |
+| Secret hygiene | `git status --short`; no `.env*` staged, no secret values in diff or logs | |
+
+Known baseline note (2026-12-21): the full local seam suite has 6 pre-existing
+stale failures (`test/seam/lessonSteps.test.ts` 5, `test/seam/archivedAccess.test.ts`
+1); record any new failure by file and test. Unit/component suite was reported
+at about 97 files and 612+ tests passing; e2e baseline was 24 passed before the
+Phase 2 changes and must be re-run after them. Include build output showing the
+static metadata routes (`/icon.svg`, `/manifest.webmanifest`, `/robots.txt`,
+`/sitemap.xml`) when a release touches them.
+
+## Backup, migrations, and invariants
+
+### Backup
+
+- [ ] `npm run backup` completed (or `node scripts/backup-production.mjs <ref>`)
+- [ ] Snapshot path recorded above (outside repo, `~/ppga-backups/auto/<timestamp>/`)
+- [ ] Directory mode `700`, files mode `600`
+- [ ] `manifest.json` file sizes and SHA-256 verified; row counts and
+      `migrations.json` count reviewed
+- [ ] Restore drill current for the term (see `docs/operations/backup.md`)
+
+### Migrations
+
+| Version | Filename stem | History row inserted | Verified |
+|---|---|---|---|
+| | | | |
+| | | | |
+
+- [ ] Pre-apply count and head recorded (production before: 52 migrations,
+      head `20261223000200_lesson_read_completion_gate.sql` as of 2026-12-21)
+- [ ] Migration SQL applied through the Management API in one transaction,
+      wrapped `BEGIN` ... `INSERT INTO supabase_migrations.schema_migrations
+      (version, name)` ... `COMMIT`
+- [ ] Post-apply count and head match the repo migration count (53 at repo head
+      `20261224000100_badge_copy_cai.sql` after Phase 2 rollout)
+- [ ] Database checks recorded (security-definer functions, dropped direct
+      write policies, answer-key/reward grants, copy rows)
+
+### Invariants before and after
+
+Record exact values. Use the queries in `docs/operations/runbook.md` section
+4.2.
+
+| Invariant | Before | After | Match |
+|---|---|---|---|
+| Migration count/head | | | |
+| `64110001` XP total (expect 2300) | | | |
+| `64110001` `lesson_read` ledger rows | | | |
+| Profile role counts (learner/teacher/admin) | | | |
+| Attendance sessions / records / attendance XP | | | |
+| `/api/health` status | | | |
+
+## Deploy verification
+
+- [ ] PR squash-merged to `main`
+- [ ] Vercel production deployment Ready; promoted commit matches the PR
+- [ ] `scripts/verify-production.sh <ref>` exits 0 (health, headers, legacy
+      redirects, metadata 200, `/foo.txt` 404, cross-site export 403, anonymous
+      protected-route redirects, DNS, region/TTFB printout)
+- [ ] `npx supabase migration list --linked` shows no drift
+- [ ] Key routes checked: `/login`, `/`, `/course`, `/health` (signed in),
+      `/api/health`, `/gallery` exposure per D3
+- [ ] Role doors checked: learner, teacher, admin path rules and nav sets
+- [ ] Static metadata/404 and security headers checked (public script plus
+      authenticated page spot-check)
+- [ ] Slide delivery checked if slides were re-uploaded
+      (`node scripts/check-slide-delivery.mjs ...`)
+- [ ] Vercel deployment/runtime logs reviewed; Supabase Auth/PostgREST/Storage
+      logs reviewed; no unexpected error burst
+- [ ] TTFB and `x-vercel-id` recorded (expect `iad1` on Hobby; no region
+      optimization claimed while `iad1`, D6 pending)
+- [ ] Results appended to `docs/testing/production-test-results.md`
+
+## Rollback note
+
+Fill this before rollout so a rollback is a copy-and-run step. See
+`docs/operations/runbook.md` section 6.
+
+```text
+Rollback note
+- PR / commit(s) rolled back:
+- Previous production commit and Vercel deployment id:
+- Migrations applied in this release (version, filename stem):
+- Backup snapshot path:
+- Snapshot manifest verified (permissions 700/600, SHA-256 match):
+- Reason for rollback:
+- Code rollback action (vercel rollback target or dashboard action):
+- Database decision (leave applied schema/copy, or restore from snapshot with owner approval):
+- Data or research impact:
+- Post-rollback verification (scripts/verify-production.sh <ref>, /api/health, /login, role doors, invariants):
+- Owner approval, name and time:
+```
+
+Rollback reminder: Vercel rollback does not touch the database. Applied
+migrations and history rows stay; never delete migration history or hand-edit
+remote schema to mimic a rollback.
+
+## Owner sign-off
+
+No release is approved until the owner records name, role, decision, and date.
+Placeholders below are intentionally blank; never pre-fill an approval.
+
+| Item | Owner name | Role | Decision | Date | Notes |
+|---|---|---|---|---|---|
+| Scope and decisions | | | pending | | |
+| Backup and migration window | | | pending | | |
+| Rollout / rollback readiness | | | pending | | |
+| Post-deploy result | | | pending | | |
