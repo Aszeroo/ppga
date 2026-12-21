@@ -194,6 +194,23 @@
   color: var(--ppg-ink);
 }
 
+.ppg-attendance-locked {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ppg-muted);
+  white-space: nowrap;
+}
+
+.ppg-attendance-select:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+
+.ppg-attendance-award-note {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 .ppg-attendance-select {
   width: auto;
   min-height: 2.75rem;

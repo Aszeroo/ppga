@@ -225,6 +225,44 @@ a.ppg-work-card:focus-visible {
  * every card keeps long Thai names and status strings wrapping instead of
  * forcing a horizontal scrollbar. Tokens only (the V3 pastel/pixel family).
  */
+.ppg-progress-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ppg-space-3);
+  align-items: end;
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .ppg-progress-toolbar {
+    grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ppg-progress-search,
+.ppg-progress-select {
+  min-width: 0;
+}
+
+.ppg-progress-count {
+  margin: 0;
+  font-family: var(--font-ppg-body);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ppg-muted);
+}
+
+.ppg-progress-detail-state {
+  margin: 0;
+}
+
+.ppg-progress-detail-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ppg-space-3);
+}
+
 .ppg-teacher-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -76,6 +76,7 @@ const CLIENT_MESSAGE_NAMESPACES = [
   'lessonPlayer',
   'slides',
   'attendance',
+  'teacherProgress',
 ] as const
 
 export default async function LocaleLayout({
