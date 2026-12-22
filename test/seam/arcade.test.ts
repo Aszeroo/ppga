@@ -44,15 +44,29 @@ const GAME = {
 } as const
 
 const CORRECT = {
-  textDoctor: { '1': 'b', '2': 'b', '3': 'b', '4': 'a', '5': 'a', '6': 'a' },
-  chartMatch: { '1': 'a', '2': 'a', '3': 'a', '4': 'b', '5': 'a', '6': 'c' },
+  textDoctor: {
+    '1': 'z1=c|z2=e',
+    '2': 'z1=b|z2=c',
+    '3': 'z1=c|z2=e',
+    '4': 'z1=b|z2=d',
+    '5': 'z1=a|z2=c',
+    '6': 'z1=a|z2=c',
+  },
+  chartMatch: {
+    '1': 'type=line|elements=axis_titles+title',
+    '2': 'type=pie|elements=legend+title',
+    '3': 'type=column|elements=data_labels+title',
+    '4': 'type=scatter|elements=axis_titles+title',
+    '5': 'type=line|elements=',
+    '6': 'type=pie|elements=data_labels+legend+title',
+  },
   timingDirector: {
-    '1': 'a,b,c,d,e',
-    '2': 'a,b,c,d,e,f',
-    '3': 'a,b,c,d,e,f',
-    '4': 'a,b,c,d,e',
-    '5': 'a,b,c,d,e',
-    '6': 'a,b,c,d,e,f,g',
+    '1': 's1=fade_in|s2=pulse|s3=exit_zoom',
+    '2': 's1=uniform_transition|s2=auto_after_3s|s3=slide_show_test',
+    '3': 's1=custom_path|s2=trigger|s3=edit_points',
+    '4': 's1=chart_by_series|s2=chart_split|s3=animation_pane',
+    '5': 's1=smartart_wipe|s2=one_by_one|s3=by_level',
+    '6': 's1=insert_audio|s2=loop_sound|s3=insert_online_video',
   },
 } as const
 
@@ -207,57 +221,181 @@ test(
            OR length(btrim(explanation_th)) = 0;
       SELECT 'payload_key_leak=' || count(*) FROM public.ppg_game_items
         WHERE payload::text ~* 'check_answer_key|answer_key|explanation_th|is_correct';
-      SELECT 'bad_slide_doctor=' || count(*) FROM public.ppg_game_items i
+      SELECT 'bad_slide_clinic=' || count(*) FROM public.ppg_game_items i
        JOIN public.ppg_games g ON g.game_key = i.game_key
-       WHERE g.template = 'slide_doctor' AND NOT (
-         jsonb_typeof(i.payload -> 'slide') = 'object'
+       WHERE g.template = 'slide_clinic' AND NOT (
+         i.payload ->> 'kind' = 'slide_clinic'
+         AND jsonb_typeof(i.payload -> 'slide') = 'object'
          AND length(coalesce(i.payload -> 'slide' ->> 'title_th', '')) > 0
          AND jsonb_typeof(i.payload -> 'slide' -> 'lines') = 'array'
-         AND jsonb_array_length(i.payload -> 'slide' -> 'lines') > 0
-         AND jsonb_typeof(i.payload -> 'options') = 'array'
-         AND jsonb_array_length(i.payload -> 'options') >= 2
-         AND EXISTS (
-           SELECT 1 FROM jsonb_array_elements(i.payload -> 'options') o
-            WHERE o ->> 'key' = i.check_answer_key
-              AND length(coalesce(o ->> 'text_th', '')) > 0
+         AND jsonb_array_length(i.payload -> 'slide' -> 'lines') BETWEEN 1 AND 20
+         AND jsonb_typeof(i.payload -> 'zones') = 'array'
+         AND jsonb_array_length(i.payload -> 'zones') = 2
+         AND jsonb_typeof(i.payload -> 'tools') = 'array'
+         AND jsonb_array_length(i.payload -> 'tools') BETWEEN 4 AND 5
+         AND i.check_answer_key ~ '^z[1-9][0-9]*=[a-z0-9_]+([|]z[1-9][0-9]*=[a-z0-9_]+)*$'
+         AND i.check_answer_key = (
+           SELECT string_agg(tok, '|' ORDER BY split_part(tok, '=', 1))
+             FROM unnest(string_to_array(i.check_answer_key, '|')) tok
+         )
+         AND (
+           SELECT array_agg(z ->> 'key' ORDER BY z ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'zones') z
+             WHERE (z ->> 'key') ~ '^z[1-9][0-9]*$'
+               AND length(coalesce(z ->> 'label_th', '')) > 0
+         ) = (
+           SELECT array_agg(split_part(tok, '=', 1) ORDER BY split_part(tok, '=', 1))
+             FROM unnest(string_to_array(i.check_answer_key, '|')) tok
+         )
+         AND (
+           SELECT count(DISTINCT z ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'zones') z
+         ) = 2
+         AND (
+           SELECT count(DISTINCT t ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'tools') t
+         ) = jsonb_array_length(i.payload -> 'tools')
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'tools') t
+             WHERE (t ->> 'key') ~ '^[a-z0-9_]+$'
+               AND length(coalesce(t ->> 'label_th', '')) > 0
+         ) = jsonb_array_length(i.payload -> 'tools')
+         AND NOT EXISTS (
+           SELECT 1
+             FROM unnest(string_to_array(i.check_answer_key, '|')) tok
+             WHERE split_part(tok, '=', 2) NOT IN (
+               SELECT t ->> 'key' FROM jsonb_array_elements(i.payload -> 'tools') t
+             )
          )
        );
-      SELECT 'bad_quick_match=' || count(*) FROM public.ppg_game_items i
+      SELECT 'bad_chart_lab=' || count(*) FROM public.ppg_game_items i
        JOIN public.ppg_games g ON g.game_key = i.game_key
-       WHERE g.template = 'quick_match' AND NOT (
-         jsonb_typeof(i.payload -> 'options') = 'array'
-         AND jsonb_array_length(i.payload -> 'options') >= 2
-         AND EXISTS (
-           SELECT 1 FROM jsonb_array_elements(i.payload -> 'options') o
-            WHERE o ->> 'key' = i.check_answer_key
-              AND length(coalesce(o ->> 'text_th', '')) > 0
-         )
-       );
-      SELECT 'bad_order_up=' || count(*) FROM public.ppg_game_items i
-       JOIN public.ppg_games g ON g.game_key = i.game_key
-       WHERE g.template = 'order_up' AND NOT (
-         i.check_answer_key !~ '[[:space:]]'
-         AND jsonb_typeof(i.payload -> 'cards') = 'array'
-         AND jsonb_array_length(i.payload -> 'cards') >= 4
+       WHERE g.template = 'chart_lab' AND NOT (
+         i.payload ->> 'kind' = 'chart_lab'
+         AND length(coalesce(i.payload ->> 'story_th', '')) > 0
+         AND jsonb_typeof(i.payload -> 'data') = 'object'
+         AND jsonb_typeof(i.payload -> 'data' -> 'labels') = 'array'
+         AND jsonb_typeof(i.payload -> 'data' -> 'values') = 'array'
+         AND jsonb_array_length(i.payload -> 'data' -> 'labels') =
+             jsonb_array_length(i.payload -> 'data' -> 'values')
+         AND jsonb_array_length(i.payload -> 'data' -> 'labels') > 0
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'data' -> 'labels') l
+             WHERE length(coalesce(l #>> '{}', '')) > 0
+         ) = jsonb_array_length(i.payload -> 'data' -> 'labels')
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'data' -> 'values') v
+             WHERE jsonb_typeof(v) = 'number'
+         ) = jsonb_array_length(i.payload -> 'data' -> 'values')
          AND (
            SELECT array_agg(o ->> 'key' ORDER BY o ->> 'key')
-             FROM jsonb_array_elements(i.payload -> 'cards') o
-         ) = (
-           SELECT array_agg(x ORDER BY x)
-             FROM unnest(string_to_array(i.check_answer_key, ',')) x
+             FROM jsonb_array_elements(i.payload -> 'chartOptions') o
+         ) = ARRAY['column', 'line', 'pie', 'scatter']
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'chartOptions') o
+             WHERE length(coalesce(o ->> 'label_th', '')) > 0
+         ) = 4
+         AND (
+           SELECT array_agg(o ->> 'key' ORDER BY o ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'elementOptions') o
+         ) = ARRAY['axis_titles', 'data_labels', 'legend', 'title']
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'elementOptions') o
+             WHERE length(coalesce(o ->> 'label_th', '')) > 0
+         ) = 4
+         AND i.check_answer_key ~ '^type=[a-z0-9_]+[|]elements=([a-z0-9_]+([+][a-z0-9_]+)*)?$'
+         AND substring(i.check_answer_key from '^type=([a-z0-9_]+)[|]elements=') IN (
+           SELECT o ->> 'key' FROM jsonb_array_elements(i.payload -> 'chartOptions') o
          )
          AND (
-           SELECT count(*) FROM jsonb_array_elements(i.payload -> 'cards') o
+           CASE WHEN split_part(i.check_answer_key, 'elements=', 2) = ''
+                THEN ARRAY[]::text[]
+                ELSE string_to_array(split_part(i.check_answer_key, 'elements=', 2), '+')
+           END
          ) = (
-           SELECT count(DISTINCT o ->> 'key') FROM jsonb_array_elements(i.payload -> 'cards') o
+           SELECT coalesce(array_agg(x ORDER BY x), ARRAY[]::text[])
+             FROM (
+               SELECT DISTINCT x
+                 FROM unnest(
+                   CASE WHEN split_part(i.check_answer_key, 'elements=', 2) = ''
+                        THEN ARRAY[]::text[]
+                        ELSE string_to_array(split_part(i.check_answer_key, 'elements=', 2), '+')
+                   END
+                 ) x
+             ) d
+         )
+         AND NOT EXISTS (
+           SELECT 1
+             FROM unnest(
+               CASE WHEN split_part(i.check_answer_key, 'elements=', 2) = ''
+                    THEN ARRAY[]::text[]
+                    ELSE string_to_array(split_part(i.check_answer_key, 'elements=', 2), '+')
+               END
+             ) x
+             WHERE x NOT IN (
+               SELECT o ->> 'key' FROM jsonb_array_elements(i.payload -> 'elementOptions') o
+             )
+         )
+       );
+      SELECT 'bad_stage_cue=' || count(*) FROM public.ppg_game_items i
+       JOIN public.ppg_games g ON g.game_key = i.game_key
+       WHERE g.template = 'stage_cue' AND NOT (
+         i.payload ->> 'kind' = 'stage_cue'
+         AND jsonb_typeof(i.payload -> 'scene') = 'object'
+         AND length(coalesce(i.payload -> 'scene' ->> 'title_th', '')) > 0
+         AND jsonb_typeof(i.payload -> 'scene' -> 'objects') = 'array'
+         AND jsonb_array_length(i.payload -> 'scene' -> 'objects') > 0
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'scene' -> 'objects') o
+             WHERE (o ->> 'key') ~ '^[a-z0-9_]+$'
+               AND length(coalesce(o ->> 'label_th', '')) > 0
+         ) = jsonb_array_length(i.payload -> 'scene' -> 'objects')
+         AND (
+           SELECT count(DISTINCT o ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'scene' -> 'objects') o
+         ) = jsonb_array_length(i.payload -> 'scene' -> 'objects')
+         AND jsonb_typeof(i.payload -> 'slots') = 'array'
+         AND jsonb_array_length(i.payload -> 'slots') = 3
+         AND (
+           SELECT array_agg(s ->> 'key' ORDER BY s ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'slots') s
+             WHERE (s ->> 'key') ~ '^s[1-9][0-9]*$'
+               AND length(coalesce(s ->> 'label_th', '')) > 0
+         ) = ARRAY['s1', 's2', 's3']
+         AND jsonb_typeof(i.payload -> 'cueOptions') = 'array'
+         AND jsonb_array_length(i.payload -> 'cueOptions') BETWEEN 4 AND 5
+         AND (
+           SELECT count(DISTINCT c ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'cueOptions') c
+         ) = jsonb_array_length(i.payload -> 'cueOptions')
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'cueOptions') c
+             WHERE (c ->> 'key') ~ '^[a-z0-9_]+$'
+               AND length(coalesce(c ->> 'label_th', '')) > 0
+               AND (c ->> 'effect') IN ('fade', 'slide', 'zoom', 'pop', 'pulse', 'exit')
+         ) = jsonb_array_length(i.payload -> 'cueOptions')
+         AND i.check_answer_key ~ '^s[1-9][0-9]*=[a-z0-9_]+([|]s[1-9][0-9]*=[a-z0-9_]+)*$'
+         AND i.check_answer_key = (
+           SELECT string_agg(tok, '|' ORDER BY split_part(tok, '=', 1))
+             FROM unnest(string_to_array(i.check_answer_key, '|')) tok
          )
          AND (
-           SELECT string_agg(o ->> 'key', ',' ORDER BY ord)
-             FROM jsonb_array_elements(i.payload -> 'cards') WITH ORDINALITY AS t(o, ord)
-         ) <> i.check_answer_key
-         AND EXISTS (
-           SELECT 1 FROM jsonb_array_elements(i.payload -> 'cards') o
-            WHERE length(coalesce(o ->> 'text_th', '')) > 0
+           SELECT array_agg(split_part(tok, '=', 1) ORDER BY split_part(tok, '=', 1))
+             FROM unnest(string_to_array(i.check_answer_key, '|')) tok
+         ) = ARRAY['s1', 's2', 's3']
+         AND NOT EXISTS (
+           SELECT 1
+             FROM unnest(string_to_array(i.check_answer_key, '|')) tok
+             WHERE split_part(tok, '=', 2) NOT IN (
+               SELECT c ->> 'key' FROM jsonb_array_elements(i.payload -> 'cueOptions') c
+             )
          )
        );
       SELECT 'seed_markers=' || count(*) FROM public.ppg_game_items
@@ -267,16 +405,16 @@ test(
     `)
     expect(lineValue(out, 'games')).toBe('3')
     expect(lineValue(out, 'game_keys')).toBe(
-      'chapter-04-text-doctor:slide_doctor:chapter-04,chapter-06-chart-match:quick_match:chapter-06,chapter-08-timing-director:order_up:chapter-08',
+      'chapter-04-text-doctor:slide_clinic:chapter-04,chapter-06-chart-match:chart_lab:chapter-06,chapter-08-timing-director:stage_cue:chapter-08',
     )
     expect(lineValue(out, 'items')).toBe('18')
     expect(lineValue(out, 'bad_counts')).toBe('0')
     expect(lineValue(out, 'empty_copy')).toBe('0')
     expect(lineValue(out, 'empty_items')).toBe('0')
     expect(lineValue(out, 'payload_key_leak')).toBe('0')
-    expect(lineValue(out, 'bad_slide_doctor')).toBe('0')
-    expect(lineValue(out, 'bad_quick_match')).toBe('0')
-    expect(lineValue(out, 'bad_order_up')).toBe('0')
+    expect(lineValue(out, 'bad_slide_clinic')).toBe('0')
+    expect(lineValue(out, 'bad_chart_lab')).toBe('0')
+    expect(lineValue(out, 'bad_stage_cue')).toBe('0')
     expect(lineValue(out, 'seed_markers')).toBe('0')
   },
 )
@@ -318,9 +456,14 @@ test(
       expect(payload).not.toContain('is_correct')
     }
     expect(td).toContain('"slide"')
-    expect(td).toContain('"options"')
-    expect(cm).toContain('"options"')
-    expect(tdr).toContain('"cards"')
+    expect(td).toContain('"zones"')
+    expect(td).toContain('"tools"')
+    expect(cm).toContain('"data"')
+    expect(cm).toContain('"chartOptions"')
+    expect(cm).toContain('"elementOptions"')
+    expect(tdr).toContain('"scene"')
+    expect(tdr).toContain('"slots"')
+    expect(tdr).toContain('"cueOptions"')
     expect(td).toContain('"order_index": 1')
     expect(td).toContain('"prompt_th"')
     expect(out).toContain('permission denied for table ppg_game_items')
@@ -330,22 +473,22 @@ test(
 )
 
 test(
-  'Server scoring: pass boundary 600, stars, accuracy, longest streak, personal best, order_up, tamper rejection',
+  'Server scoring: pass boundary 600, stars, accuracy, longest streak, personal best, template syntax, tamper rejection',
   { skip: !hasLocalStack },
   () => {
     const out = sql(`
       BEGIN;
         ${gateOpen(ids.learner2)}
         ${asRole('learner', ids.learner2)}
-        ${submit('chart_wrong', GAME.chartMatch, { '1': 'b', '2': 'b', '3': 'b', '4': 'a', '5': 'b', '6': 'a' })}
-        ${submit('chart_600', GAME.chartMatch, { '1': 'a', '2': 'a', '3': 'a', '4': 'a', '5': 'b', '6': 'a' })}
-        ${submit('chart_867', GAME.chartMatch, { '1': 'b', '2': 'a', '3': 'a', '4': 'b', '5': 'a', '6': 'c' })}
-        ${submit('chart_streak1', GAME.chartMatch, { '1': 'a', '2': 'b', '3': 'a', '4': 'a', '5': 'a', '6': 'a' })}
+        ${submit('chart_wrong', GAME.chartMatch, { '1': 'type=column|elements=', '2': 'type=column|elements=', '3': 'type=column|elements=', '4': 'type=column|elements=', '5': 'type=column|elements=', '6': 'type=column|elements=' })}
+        ${submit('chart_600', GAME.chartMatch, { '1': CORRECT.chartMatch['1'], '2': CORRECT.chartMatch['2'], '3': CORRECT.chartMatch['3'], '4': 'type=column|elements=', '5': 'type=column|elements=', '6': 'type=column|elements=' })}
+        ${submit('chart_867', GAME.chartMatch, { '1': 'type=column|elements=', '2': CORRECT.chartMatch['2'], '3': CORRECT.chartMatch['3'], '4': CORRECT.chartMatch['4'], '5': CORRECT.chartMatch['5'], '6': CORRECT.chartMatch['6'] })}
+        ${submit('chart_streak1', GAME.chartMatch, { '1': CORRECT.chartMatch['1'], '2': 'type=column|elements=', '3': CORRECT.chartMatch['3'], '4': 'type=column|elements=', '5': CORRECT.chartMatch['5'], '6': 'type=column|elements=' })}
         ${submit('chart_1000', GAME.chartMatch, CORRECT.chartMatch)}
         ${submit('timing_1000', GAME.timingDirector, CORRECT.timingDirector)}
         ${submit('timing_867', GAME.timingDirector, {
           ...CORRECT.timingDirector,
-          '1': 'e,d,c,b,a',
+          '1': 's1=pulse|s2=exit_zoom|s3=fade_in',
         })}
         ${submit('td_1000', GAME.textDoctor, CORRECT.textDoctor)}
         -- malformed / tampered answers must return stable errors, not 500s
@@ -362,12 +505,12 @@ test(
         SELECT 'm_ctrl_tab=' || ppg_game_submit('${GAME.chartMatch}', jsonb_build_object('1', 'a' || chr(9) || 'b', '2', 'a', '3', 'a', '4', 'b', '5', 'a', '6', 'c'))::text;
         SELECT 'm_ctrl_del=' || ppg_game_submit('${GAME.chartMatch}', jsonb_build_object('1', 'a' || chr(127), '2', 'a', '3', 'a', '4', 'b', '5', 'a', '6', 'c'))::text;
         SELECT 'm_many=' || ppg_game_submit('${GAME.chartMatch}', (select jsonb_object_agg(i::text, 'a'::text) from generate_series(1, 51) i))::text;
-        SELECT 'm_order_dup=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,a,a,a,a","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
-        SELECT 'm_order_dup2=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,a,c,d,e","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
-        SELECT 'm_order_missing=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,b,c,d","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
-        SELECT 'm_order_extra=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,b,c,d,e,f","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
-        SELECT 'm_order_unknown=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,b,c,d,z","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
-        SELECT 'm_order_empty_token=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"a,,c,d,e","2":"a,b,c,d,e,f","3":"a,b,c,d,e,f","4":"a,b,c,d,e","5":"a,b,c,d,e","6":"a,b,c,d,e,f,g"}'::jsonb)::text;
+        SELECT 'm_chart_nosep=' || ppg_game_submit('${GAME.chartMatch}', '{"1":"type=line","2":"type=pie|elements=legend+title","3":"type=column|elements=data_labels+title","4":"type=scatter|elements=axis_titles+title","5":"type=line|elements=","6":"type=pie|elements=data_labels+legend+title"}'::jsonb)::text;
+        SELECT 'm_chart_space=' || ppg_game_submit('${GAME.chartMatch}', '{"1":"type=line|elements=title, legend","2":"type=pie|elements=legend+title","3":"type=column|elements=data_labels+title","4":"type=scatter|elements=axis_titles+title","5":"type=line|elements=","6":"type=pie|elements=data_labels+legend+title"}'::jsonb)::text;
+        SELECT 'm_cue_semicolon=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"s1=fade_in;s2=pulse;s3=exit_zoom","2":"s1=uniform_transition|s2=auto_after_3s|s3=slide_show_test","3":"s1=custom_path|s2=trigger|s3=edit_points","4":"s1=chart_by_series|s2=chart_split|s3=animation_pane","5":"s1=smartart_wipe|s2=one_by_one|s3=by_level","6":"s1=insert_audio|s2=loop_sound|s3=insert_online_video"}'::jsonb)::text;
+        SELECT 'm_cue_upper=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"s1=FADE|s2=pulse|s3=exit_zoom","2":"s1=uniform_transition|s2=auto_after_3s|s3=slide_show_test","3":"s1=custom_path|s2=trigger|s3=edit_points","4":"s1=chart_by_series|s2=chart_split|s3=animation_pane","5":"s1=smartart_wipe|s2=one_by_one|s3=by_level","6":"s1=insert_audio|s2=loop_sound|s3=insert_online_video"}'::jsonb)::text;
+        SELECT 'm_cue_missing_s=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"x1=fade_in|x2=pulse|x3=exit_zoom","2":"s1=uniform_transition|s2=auto_after_3s|s3=slide_show_test","3":"s1=custom_path|s2=trigger|s3=edit_points","4":"s1=chart_by_series|s2=chart_split|s3=animation_pane","5":"s1=smartart_wipe|s2=one_by_one|s3=by_level","6":"s1=insert_audio|s2=loop_sound|s3=insert_online_video"}'::jsonb)::text;
+        SELECT 'm_cue_mismatch=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"s1=pulse|s2=exit_zoom|s3=fade_in","2":"s1=uniform_transition|s2=auto_after_3s|s3=slide_show_test","3":"s1=custom_path|s2=trigger|s3=edit_points","4":"s1=chart_by_series|s2=chart_split|s3=animation_pane","5":"s1=smartart_wipe|s2=one_by_one|s3=by_level","6":"s1=insert_audio|s2=loop_sound|s3=insert_online_video"}'::jsonb)::text;
         SELECT 'm_mode=' || ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)}, 'speedrun', null)::text;
         SELECT 'm_duration=' || ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)}, 'practice', -1)::text;
         SELECT 'm_key=' || ppg_game_submit('bad key', ${answersLit(CORRECT.chartMatch)})::text;
@@ -441,7 +584,7 @@ test(
     })
     expect(perfect.best).toEqual({ score: 1000, stars: 3, is_personal_best: true })
     expect(perfect.feedback).toHaveLength(6)
-    expect(perfect.feedback[0]).toMatchObject({ order_index: 1, correct: true, correct_answer: 'a' })
+    expect(perfect.feedback[0]).toMatchObject({ order_index: 1, correct: true, correct_answer: 'type=line|elements=axis_titles+title' })
     expect(typeof perfect.feedback[0].explanation_th).toBe('string')
     expect(perfect.feedback[0].explanation_th.length).toBeGreaterThan(0)
 
@@ -457,7 +600,7 @@ test(
     })
     expect(timingFive.feedback[0]).toMatchObject({
       correct: false,
-      correct_answer: 'a,b,c,d,e',
+      correct_answer: 's1=fade_in|s2=pulse|s3=exit_zoom',
     })
     expect(jsonProbe(out, 'td_1000')).toMatchObject({ ok: true, score: 1000, stars: 3 })
 
@@ -475,12 +618,11 @@ test(
       ['m_ctrl_tab', 'invalid_answer_format'],
       ['m_ctrl_del', 'invalid_answer_format'],
       ['m_many', 'invalid_answers'],
-      ['m_order_dup', 'invalid_answer_format'],
-      ['m_order_dup2', 'invalid_answer_format'],
-      ['m_order_missing', 'invalid_answer_format'],
-      ['m_order_extra', 'invalid_answer_format'],
-      ['m_order_unknown', 'invalid_answer_format'],
-      ['m_order_empty_token', 'invalid_answer_format'],
+      ['m_chart_nosep', 'invalid_answer_format'],
+      ['m_chart_space', 'invalid_answer_format'],
+      ['m_cue_semicolon', 'invalid_answer_format'],
+      ['m_cue_upper', 'invalid_answer_format'],
+      ['m_cue_missing_s', 'invalid_answer_format'],
       ['m_mode', 'invalid_mode'],
       ['m_duration', 'invalid_duration'],
       ['m_key', 'invalid_game_key'],
@@ -491,8 +633,13 @@ test(
         detail,
       })
     }
-    // 5 chart attempts + 2 timing + 1 text doctor; malformed submissions added none.
-    expect(lineValue(out, 'attempts')).toBe('8')
+    expect(jsonProbe(out, 'm_cue_mismatch')).toMatchObject({
+      ok: true,
+      correct_count: 5,
+      passed: true,
+    })
+    // 5 chart attempts + 3 timing + 1 text doctor; malformed submissions added none.
+    expect(lineValue(out, 'attempts')).toBe('9')
     // One first-clear ledger row per game from chart_600, timing_1000, td_1000.
     expect(lineValue(out, 'ledger')).toBe('3')
   },
@@ -509,7 +656,7 @@ test(
         ${submit('first', GAME.chartMatch, CORRECT.chartMatch)}
         ${submit('replay', GAME.chartMatch, CORRECT.chartMatch)}
         ${submit('second_game', GAME.textDoctor, CORRECT.textDoctor)}
-        ${submit('failed', GAME.timingDirector, { '1': 'e,d,c,b,a', '2': 'f,e,d,c,b,a', '3': 'f,e,d,c,b,a', '4': 'e,d,c,b,a', '5': 'e,d,c,b,a', '6': 'g,f,e,d,c,b,a' })}
+        ${submit('failed', GAME.timingDirector, { '1': 's1=pulse|s2=exit_zoom|s3=fade_in', '2': 's1=auto_after_3s|s2=slide_show_test|s3=uniform_transition', '3': 's1=trigger|s2=edit_points|s3=custom_path', '4': 's1=chart_split|s2=animation_pane|s3=chart_by_series', '5': 's1=one_by_one|s2=by_level|s3=smartart_wipe', '6': 's1=loop_sound|s2=insert_online_video|s3=insert_audio' })}
         RESET ROLE;
         SELECT 'rows=' || count(*) FROM public.ppg_xp_ledger
           WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear';
@@ -900,7 +1047,7 @@ test(
         ROLLBACK TO SAVEPOINT attempt_delete;
         SAVEPOINT game_insert;
         INSERT INTO public.ppg_games (game_key, chapter_key, template, title_th, description_th)
-        VALUES ('chapter-01-fake', 'chapter-01', 'quick_match', 'x', 'y');
+        VALUES ('chapter-01-fake', 'chapter-01', 'chart_lab', 'x', 'y');
         ROLLBACK TO SAVEPOINT game_insert;
         SAVEPOINT game_update;
         UPDATE public.ppg_games SET title_th = 'hacked' WHERE game_key = '${GAME.chartMatch}';

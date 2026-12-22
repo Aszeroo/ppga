@@ -21,7 +21,7 @@ import { isGameKey, type GameTemplate } from '../games'
  * Catalog rows are re-validated before reaching UI: keys must match the
  * database formats, the chapter must match the requested chapter when one is
  * given, title/description must be non-blank, and only templates with a
- * shipped player (slide_doctor, quick_match, order_up) are surfaced.
+ * shipped player (slide_clinic, chart_lab, stage_cue) are surfaced.
  * scenario_branch stays hidden until its player exists. A non-array RPC
  * payload is treated as an upstream error (logged), not as an empty catalog.
  */
@@ -50,7 +50,7 @@ export interface GameCatalogState {
 }
 
 // Templates that have a shipped UI player; scenario_branch is deferred.
-const UI_TEMPLATES = new Set<string>(['slide_doctor', 'quick_match', 'order_up'])
+const UI_TEMPLATES = new Set<string>(['slide_clinic', 'chart_lab', 'stage_cue'])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)

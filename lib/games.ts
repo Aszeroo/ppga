@@ -9,9 +9,9 @@
  */
 
 export const GAME_TEMPLATES = [
-  'slide_doctor',
-  'quick_match',
-  'order_up',
+  'slide_clinic',
+  'chart_lab',
+  'stage_cue',
   'scenario_branch',
 ] as const
 export type GameTemplate = (typeof GAME_TEMPLATES)[number]
@@ -45,9 +45,11 @@ export const GAME_MAX_ANSWER_KEYS = 50
 export const GAME_MAX_ANSWER_LENGTH = 512
 
 /**
- * Answer values are option keys or comma-joined card keys. Reject C0 control
- * characters (including NUL, tab, newline) and DEL before any upstream JSONB
- * round trip: PostgREST/Postgres rejects NUL escapes with a 500-class error.
+ * Answer values are template-specific canonical strings: `z1=<tool>|z2=<tool>`
+ * for slide_clinic, `type=<chart>|elements=<a+b>` for chart_lab, and
+ * `s1=<cue>|s2=<cue>|s3=<cue>` for stage_cue. Reject C0 control characters
+ * (including NUL, tab, newline) and DEL before any upstream JSONB round trip:
+ * PostgREST/Postgres rejects NUL escapes with a 500-class error.
  */
 export function hasGameAnswerControlChars(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
@@ -84,61 +86,204 @@ export function gameResultBand(score: number): GameResultBand {
   return 'not_cleared'
 }
 
-/** Canonical order_up answer string: comma-joined card keys, no spaces. */
-export function formatOrderAnswer(keys: readonly string[]): string {
-  return keys.map((key) => key.trim()).filter((key) => key.length > 0).join(',')
+// ---------------------------------------------------------------------------
+// Canonical answer syntax + format/parse helpers.
+// ---------------------------------------------------------------------------
+
+const SLIDE_CLINIC_ANSWER_RE =
+  /^z[1-9][0-9]*=[a-z0-9_]+(\|z[1-9][0-9]*=[a-z0-9_]+)*$/
+const CHART_LAB_ANSWER_RE =
+  /^type=[a-z0-9_]+\|elements=([a-z0-9_]+(\+[a-z0-9_]+)*)?$/
+const STAGE_CUE_ANSWER_RE =
+  /^s[1-9][0-9]*=[a-z0-9_]+(\|s[1-9][0-9]*=[a-z0-9_]+)*$/
+
+const ANCHOR_KEY_RE = /^[a-z0-9_]+$/
+const ZONE_KEY_RE = /^z[1-9][0-9]*$/
+const SLOT_KEY_RE = /^s[1-9][0-9]*$/
+
+export const STAGE_CUE_EFFECTS = ['fade', 'slide', 'zoom', 'pop', 'pulse', 'exit'] as const
+export type StageCueEffect = (typeof STAGE_CUE_EFFECTS)[number]
+
+const STAGE_CUE_EFFECT_SET = new Set<string>(STAGE_CUE_EFFECTS)
+
+/** True when `answer` matches the server-side syntax check for `template`. */
+export function gameAnswerSyntaxValid(template: GameTemplate, answer: string): boolean {
+  if (typeof answer !== 'string') return false
+  const trimmed = answer.trim()
+  if (template === 'slide_clinic') return SLIDE_CLINIC_ANSWER_RE.test(trimmed)
+  if (template === 'chart_lab') return CHART_LAB_ANSWER_RE.test(trimmed)
+  if (template === 'stage_cue') return STAGE_CUE_ANSWER_RE.test(trimmed)
+  return false
 }
 
-/** Parse a canonical order_up answer into ordered card keys. */
-export function parseOrderAnswer(answer: string): string[] {
-  return answer
-    .split(',')
-    .map((key) => key.trim())
-    .filter((key) => key.length > 0)
+function anchorSortNumber(key: string): number {
+  const match = /(\d+)$/.exec(key)
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER
+}
+
+function compareAnchorKeys(left: string, right: string): number {
+  const leftNumber = anchorSortNumber(left)
+  const rightNumber = anchorSortNumber(right)
+  if (leftNumber !== rightNumber) return leftNumber - rightNumber
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function formatAnchorAssignments(assignments: Record<string, string>): string {
+  return Object.entries(assignments)
+    .map(([key, value]) => [key.trim(), value.trim()] as const)
+    .filter(([key, value]) => key.length > 0 && value.length > 0)
+    .sort(([left], [right]) => compareAnchorKeys(left, right))
+    .map(([key, value]) => `${key}=${value}`)
+    .join('|')
+}
+
+function parseAnchorAssignments(answer: string): Record<string, string> {
+  const parsed = new Map<string, string>()
+  for (const token of answer.split('|')) {
+    const trimmed = token.trim()
+    const equalsAt = trimmed.indexOf('=')
+    if (equalsAt <= 0) continue
+    const key = trimmed.slice(0, equalsAt).trim()
+    const value = trimmed.slice(equalsAt + 1).trim()
+    if (key.length > 0 && value.length > 0) parsed.set(key, value)
+  }
+  const sorted = [...parsed.entries()].sort(([left], [right]) =>
+    compareAnchorKeys(left, right),
+  )
+  const record: Record<string, string> = {}
+  for (const [key, value] of sorted) record[key] = value
+  return record
+}
+
+/** Canonical slide_clinic answer: `z1=<tool>|z2=<tool>`, sorted by zone key. */
+export function formatSlideClinicAnswer(assignments: Record<string, string>): string {
+  return formatAnchorAssignments(assignments)
+}
+
+/** Parse a slide_clinic answer into a zone -> tool record sorted by zone key. */
+export function parseSlideClinicAnswer(answer: string): Record<string, string> {
+  return parseAnchorAssignments(answer)
+}
+
+/** Canonical chart_lab answer: `type=<chart>|elements=<sorted + joined>` (empty allowed). */
+export function formatChartLabAnswer(type: string, elements: readonly string[]): string {
+  const chartType = type.trim()
+  const sortedElements = Array.from(
+    new Set(
+      elements
+        .map((element) => element.trim())
+        .filter((element) => element.length > 0),
+    ),
+  ).sort()
+  return `type=${chartType}|elements=${sortedElements.join('+')}`
+}
+
+/** Parse a chart_lab answer into its chart type and sorted element keys. */
+export function parseChartLabAnswer(answer: string): { type: string; elements: string[] } {
+  let type = ''
+  let elements: string[] = []
+  for (const token of answer.split('|')) {
+    const trimmed = token.trim()
+    if (trimmed.startsWith('type=')) {
+      type = trimmed.slice('type='.length).trim()
+    } else if (trimmed.startsWith('elements=')) {
+      elements = Array.from(
+        new Set(
+          trimmed
+            .slice('elements='.length)
+            .split('+')
+            .map((element) => element.trim())
+            .filter((element) => element.length > 0),
+        ),
+      ).sort()
+    }
+  }
+  return { type, elements }
+}
+
+/** Canonical stage_cue answer: `s1=<cue>|s2=<cue>|s3=<cue>`, sorted by slot key. */
+export function formatStageCueAnswer(assignments: Record<string, string>): string {
+  return formatAnchorAssignments(assignments)
+}
+
+/** Parse a stage_cue answer into a slot -> cue record sorted by slot key. */
+export function parseStageCueAnswer(answer: string): Record<string, string> {
+  return parseAnchorAssignments(answer)
 }
 
 // ---------------------------------------------------------------------------
 // Item payload shapes (client-safe; stored in ppg_game_items.payload).
 // ---------------------------------------------------------------------------
 
-export interface GameChoiceOption {
-  key: string
-  text_th: string
-}
-
-export interface SlideDoctorSlide {
+export interface SlideClinicSlide {
   title_th: string
   lines: string[]
 }
 
-export interface SlideDoctorPayload {
-  slide: SlideDoctorSlide
-  options: GameChoiceOption[]
-}
-
-export interface QuickMatchPayload {
-  options: GameChoiceOption[]
-}
-
-export interface OrderUpCard {
+export interface SlideClinicZone {
   key: string
-  text_th: string
+  label_th: string
 }
 
-export interface OrderUpPayload {
-  /** Cards in a non-answer presentation order; the player reorders them. */
-  cards: OrderUpCard[]
+export interface SlideClinicTool {
+  key: string
+  label_th: string
 }
 
-export interface ScenarioBranchPayload {
-  options: GameChoiceOption[]
+export interface SlideClinicPayload {
+  kind: 'slide_clinic'
+  slide: SlideClinicSlide
+  zones: SlideClinicZone[]
+  tools: SlideClinicTool[]
 }
 
-export type GameItemPayload =
-  | SlideDoctorPayload
-  | QuickMatchPayload
-  | OrderUpPayload
-  | ScenarioBranchPayload
+export interface ChartLabData {
+  labels: string[]
+  values: number[]
+}
+
+export interface ChartLabOption {
+  key: string
+  label_th: string
+}
+
+export interface ChartLabPayload {
+  kind: 'chart_lab'
+  story_th: string
+  data: ChartLabData
+  chartOptions: ChartLabOption[]
+  elementOptions: ChartLabOption[]
+}
+
+export interface StageCueObject {
+  key: string
+  label_th: string
+}
+
+export interface StageCueScene {
+  title_th: string
+  objects: StageCueObject[]
+}
+
+export interface StageCueSlot {
+  key: string
+  label_th: string
+}
+
+export interface StageCueCueOption {
+  key: string
+  label_th: string
+  effect: StageCueEffect
+}
+
+export interface StageCuePayload {
+  kind: 'stage_cue'
+  scene: StageCueScene
+  slots: StageCueSlot[]
+  cueOptions: StageCueCueOption[]
+}
+
+export type GameItemPayload = SlideClinicPayload | ChartLabPayload | StageCuePayload
 
 export interface GameSummary {
   game_key: string
@@ -200,7 +345,7 @@ export interface GameSubmitRequest {
 export interface GameFeedback {
   order_index: number
   correct: boolean
-  /** Option key for choice templates; canonical comma order for order_up. */
+  /** Canonical answer string for the template (see format helpers above). */
   correct_answer: string
   explanation_th: string
 }
@@ -250,30 +395,112 @@ export interface GameSubmitError {
 
 export type GameSubmitResult = GameSubmitOk | GameSubmitError
 
-/** Type guard for a choice-template item payload. */
-export function gameChoiceOptions(payload: unknown): GameChoiceOption[] {
-  if (!payload || typeof payload !== 'object') return []
-  const options = (payload as { options?: unknown }).options
-  if (!Array.isArray(options)) return []
-  return options.filter(
-    (option): option is GameChoiceOption =>
-      !!option &&
-      typeof option === 'object' &&
-      typeof (option as GameChoiceOption).key === 'string' &&
-      typeof (option as GameChoiceOption).text_th === 'string',
-  )
+// ---------------------------------------------------------------------------
+// Payload guards (fail closed; mirrored by lib/sup/games.ts and the validator).
+// ---------------------------------------------------------------------------
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-/** Type guard for an order_up item payload. */
-export function gameOrderCards(payload: unknown): OrderUpCard[] {
-  if (!payload || typeof payload !== 'object') return []
-  const cards = (payload as { cards?: unknown }).cards
-  if (!Array.isArray(cards)) return []
-  return cards.filter(
-    (card): card is OrderUpCard =>
-      !!card &&
-      typeof card === 'object' &&
-      typeof (card as OrderUpCard).key === 'string' &&
-      typeof (card as OrderUpCard).text_th === 'string',
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function isValidLabeledOptionList(
+  value: unknown,
+  keyRegex: RegExp,
+  minimum: number,
+  maximum: number,
+): boolean {
+  if (!Array.isArray(value) || value.length < minimum || value.length > maximum) return false
+  const keys = new Set<string>()
+  for (const entry of value) {
+    if (!isRecord(entry)) return false
+    if (typeof entry.key !== 'string' || !keyRegex.test(entry.key)) return false
+    if (!isNonEmptyString(entry.label_th)) return false
+    if (keys.has(entry.key)) return false
+    keys.add(entry.key)
+  }
+  return true
+}
+
+function isValidChartOptionList(value: unknown, expectedKeys: readonly string[]): boolean {
+  if (!Array.isArray(value) || value.length !== expectedKeys.length) return false
+  const keys = new Set<string>()
+  for (const entry of value) {
+    if (!isRecord(entry)) return false
+    if (typeof entry.key !== 'string' || !ANCHOR_KEY_RE.test(entry.key)) return false
+    if (!isNonEmptyString(entry.label_th)) return false
+    if (keys.has(entry.key)) return false
+    keys.add(entry.key)
+  }
+  return expectedKeys.every((key) => keys.has(key)) && keys.size === expectedKeys.length
+}
+
+const CHART_LAB_CHART_KEYS = ['pie', 'column', 'line', 'scatter'] as const
+const CHART_LAB_ELEMENT_KEYS = ['title', 'legend', 'data_labels', 'axis_titles'] as const
+
+/** Validate and narrow a slide_clinic item payload; malformed payloads return null. */
+export function gameSlideClinicPayload(payload: unknown): SlideClinicPayload | null {
+  if (!isRecord(payload) || payload.kind !== 'slide_clinic') return null
+  const { slide } = payload
+  if (!isRecord(slide) || !isNonEmptyString(slide.title_th)) return null
+  const lines = slide.lines
+  if (
+    !Array.isArray(lines) ||
+    lines.length < 1 ||
+    lines.length > 20 ||
+    !lines.every((line) => isNonEmptyString(line))
   )
+    return null
+  if (!isValidLabeledOptionList(payload.zones, ZONE_KEY_RE, 2, 2)) return null
+  if (!isValidLabeledOptionList(payload.tools, ANCHOR_KEY_RE, 4, 5)) return null
+  return payload as unknown as SlideClinicPayload
+}
+
+/** Validate and narrow a chart_lab item payload; malformed payloads return null. */
+export function gameChartLabPayload(payload: unknown): ChartLabPayload | null {
+  if (!isRecord(payload) || payload.kind !== 'chart_lab') return null
+  if (!isNonEmptyString(payload.story_th)) return null
+  if (!isRecord(payload.data)) return null
+  const { labels, values } = payload.data
+  if (
+    !Array.isArray(labels) ||
+    !Array.isArray(values) ||
+    labels.length === 0 ||
+    labels.length > GAME_MAX_ANSWER_KEYS ||
+    labels.length !== values.length ||
+    !labels.every((label) => isNonEmptyString(label)) ||
+    !values.every(isFiniteNumber)
+  )
+    return null
+  if (!isValidChartOptionList(payload.chartOptions, CHART_LAB_CHART_KEYS)) return null
+  if (!isValidChartOptionList(payload.elementOptions, CHART_LAB_ELEMENT_KEYS)) return null
+  return payload as unknown as ChartLabPayload
+}
+
+/** Validate and narrow a stage_cue item payload; malformed payloads return null. */
+export function gameStageCuePayload(payload: unknown): StageCuePayload | null {
+  if (!isRecord(payload) || payload.kind !== 'stage_cue') return null
+  if (!isRecord(payload.scene)) return null
+  if (!isNonEmptyString(payload.scene.title_th)) return null
+  if (!isValidLabeledOptionList(payload.scene.objects, ANCHOR_KEY_RE, 1, 10)) return null
+  if (!isValidLabeledOptionList(payload.slots, SLOT_KEY_RE, 3, 3)) return null
+  const cueOptions = payload.cueOptions
+  if (!Array.isArray(cueOptions) || cueOptions.length < 4 || cueOptions.length > 5) return null
+  const cueKeys = new Set<string>()
+  for (const cue of cueOptions) {
+    if (!isRecord(cue)) return null
+    if (typeof cue.key !== 'string' || !ANCHOR_KEY_RE.test(cue.key)) return null
+    if (!isNonEmptyString(cue.label_th)) return null
+    if (typeof cue.effect !== 'string' || !STAGE_CUE_EFFECT_SET.has(cue.effect)) return null
+    if (cueKeys.has(cue.key)) return null
+    cueKeys.add(cue.key)
+  }
+  return payload as unknown as StageCuePayload
 }

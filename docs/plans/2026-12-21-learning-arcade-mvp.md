@@ -1,7 +1,7 @@
 # Learning Arcade MVP design (GAME-01, GAME-02, GAME-04 backend)
 
-Status: backend design and data model implemented on `feat/arcade-mvp`, plus
-Phase 3 backend/security/content QA fixes on `fix/arcade-backend`; not deployed.
+Status: backend design and data model implemented on `feat/arcade-interactive-backend`,
+with the interactive mini-game redesign after owner feedback. Not deployed.
 Owner sign-off is still pending for D7 (content review), D8 (reward policy), and
 D9 (MVP game scope). Everything below marked provisional is a working default for
 review, not an approved decision. Games are optional practice. They do not change
@@ -15,112 +15,174 @@ admin step after D7 content review and D8/D9 sign-off.
 
 ## Scope and game concepts
 
-The MVP uses three reusable templates across three chapters. Each game has six
-items, one clear skill focus, and a round aimed at 60 to 120 seconds. The games
-stay in practice mode with no timer. Challenge mode is reserved in the schema and
-API but uses the same scoring formula in this MVP.
+The MVP uses three reusable interactive templates across three chapters. Each
+game has six items, one clear skill focus, and a round aimed at 60 to 120 seconds.
+The games stay in practice mode with no timer. Challenge mode is reserved in the
+schema and API but uses the same scoring formula in this MVP.
 
 | Game key | Chapter | Template | Concept | Items |
 |---|---|---|---|---|
-| `chapter-04-text-doctor` | chapter-04 | `slide_doctor` | Spot a weak mock slide and choose the best text fix | 6 |
-| `chapter-06-chart-match` | chapter-06 | `quick_match` | Match chart types, tabs, and chart elements to the task | 6 |
-| `chapter-08-timing-director` | chapter-08 | `order_up` | Order transition, animation, motion path, and chart animation steps | 6 |
+| `chapter-04-text-doctor` | chapter-04 | `slide_clinic` | Drag or tap tools onto problem zones on a mock slide | 6 |
+| `chapter-06-chart-match` | chapter-06 | `chart_lab` | Choose a chart type and toggle chart elements with a live preview | 6 |
+| `chapter-08-timing-director` | chapter-08 | `stage_cue` | Place cue cards on timeline slots and press Play for a preview | 6 |
 
-Provisional D9: these three games are the MVP set. The schema also accepts the
-`scenario_branch` template value and additional chapter games so later phases can
-add them without another table change.
+Provisional D9: these three games are the MVP set. The schema accepts
+`slide_clinic`, `chart_lab`, `stage_cue`, and `scenario_branch`; the catalog and
+UI only surface the first three, and `scenario_branch` stays hidden until its
+player exists.
 
 ### Content sources
 
-Thai copy in the seed migration comes from the shipped chapter 4, 6, and 8 lesson
-content, Knowledge Mission questions, and mini-checks. Mock slide lines and
-ordering prompts are written against those lessons without adding new factual
-claims. Explanations are Thai and are drawn from the lesson explanations or
-written to match them.
+Thai copy in the seed migration is grounded in the shipped chapter 4, 6, and 8
+lesson content, Knowledge Mission questions, and mini-checks. Mock slides, data
+stories, scenes, and explanations are written against those lessons without
+adding new factual claims. Explanations are Thai and are drawn from the lesson
+explanations or written to match them.
 
-- Text Doctor items cover overflow text in a box, steps shown as bullets instead
-  of numbered steps, over-emphasis, noisy slide decoration, text boxes outside
-  layout placeholders, and hiding a slide that is kept for later.
-- Chart Match items reuse the chapter 6 Knowledge Mission bank: chart purpose,
-  column chart for comparing categories, starting from Insert then Chart, typing
-  data in the data sheet, the Chart Design tab, and the Format tab for Shape
-  Fill, Shape Outline, and Shape Effects.
-- Timing Director items use chapter 8 lesson steps: applying a transition,
-  choosing transition sound, adding animation, setting animation timing, drawing a
-  custom motion path, and setting Chart Animation by series.
+- Slide Clinic items cover overflow text in a box, ordered steps shown as bullets,
+  over-emphasis, noisy slide decoration, text boxes outside layout placeholders,
+  hidden slides, columns, line spacing, text alignment, and text direction.
+- Chart Lab items use chapter 6 lesson content: chart choice for a trend over
+  time, parts of a whole, category comparison, and paired data, plus the chart
+  elements the audience needs. One item allows no extra elements at all.
+- Stage Cue items use chapter 8 lesson content: transition effects and timing,
+  entrance/emphasis/exit animations, motion paths and triggers, chart animation,
+  SmartArt animation, and transition sound or video.
 
 D7 content review remains pending. The owner or advisor must still approve the
-Thai wording, the mock slide lines, and the explanations before production
+Thai wording, the mock content, and the explanations before production
 publication. Seed content lives in
 `supabase/migrations/20261225000200_learning_arcade_mvp_content.sql` and is
 seeded as draft; see the publication gate above. `scripts/validate-content.py`
-validates the game catalog, item copy, and nested payload JSON in replay and
-live modes, including option/card keys, answer-key shape, forbidden payload
-fields, and placeholder markers.
+validates the game catalog, item copy, nested payload JSON, template payload
+shapes, and canonical answer keys in replay and live modes.
 
 ## Item and template schemas
 
 Each row in `ppg_game_items` has `prompt_th`, `payload jsonb`,
 `check_answer_key text`, and `explanation_th text`. The start RPC returns
 `order_index`, `prompt_th`, and `payload` only. It never returns
-`check_answer_key` or `explanation_th`.
+`check_answer_key` or `explanation_th`. Each payload carries `kind` equal to its
+template name and no answer keys or explanations.
 
-`slide_doctor` payload:
+### `slide_clinic`
 
 ```json
 {
+  "kind": "slide_clinic",
   "slide": {
     "title_th": "string",
-    "lines": ["string"]
+    "lines": ["string", "string"]
   },
-  "options": [
-    { "key": "a", "text_th": "string" },
-    { "key": "b", "text_th": "string" },
-    { "key": "c", "text_th": "string" }
+  "zones": [
+    { "key": "z1", "label_th": "string" },
+    { "key": "z2", "label_th": "string" }
+  ],
+  "tools": [
+    { "key": "a", "label_th": "string" },
+    { "key": "b", "label_th": "string" },
+    { "key": "c", "label_th": "string" },
+    { "key": "d", "label_th": "string" },
+    { "key": "e", "label_th": "string" }
   ]
 }
 ```
 
-Answer: the selected option key (`a`, `b`, or `c`). `check_answer_key` stores that
-key.
+Each item uses two zones and four or five tools with unique lowercase Latin
+keys. Slide lines are capped at 20. The player drags or taps a tool onto each
+zone. The canonical answer is `z1=<tool>|z2=<tool>`, sorted by zone key, for
+example `z1=c|z2=e`. `check_answer_key` stores that string.
 
-`quick_match` and `scenario_branch` payload:
+### `chart_lab`
 
 ```json
 {
-  "options": [
-    { "key": "a", "text_th": "string" },
-    { "key": "b", "text_th": "string" },
-    { "key": "c", "text_th": "string" }
+  "kind": "chart_lab",
+  "story_th": "string",
+  "data": {
+    "labels": ["string"],
+    "values": [120, 180, 260]
+  },
+  "chartOptions": [
+    { "key": "pie", "label_th": "string" },
+    { "key": "column", "label_th": "string" },
+    { "key": "line", "label_th": "string" },
+    { "key": "scatter", "label_th": "string" }
+  ],
+  "elementOptions": [
+    { "key": "title", "label_th": "string" },
+    { "key": "legend", "label_th": "string" },
+    { "key": "data_labels", "label_th": "string" },
+    { "key": "axis_titles", "label_th": "string" }
   ]
 }
 ```
 
-Answer: the selected option key. `check_answer_key` stores that key.
+`data.labels` and `data.values` have the same length, and every value is a
+finite number. Scatter data may use index x values 1..N. The player picks one
+chart type and toggles elements while a live preview updates. The canonical
+answer is `type=<chartKey>|elements=<sorted element keys joined with +>`.
+Elements may be empty, for example `type=line|elements=`. Element keys are
+sorted lexicographically, for example
+`type=pie|elements=data_labels+legend+title`.
 
-`order_up` payload:
+### `stage_cue`
 
 ```json
 {
-  "cards": [
-    { "key": "c", "text_th": "string" },
-    { "key": "a", "text_th": "string" },
-    { "key": "d", "text_th": "string" },
-    { "key": "b", "text_th": "string" }
+  "kind": "stage_cue",
+  "scene": {
+    "title_th": "string",
+    "objects": [
+      { "key": "obj1", "label_th": "string" },
+      { "key": "obj2", "label_th": "string" },
+      { "key": "obj3", "label_th": "string" }
+    ]
+  },
+  "slots": [
+    { "key": "s1", "label_th": "string" },
+    { "key": "s2", "label_th": "string" },
+    { "key": "s3", "label_th": "string" }
+  ],
+  "cueOptions": [
+    { "key": "fade_in", "label_th": "string", "effect": "fade" },
+    { "key": "slide_in", "label_th": "string", "effect": "slide" },
+    { "key": "pulse", "label_th": "string", "effect": "pulse" },
+    { "key": "exit_zoom", "label_th": "string", "effect": "exit" },
+    { "key": "pop_in", "label_th": "string", "effect": "pop" }
   ]
 }
 ```
 
-The payload `cards` array is the non-answer presentation order, so a player cannot
-read the answer from the start response. Card keys are unique within an item.
-Answer: a comma-joined ordered key list with no spaces, for example `a,b,c,d`.
-`check_answer_key` stores the canonical order. `lib/games.ts` exports
-`formatOrderAnswer` and `parseOrderAnswer` for the same contract.
+Each item uses three slots and four or five cue options. Cue keys are lowercase
+Latin letters, digits, or underscores. `effect` is one of `fade`, `slide`,
+`zoom`, `pop`, `pulse`, or `exit`; the UI uses it for the preview animation.
+The player places cue cards on the timeline slots and presses Play for a preview.
+The canonical answer is `s1=<cue>|s2=<cue>|s3=<cue>`, sorted by slot key, for
+example `s1=fade_in|s2=pulse|s3=exit_zoom`.
+
+### Answer formats and preview UI
+
+All templates submit answers at the end through the existing `/api/games/submit`
+endpoint. There is no per-item check API. The server validates the per-template
+answer syntax before exact-match comparison with `check_answer_key`:
+
+- `slide_clinic`: `^z[1-9][0-9]*=[a-z0-9_]+(\|z[1-9][0-9]*=[a-z0-9_]+)*$`
+- `chart_lab`: `^type=[a-z0-9_]+\|elements=([a-z0-9_]+(\+[a-z0-9_]+)*)?$`
+- `stage_cue`: `^s[1-9][0-9]*=[a-z0-9_]+(\|s[1-9][0-9]*=[a-z0-9_]+)*$`
+
+Invalid syntax returns `invalid_answer_format`; a valid string that does not
+match the key is scored as incorrect. `lib/games.ts` exports
+`gameAnswerSyntaxValid`, the format and parse helpers for each template, and
+payload guards. The preview is client-side only: chart type and element toggles
+render a live chart preview, and stage cue cards animate with the mapped CSS
+effect when Play is pressed. The preview never reveals or evaluates correctness.
 
 ## Scoring
 
-Scoring is server-side only in `ppg_game_submit`. The submit RPC requires every
-item to be answered, so `completion` is always 1 on a valid submission.
+Scoring is server-side only in `ppg_game_submit`. The submit RPC validates each
+answer's template syntax before exact-match comparison, and requires every item
+to be answered, so `completion` is always 1 on a valid submission.
 
 - `accuracy = correct_count / total_items`
 - `completion = answered_count / total_items` (1 after validation)
@@ -259,7 +321,7 @@ Success:
   "game": {
     "game_key": "string",
     "chapter_key": "string",
-    "template": "slide_doctor | quick_match | order_up | scenario_branch",
+    "template": "slide_clinic | chart_lab | stage_cue | scenario_branch",
     "title_th": "string",
     "description_th": "string"
   },
@@ -299,9 +361,8 @@ required.
 ### `ppg_game_submit(p_game_key text, p_answers jsonb, p_mode text default 'practice', p_duration_ms integer default null) returns jsonb`
 
 `p_answers` is a JSON object, never an array or JSON string. Keys are item
-`order_index` values as strings (`"1"`, `"2"`). Values are answer strings: the
-option key for choice templates, or the comma-joined card key order for
-`order_up`.
+`order_index` values as strings (`"1"`, `"2"`). Values are canonical answer
+strings for the game template, as defined above.
 
 Success:
 
@@ -319,7 +380,7 @@ Success:
     {
       "order_index": 1,
       "correct": true,
-      "correct_answer": "b",
+      "correct_answer": "z1=c|z2=e",
       "explanation_th": "string"
     }
   ],
@@ -337,10 +398,10 @@ Success:
 }
 ```
 
-`feedback.correct_answer` is the option key for choice templates and the
-canonical comma order for `order_up`. The UI can map a choice key back to the
-option text from the start payload. `is_personal_best` is true only when the
-attempt beats the prior best, or is the first attempt.
+`feedback.correct_answer` uses the template's canonical answer string. The UI
+can map tool, chart, element, slot, and cue keys back to the labels from the
+start payload. `is_personal_best` is true only when the attempt beats the prior
+best, or is the first attempt.
 
 `reward.reason` values:
 
@@ -381,9 +442,10 @@ Validation rules:
   Malformed values return `invalid_answer_format` before scoring.
 - Answers contain exactly the game's item keys. Missing keys return
   `incomplete_answers`; extra keys return `unknown_answers`.
-- Choice answers must match an option key in the item payload.
-- Order answers must contain each card key exactly once with no empty or unknown
-  tokens.
+- Each answer must match the template's canonical syntax regex before it is
+  compared with `check_answer_key`; an invalid format returns
+  `invalid_answer_format`, and a valid string that differs from the key is scored
+  as incorrect. `scenario_branch` still returns `unsupported_template`.
 - Client-supplied scores do not exist in the signature and are ignored.
 
 Rate limiting and concurrency:
@@ -406,15 +468,22 @@ Rate limiting and concurrency:
 
 - Template, mode, MVP game key, and reward contract constants
 - `gameStarsForScore`, `gamePassed`, `gameResultBand`
-- `formatOrderAnswer`, `parseOrderAnswer`, `isGameKey`
+- `gameAnswerSyntaxValid(template, answer)` pure syntax check used by server and
+  client tests
+- `formatSlideClinicAnswer`, `parseSlideClinicAnswer`,
+  `formatChartLabAnswer`, `parseChartLabAnswer`, `formatStageCueAnswer`,
+  `parseStageCueAnswer` canonical format and parse helpers
+- `isGameKey`
 - Payload and result types for start and submit responses
-- `gameChoiceOptions`, `gameOrderCards` payload extractors
+- `gameSlideClinicPayload`, `gameChartLabPayload`, `gameStageCuePayload` payload
+  guards replacing the old option/card extractors
 
 `lib/sup/gameCatalog.ts` (server only, session client):
 
 - `readPublishedGameForChapter(chapterKey)` and `listPublishedGames()` call the
   `ppg_game_catalog` RPC, which applies published game + published chapter +
-  active course + role/gate filtering; rows are re-validated before UI use.
+  active course + role/gate filtering; rows are re-validated before UI use and
+  only `slide_clinic`, `chart_lab`, and `stage_cue` templates are surfaced.
 
 `lib/sup/games.ts` (server only, session client):
 
@@ -424,9 +493,10 @@ Rate limiting and concurrency:
 - Input shape validation caps `answers` at 50 keys and 512-character non-blank
   values, mirrors the route bounds, and rejects malformed payloads
 - Start/submit responses are deeply validated before reaching UI: game key,
-  chapter key, template, item order/prompt, template payload shape
-  (slide/options/cards with unique non-empty keys), feedback entries, best, and
-  reward fields; malformed upstream payloads become `error`
+  chapter key, template, item order/prompt, template payload shape (slide
+  lines/zones/tools, chart data/options/elements, scene objects/slots/cues with
+  valid effect enum), feedback entries, best, and reward fields; malformed
+  upstream payloads become `error`
 - Both check for a session, log upstream errors with `logUpstreamError`, and
   return stable status and detail tokens
 
@@ -457,8 +527,12 @@ prevents duplicate reward races and daily-cap races across games.
 UI implementation belongs to GAME-03 and GAME-04 follow-up work. These rules are
 part of the contract:
 
-- All controls work by keyboard and touch. Order Up provides move up and move down
-  buttons, not only drag and drop.
+- All controls work by keyboard and touch. Slide Clinic and Stage Cue provide
+  tap or select controls in addition to drag and drop. Chart Lab toggles are
+  buttons or checkboxes.
+- Chart Lab previews update live when the chart type or elements change. Stage
+  Cue has a Play button that replays the placed cue sequence with the cue's CSS
+  effect; preview is client-side only and carries no correctness signal.
 - Feedback uses `aria-live` announcements and keeps focus in a predictable place
   after each answer and after submit.
 - Motion respects `prefers-reduced-motion`. Feedback never relies on color alone.
@@ -512,15 +586,16 @@ needs owner approval under D8 or GAME-06.
 
 ## Open decisions and assumptions
 
-- D7: owner or advisor review of the seeded Thai game copy, mock slides, and
-  explanations is pending. Migrations seed the games as draft and
-  `supabase/seed.sql` publishes them only locally; production publication requires
-  a separate owner-approved migration or admin step after D7/D8/D9 sign-off.
+- D7: owner or advisor review of the seeded Thai game copy, mock slides, chart
+  data stories, stage scenes, and explanations is pending. Migrations seed the
+  games as draft and `supabase/seed.sql` publishes them only locally; production
+  publication requires a separate owner-approved migration or admin step after
+  D7/D8/D9 sign-off.
 - D8: XP reward policy is provisional, including the +10 XP first-clear reward,
   50 XP daily Asia/Bangkok cap, no XP on replay, and no public board.
-- D9: the MVP three-game scope is provisional, including template/chapter choices.
-  The owner may swap one game for Ribbon Rush or Slide Storyline before
-  implementation ships to learners.
+- D9: the MVP three-game scope is provisional, including the interactive
+  templates and chapter choices. The owner may swap one game for Ribbon Rush or
+  Slide Storyline before implementation ships to learners.
 - No production deploy or production migration apply is part of this task. A
   backed-up production apply remains required before rollout.
 - Research exports are unchanged and do not read the XP ledger or game attempts.

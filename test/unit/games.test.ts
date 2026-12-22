@@ -14,15 +14,25 @@ import {
   GAME_TEMPLATES,
   GAME_XP_PER_CLEAR,
   MVP_GAME_KEYS,
-  formatOrderAnswer,
-  gameChoiceOptions,
-  gameOrderCards,
+  STAGE_CUE_EFFECTS,
+  formatChartLabAnswer,
+  formatSlideClinicAnswer,
+  formatStageCueAnswer,
+  gameAnswerSyntaxValid,
+  gameChartLabPayload,
   gamePassed,
   gameResultBand,
+  gameSlideClinicPayload,
+  gameStageCuePayload,
   gameStarsForScore,
   isGameKey,
-  parseOrderAnswer,
+  parseChartLabAnswer,
+  parseSlideClinicAnswer,
+  parseStageCueAnswer,
+  type ChartLabPayload,
   type GameItemPayload,
+  type SlideClinicPayload,
+  type StageCuePayload,
 } from '../../lib/games'
 import { readGameStart, submitGame } from '../../lib/sup/games'
 
@@ -35,7 +45,13 @@ afterEach(() => {
 })
 
 test('pure contract constants match the provisional D8/D9 defaults', () => {
-  expect(GAME_TEMPLATES).toEqual(['slide_doctor', 'quick_match', 'order_up', 'scenario_branch'])
+  expect(GAME_TEMPLATES).toEqual([
+    'slide_clinic',
+    'chart_lab',
+    'stage_cue',
+    'scenario_branch',
+  ])
+  expect(STAGE_CUE_EFFECTS).toEqual(['fade', 'slide', 'zoom', 'pop', 'pulse', 'exit'])
   expect(MVP_GAME_KEYS).toEqual({
     textDoctor: 'chapter-04-text-doctor',
     chartMatch: 'chapter-06-chart-match',
@@ -70,36 +86,278 @@ test('stars, pass state, and result band follow the score thresholds', () => {
   expect(gameResultBand(900)).toBe('three_stars')
 })
 
-test('order_up answer helpers use the canonical comma-joined key list', () => {
-  expect(formatOrderAnswer([' c ', 'a', '', 'd', 'b'])).toBe('c,a,d,b')
-  expect(parseOrderAnswer('c, a,,d,b')).toEqual(['c', 'a', 'd', 'b'])
-  expect(parseOrderAnswer('a,b,c')).toEqual(['a', 'b', 'c'])
-  expect(formatOrderAnswer([])).toBe('')
+test('slide_clinic answer helpers sort assignments by zone key', () => {
+  expect(formatSlideClinicAnswer({ z2: 'd', z1: ' c ' })).toBe('z1=c|z2=d')
+  expect(formatSlideClinicAnswer({ z1: '', z2: 'd' })).toBe('z2=d')
+  expect(parseSlideClinicAnswer('z2=d|z1=c')).toEqual({ z1: 'c', z2: 'd' })
+  expect(Object.keys(parseSlideClinicAnswer('z10=a|z2=b'))).toEqual(['z2', 'z10'])
+  expect(parseSlideClinicAnswer('')).toEqual({})
 })
 
-test('game key and payload extractors are strict', () => {
+test('chart_lab answer helpers sort and dedupe elements and allow an empty list', () => {
+  expect(formatChartLabAnswer(' pie ', ['title', ' legend ', 'title', ''])).toBe(
+    'type=pie|elements=legend+title',
+  )
+  expect(formatChartLabAnswer('line', [])).toBe('type=line|elements=')
+  expect(parseChartLabAnswer('type=pie|elements=title+data_labels')).toEqual({
+    type: 'pie',
+    elements: ['data_labels', 'title'],
+  })
+  expect(parseChartLabAnswer('type=line|elements=')).toEqual({
+    type: 'line',
+    elements: [],
+  })
+})
+
+test('stage_cue answer helpers sort assignments by slot key', () => {
+  expect(
+    formatStageCueAnswer({ s3: 'exit_zoom', s1: 'fade_in', s2: ' pulse ' }),
+  ).toBe('s1=fade_in|s2=pulse|s3=exit_zoom')
+  expect(parseStageCueAnswer('s2=pulse|s1=fade_in')).toEqual({
+    s1: 'fade_in',
+    s2: 'pulse',
+  })
+})
+
+test('gameAnswerSyntaxValid mirrors the per-template server regexes', () => {
+  for (const value of [
+    'z1=c|z2=e',
+    'z1=a|z2=b',
+    'z1=tool_1|z10=tool_2',
+    ' z1=c|z2=e ',
+  ]) {
+    expect(gameAnswerSyntaxValid('slide_clinic', value), value).toBe(true)
+  }
+  for (const value of [
+    '',
+    'z0=a|z1=b',
+    'z1=A|z2=b',
+    'z1=',
+    'z1=a,',
+    'z1=a|',
+    'x1=a|z2=b',
+    'z1=a;z2=b',
+  ]) {
+    expect(gameAnswerSyntaxValid('slide_clinic', value), value).toBe(false)
+  }
+
+  for (const value of [
+    'type=line|elements=',
+    'type=pie|elements=legend+title',
+    'type=scatter|elements=axis_titles+title',
+  ]) {
+    expect(gameAnswerSyntaxValid('chart_lab', value), value).toBe(true)
+  }
+  for (const value of [
+    '',
+    'type=line',
+    'type=Line|elements=title',
+    'type=line|elements=title+',
+    'type=line|elements=title,legend',
+    'type=line|elements=title++legend',
+    'elements=title|type=line',
+  ]) {
+    expect(gameAnswerSyntaxValid('chart_lab', value), value).toBe(false)
+  }
+
+  for (const value of [
+    's1=fade_in|s2=pulse|s3=exit_zoom',
+    's1=a|s2=b|s3=c',
+    's1=fade_in|s2=pulse|s3=exit_zoom|s4=pop_in',
+  ]) {
+    expect(gameAnswerSyntaxValid('stage_cue', value), value).toBe(true)
+  }
+  for (const value of [
+    '',
+    's0=a|s1=b',
+    's1=a|s2=b|c',
+    's1=A|s2=b',
+    's1=a;s2=b',
+    'z1=a|z2=b|z3=c',
+  ]) {
+    expect(gameAnswerSyntaxValid('stage_cue', value), value).toBe(false)
+  }
+  expect(gameAnswerSyntaxValid('scenario_branch', 'a')).toBe(false)
+})
+
+test('game key and payload guards are strict', () => {
   expect(isGameKey('chapter-04-text-doctor')).toBe(true)
   expect(isGameKey('ab')).toBe(false)
   expect(isGameKey('Chapter-04')).toBe(false)
   expect(isGameKey(null)).toBe(false)
 
-  const choicePayload: GameItemPayload = {
-    options: [
-      { key: 'a', text_th: 'one' },
-      { key: 'b', text_th: 'two' },
+  const slidePayload: GameItemPayload = {
+    kind: 'slide_clinic',
+    slide: { title_th: 'slide', lines: ['line one', 'line two'] },
+    zones: [
+      { key: 'z1', label_th: 'zone one' },
+      { key: 'z2', label_th: 'zone two' },
     ],
-  }
-  expect(gameChoiceOptions(choicePayload)).toHaveLength(2)
-  expect(gameChoiceOptions({})).toEqual([])
+    tools: [
+      { key: 'a', label_th: 'tool a' },
+      { key: 'b', label_th: 'tool b' },
+      { key: 'c', label_th: 'tool c' },
+      { key: 'd', label_th: 'tool d' },
+    ],
+  } satisfies SlideClinicPayload
+  expect(gameSlideClinicPayload(slidePayload)).toBe(slidePayload)
+  expect(gameSlideClinicPayload({ ...slidePayload, kind: 'chart_lab' })).toBeNull()
+  expect(
+    gameSlideClinicPayload({
+      ...slidePayload,
+      slide: { title_th: 'slide', lines: [] },
+    }),
+  ).toBeNull()
+  expect(
+    gameSlideClinicPayload({
+      ...slidePayload,
+      slide: { title_th: 'slide', lines: Array.from({ length: 21 }, () => 'x') },
+    }),
+  ).toBeNull()
+  expect(
+    gameSlideClinicPayload({
+      ...slidePayload,
+      zones: [{ key: 'z1', label_th: 'one' }],
+    }),
+  ).toBeNull()
+  expect(
+    gameSlideClinicPayload({
+      ...slidePayload,
+      zones: [
+        { key: 'z1', label_th: 'one' },
+        { key: 'z2', label_th: '   ' },
+      ],
+    }),
+  ).toBeNull()
+  expect(
+    gameSlideClinicPayload({
+      ...slidePayload,
+      tools: [
+        { key: 'a', label_th: 'one' },
+        { key: 'a', label_th: 'two' },
+      ],
+    }),
+  ).toBeNull()
+  expect(gameSlideClinicPayload({})).toBeNull()
 
-  const orderPayload: GameItemPayload = {
-    cards: [
-      { key: 'c', text_th: 'three' },
-      { key: 'a', text_th: 'one' },
+  const chartPayload: GameItemPayload = {
+    kind: 'chart_lab',
+    story_th: 'story',
+    data: { labels: ['a', 'b', 'c'], values: [1, 2, 3] },
+    chartOptions: [
+      { key: 'pie', label_th: 'pie' },
+      { key: 'column', label_th: 'column' },
+      { key: 'line', label_th: 'line' },
+      { key: 'scatter', label_th: 'scatter' },
     ],
-  }
-  expect(gameOrderCards(orderPayload).map((card) => card.key)).toEqual(['c', 'a'])
-  expect(gameOrderCards({})).toEqual([])
+    elementOptions: [
+      { key: 'title', label_th: 'title' },
+      { key: 'legend', label_th: 'legend' },
+      { key: 'data_labels', label_th: 'data labels' },
+      { key: 'axis_titles', label_th: 'axis titles' },
+    ],
+  } satisfies ChartLabPayload
+  expect(gameChartLabPayload(chartPayload)).toBe(chartPayload)
+  expect(
+    gameChartLabPayload({
+      ...chartPayload,
+      data: { labels: ['a', 'b'], values: [1] },
+    }),
+  ).toBeNull()
+  expect(
+    gameChartLabPayload({
+      ...chartPayload,
+      data: { labels: ['a'], values: ['1' as unknown as number] },
+    }),
+  ).toBeNull()
+  expect(
+    gameChartLabPayload({
+      ...chartPayload,
+      chartOptions: chartPayload.chartOptions.slice(0, 3),
+    }),
+  ).toBeNull()
+  expect(
+    gameChartLabPayload({
+      ...chartPayload,
+      chartOptions: chartPayload.chartOptions.map((option, index) =>
+        index === 0 ? { ...option, key: 'donut' } : option,
+      ),
+    }),
+  ).toBeNull()
+  expect(
+    gameChartLabPayload({
+      ...chartPayload,
+      elementOptions: chartPayload.elementOptions.map((option, index) =>
+        index === 1 ? { ...option, label_th: '' } : option,
+      ),
+    }),
+  ).toBeNull()
+  expect(gameChartLabPayload({})).toBeNull()
+
+  const stagePayload: GameItemPayload = {
+    kind: 'stage_cue',
+    scene: {
+      title_th: 'scene',
+      objects: [
+        { key: 'obj1', label_th: 'one' },
+        { key: 'obj2', label_th: 'two' },
+      ],
+    },
+    slots: [
+      { key: 's1', label_th: 'slot one' },
+      { key: 's2', label_th: 'slot two' },
+      { key: 's3', label_th: 'slot three' },
+    ],
+    cueOptions: [
+      { key: 'fade_in', label_th: 'fade', effect: 'fade' },
+      { key: 'slide_in', label_th: 'slide', effect: 'slide' },
+      { key: 'pulse', label_th: 'pulse', effect: 'pulse' },
+      { key: 'exit_zoom', label_th: 'exit', effect: 'exit' },
+    ],
+  } satisfies StageCuePayload
+  expect(gameStageCuePayload(stagePayload)).toBe(stagePayload)
+  expect(
+    gameStageCuePayload({
+      ...stagePayload,
+      slots: stagePayload.slots.slice(0, 2),
+    }),
+  ).toBeNull()
+  expect(
+    gameStageCuePayload({
+      ...stagePayload,
+      scene: { ...stagePayload.scene, objects: [] },
+    }),
+  ).toBeNull()
+  expect(
+    gameStageCuePayload({
+      ...stagePayload,
+      scene: {
+        title_th: 'scene',
+        objects: [
+          { key: 'obj1', label_th: 'one' },
+          { key: 'obj1', label_th: 'dup' },
+        ],
+      },
+    }),
+  ).toBeNull()
+  expect(
+    gameStageCuePayload({
+      ...stagePayload,
+      cueOptions: stagePayload.cueOptions.map((cue, index) =>
+        index === 0 ? { ...cue, effect: 'spin' as never } : cue,
+      ),
+    }),
+  ).toBeNull()
+  expect(
+    gameStageCuePayload({
+      ...stagePayload,
+      cueOptions: [
+        ...stagePayload.cueOptions,
+        { key: 'fade_in', label_th: 'dup', effect: 'fade' },
+      ],
+    }),
+  ).toBeNull()
+  expect(gameStageCuePayload({})).toBeNull()
 })
 
 function fakeClient(rpcResult: unknown, hasSession = true) {
@@ -145,7 +403,7 @@ test('readGameStart maps missing configuration, missing session, success and fai
     game: {
       game_key: 'chapter-04-text-doctor',
       chapter_key: 'chapter-04',
-      template: 'slide_doctor',
+      template: 'slide_clinic',
       title_th: 'title',
       description_th: 'desc',
     },
@@ -154,10 +412,17 @@ test('readGameStart maps missing configuration, missing session, success and fai
         order_index: 1,
         prompt_th: 'prompt',
         payload: {
+          kind: 'slide_clinic',
           slide: { title_th: 'title', lines: ['line'] },
-          options: [
-            { key: 'a', text_th: 'one' },
-            { key: 'b', text_th: 'two' },
+          zones: [
+            { key: 'z1', label_th: 'zone one' },
+            { key: 'z2', label_th: 'zone two' },
+          ],
+          tools: [
+            { key: 'a', label_th: 'one' },
+            { key: 'b', label_th: 'two' },
+            { key: 'c', label_th: 'three' },
+            { key: 'd', label_th: 'four' },
           ],
         },
       },
@@ -206,6 +471,93 @@ test('readGameStart maps missing configuration, missing session, success and fai
   })
 })
 
+test('readGameStart accepts valid chart_lab and stage_cue payloads', async () => {
+  const baseReward = { xp_per_clear: 10, daily_cap: 50, daily_xp: 0, cleared: false }
+  const chartPayload = {
+    status: 'ok',
+    game: {
+      game_key: 'chapter-06-chart-match',
+      chapter_key: 'chapter-06',
+      template: 'chart_lab',
+      title_th: 'title',
+      description_th: 'desc',
+    },
+    items: [
+      {
+        order_index: 1,
+        prompt_th: 'prompt',
+        payload: {
+          kind: 'chart_lab',
+          story_th: 'story',
+          data: { labels: ['1', '2'], values: [1, 2] },
+          chartOptions: [
+            { key: 'pie', label_th: 'pie' },
+            { key: 'column', label_th: 'column' },
+            { key: 'line', label_th: 'line' },
+            { key: 'scatter', label_th: 'scatter' },
+          ],
+          elementOptions: [
+            { key: 'title', label_th: 'title' },
+            { key: 'legend', label_th: 'legend' },
+            { key: 'data_labels', label_th: 'data labels' },
+            { key: 'axis_titles', label_th: 'axis titles' },
+          ],
+        },
+      },
+    ],
+    best: { score: 0, stars: 0 },
+    attempts: 0,
+    reward: baseReward,
+  }
+  const chartClient = fakeClient({ data: chartPayload, error: null })
+  createSupaSessionClient.mockResolvedValueOnce(chartClient.sup)
+  await expect(readGameStart('chapter-06-chart-match')).resolves.toEqual(chartPayload)
+
+  const stagePayload = {
+    status: 'ok',
+    game: {
+      game_key: 'chapter-08-timing-director',
+      chapter_key: 'chapter-08',
+      template: 'stage_cue',
+      title_th: 'title',
+      description_th: 'desc',
+    },
+    items: [
+      {
+        order_index: 1,
+        prompt_th: 'prompt',
+        payload: {
+          kind: 'stage_cue',
+          scene: {
+            title_th: 'scene',
+            objects: [
+              { key: 'obj1', label_th: 'one' },
+              { key: 'obj2', label_th: 'two' },
+            ],
+          },
+          slots: [
+            { key: 's1', label_th: 'slot one' },
+            { key: 's2', label_th: 'slot two' },
+            { key: 's3', label_th: 'slot three' },
+          ],
+          cueOptions: [
+            { key: 'fade_in', label_th: 'fade', effect: 'fade' },
+            { key: 'slide_in', label_th: 'slide', effect: 'slide' },
+            { key: 'pulse', label_th: 'pulse', effect: 'pulse' },
+            { key: 'exit_zoom', label_th: 'exit', effect: 'exit' },
+          ],
+        },
+      },
+    ],
+    best: { score: 0, stars: 0 },
+    attempts: 0,
+    reward: baseReward,
+  }
+  const stageClient = fakeClient({ data: stagePayload, error: null })
+  createSupaSessionClient.mockResolvedValueOnce(stageClient.sup)
+  await expect(readGameStart('chapter-08-timing-director')).resolves.toEqual(stagePayload)
+})
+
 test('readGameStart logs malformed ok/unknown start statuses instead of mapping them', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   for (const payload of [
@@ -231,7 +583,7 @@ test('readGameStart deep-validates game metadata, item payload shape and mismatc
     game: {
       game_key: 'chapter-04-text-doctor',
       chapter_key: 'chapter-04',
-      template: 'slide_doctor',
+      template: 'slide_clinic',
       title_th: 'title',
       description_th: 'desc',
     },
@@ -240,10 +592,17 @@ test('readGameStart deep-validates game metadata, item payload shape and mismatc
         order_index: 1,
         prompt_th: 'prompt',
         payload: {
+          kind: 'slide_clinic',
           slide: { title_th: 'title', lines: ['line'] },
-          options: [
-            { key: 'a', text_th: 'one' },
-            { key: 'b', text_th: 'two' },
+          zones: [
+            { key: 'z1', label_th: 'zone one' },
+            { key: 'z2', label_th: 'zone two' },
+          ],
+          tools: [
+            { key: 'a', label_th: 'one' },
+            { key: 'b', label_th: 'two' },
+            { key: 'c', label_th: 'three' },
+            { key: 'd', label_th: 'four' },
           ],
         },
       },
@@ -254,13 +613,14 @@ test('readGameStart deep-validates game metadata, item payload shape and mismatc
   }
   const variants = [
     { ...base, game: { ...base.game, game_key: 'chapter-06-chart-match' } },
+    { ...base, game: { ...base.game, template: 'scenario_branch' } },
     { ...base, game: { ...base.game, template: 'unknown-template' } },
     {
       ...base,
       items: [
         {
           ...base.items[0],
-          payload: { ...base.items[0].payload, options: [] },
+          payload: { ...base.items[0].payload, kind: 'chart_lab' },
         },
       ],
     },
@@ -271,9 +631,21 @@ test('readGameStart deep-validates game metadata, item payload shape and mismatc
           ...base.items[0],
           payload: {
             ...base.items[0].payload,
-            options: [
-              { key: 'a', text_th: 'one' },
-              { key: 'a', text_th: 'duplicate' },
+            slide: { title_th: 'title', lines: [] },
+          },
+        },
+      ],
+    },
+    {
+      ...base,
+      items: [
+        {
+          ...base.items[0],
+          payload: {
+            ...base.items[0].payload,
+            tools: [
+              { key: 'a', label_th: 'one' },
+              { key: 'a', label_th: 'duplicate' },
             ],
           },
         },
@@ -284,7 +656,10 @@ test('readGameStart deep-validates game metadata, item payload shape and mismatc
       items: [
         {
           ...base.items[0],
-          payload: { slide: { title_th: 'title', lines: [] }, options: base.items[0].payload.options },
+          payload: {
+            ...base.items[0].payload,
+            zones: [{ key: 'z1', label_th: 'one' }],
+          },
         },
       ],
     },
@@ -305,12 +680,12 @@ test('submitGame validates input shape before calling Supabase', async () => {
   createSupaSessionClient.mockResolvedValue(null)
 
   await expect(
-    submitGame({ gameKey: 'bad key', answers: { '1': 'a' } }),
+    submitGame({ gameKey: 'bad key', answers: { '1': 'z1=c|z2=e' } }),
   ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_game_key' })
   await expect(
     submitGame({
       gameKey: 'chapter-04-text-doctor',
-      answers: ['a'] as unknown as Record<string, string>,
+      answers: ['z1=c|z2=e'] as unknown as Record<string, string>,
     }),
   ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answers' })
   await expect(
@@ -326,7 +701,10 @@ test('submitGame validates input shape before calling Supabase', async () => {
     submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': '   ' } }),
   ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })
   await expect(
-    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'a'.repeat(513) } }),
+    submitGame({
+      gameKey: 'chapter-04-text-doctor',
+      answers: { '1': 'z1=c|z2=e'.padEnd(513, 'a') },
+    }),
   ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })
   for (const badValue of [
     'a' + String.fromCharCode(0),
@@ -352,14 +730,14 @@ test('submitGame validates input shape before calling Supabase', async () => {
   await expect(
     submitGame({
       gameKey: 'chapter-04-text-doctor',
-      answers: { '1': 'a' },
+      answers: { '1': 'z1=c|z2=e' },
       mode: 'speedrun' as never,
     }),
   ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_mode' })
   await expect(
     submitGame({
       gameKey: 'chapter-04-text-doctor',
-      answers: { '1': 'a' },
+      answers: { '1': 'z1=c|z2=e' },
       durationMs: -1,
     }),
   ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_duration' })
@@ -371,7 +749,7 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
   await expect(
     submitGame({
       gameKey: 'chapter-04-text-doctor',
-      answers: { '1': 'b' },
+      answers: { '1': 'z1=c|z2=e' },
     }),
   ).resolves.toEqual({ ok: false, status: 'not-configured', detail: 'not-configured' })
 
@@ -380,7 +758,7 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
   await expect(
     submitGame({
       gameKey: 'chapter-04-text-doctor',
-      answers: { '1': 'b' },
+      answers: { '1': 'z1=c|z2=e' },
     }),
   ).resolves.toEqual({ ok: false, status: 'unauthorized', detail: 'unauthorized' })
 
@@ -396,7 +774,7 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
     feedback: Array.from({ length: 6 }, (_, index) => ({
       order_index: index + 1,
       correct: true,
-      correct_answer: 'b',
+      correct_answer: 'z1=c|z2=e',
       explanation_th: 'why',
     })),
     best: { score: 1000, stars: 3, is_personal_best: true },
@@ -407,14 +785,14 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
   await expect(
     submitGame({
       gameKey: 'chapter-04-text-doctor',
-      answers: { '1': 'b' },
+      answers: { '1': 'z1=c|z2=e' },
       mode: 'practice',
       durationMs: 1234,
     }),
   ).resolves.toEqual(okPayload)
   expect(okClient.rpc).toHaveBeenCalledWith('ppg_game_submit', {
     p_game_key: 'chapter-04-text-doctor',
-    p_answers: { '1': 'b' },
+    p_answers: { '1': 'z1=c|z2=e' },
     p_mode: 'practice',
     p_duration_ms: 1234,
   })
@@ -427,7 +805,7 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
   })
   createSupaSessionClient.mockResolvedValueOnce(invalidClient.sup)
   await expect(
-    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'b' } }),
+    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'z1=c|z2=e' } }),
   ).resolves.toEqual({
     ok: false,
     status: 'invalid_input',
@@ -440,13 +818,13 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
   })
   createSupaSessionClient.mockResolvedValueOnce(gateClient.sup)
   await expect(
-    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'b' } }),
+    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'z1=c|z2=e' } }),
   ).resolves.toEqual({ ok: false, status: 'denied', detail: 'gate_closed' })
 
   const malformed = fakeClient({ data: { ok: true, score: '1000' }, error: null })
   createSupaSessionClient.mockResolvedValueOnce(malformed.sup)
   await expect(
-    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'b' } }),
+    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'z1=c|z2=e' } }),
   ).resolves.toEqual({ ok: false, status: 'error', detail: 'error' })
 
   const malformedVariants = [
@@ -466,7 +844,7 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
     const client = fakeClient({ data: variant, error: null })
     createSupaSessionClient.mockResolvedValueOnce(client.sup)
     await expect(
-      submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'b' } }),
+      submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'z1=c|z2=e' } }),
     ).resolves.toEqual({ ok: false, status: 'error', detail: 'error' })
   }
 })

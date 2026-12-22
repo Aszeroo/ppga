@@ -6,6 +6,9 @@ import {
   GAME_MAX_ANSWER_KEYS,
   GAME_MAX_ANSWER_LENGTH,
   GAME_TEMPLATES,
+  gameChartLabPayload,
+  gameSlideClinicPayload,
+  gameStageCuePayload,
   hasGameAnswerControlChars,
   isGameKey,
   type GameMode,
@@ -71,47 +74,10 @@ const TEMPLATE_SET = new Set<string>(GAME_TEMPLATES)
 const REWARD_REASONS = new Set<string>(['first_clear', 'replay', 'daily_cap', 'not_cleared'])
 const CHAPTER_KEY_RE = /^chapter-\d{2}$/
 
-function isValidOptionList(value: unknown): boolean {
-  if (!Array.isArray(value) || value.length < 2 || value.length > 10) return false
-  const keys = new Set<string>()
-  for (const option of value) {
-    if (!isRecord(option) || !isNonEmptyString(option.key) || !isNonEmptyString(option.text_th))
-      return false
-    if (keys.has(option.key)) return false
-    keys.add(option.key)
-  }
-  return true
-}
-
-function isValidOrderCardList(value: unknown): boolean {
-  if (!Array.isArray(value) || value.length < 2 || value.length > GAME_MAX_ANSWER_KEYS)
-    return false
-  const keys = new Set<string>()
-  for (const card of value) {
-    if (!isRecord(card) || !isNonEmptyString(card.key) || !isNonEmptyString(card.text_th))
-      return false
-    if (keys.has(card.key)) return false
-    keys.add(card.key)
-  }
-  return true
-}
-
-function isValidSlideDoctorPayload(payload: unknown): boolean {
-  if (!isRecord(payload) || !isRecord(payload.slide)) return false
-  const { slide } = payload
-  if (!isNonEmptyString(slide.title_th)) return false
-  if (!Array.isArray(slide.lines) || slide.lines.length === 0 || slide.lines.length > 20)
-    return false
-  if (!slide.lines.every(isNonEmptyString)) return false
-  return isValidOptionList(payload.options)
-}
-
 function isValidPayloadForTemplate(template: string, payload: unknown): boolean {
-  if (!isRecord(payload)) return false
-  if (template === 'slide_doctor') return isValidSlideDoctorPayload(payload)
-  if (template === 'quick_match' || template === 'scenario_branch')
-    return isValidOptionList(payload.options)
-  if (template === 'order_up') return isValidOrderCardList(payload.cards)
+  if (template === 'slide_clinic') return gameSlideClinicPayload(payload) !== null
+  if (template === 'chart_lab') return gameChartLabPayload(payload) !== null
+  if (template === 'stage_cue') return gameStageCuePayload(payload) !== null
   return false
 }
 
@@ -308,8 +274,9 @@ function validateSubmitInput(
 
 /**
  * Submit answers for server-side scoring. `answers` is a plain JSON object
- * mapping each item `order_index` (as a string key) to the player's answer
- * string (choice option key, or comma-joined card keys for order_up). Any
+ * mapping each item `order_index` (as a string key) to the player's canonical
+ * answer string for the game template (`z1=<tool>|z2=<tool>`,
+ * `type=<chart>|elements=<a+b>`, or `s1=<cue>|s2=<cue>|s3=<cue>`). Any
  * client-supplied score is absent from this contract and ignored by the RPC.
  */
 export async function submitGame(input: SubmitGameInput): Promise<GameSubmitResult> {

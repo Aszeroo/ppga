@@ -39,15 +39,18 @@ the checks are enforced in CI with `--strict`:
     carries a `chapter_key`.
   * Learning Arcade rows are scanned too: `ppg_games` (title_th,
     description_th), `ppg_game_items` (prompt_th, explanation_th) and the
-    nested payload JSON strings. Game-shape checks verify unique non-empty
-    option/card keys, choice `check_answer_key` matches an option key,
-    `order_up` answer keys cover each card key exactly once and cards are not
-    presented in answer-key order, slide_doctor slides cap lines at 20, every
-    game has at least one item, payloads carry no answer-key/explanation
-    fields, and no seed-marker shapes remain. The 3 provisional MVP game keys
-    with 18 items must exist; migration-only replay asserts they are seeded
-    draft (D7 gate), while the local seed publishes them for live scans.
-    `--self-test` runs synthetic checks for these game rules without a DB.
+    nested payload JSON strings. Game-shape checks verify the interactive
+    templates: slide_clinic (slide lines capped at 20, two unique zones, 4-5
+    unique tools, canonical `zN=<tool>|...` answer), chart_lab (story, data
+    labels/values arrays, chart + element option sets, canonical
+    `type=<chart>|elements=<sorted + joined>` answer), and stage_cue (scene,
+    three slots, 4-5 cues with valid effects, canonical `sN=<cue>|...`
+    answer). Every game has at least one item, payloads carry no
+    answer-key/explanation fields, and no seed-marker shapes remain. The 3
+    provisional MVP game keys with 18 items must exist; migration-only replay
+    asserts they are seeded draft (D7 gate), while the local seed publishes
+    them for live scans. `--self-test` runs synthetic checks for these game
+    rules without a DB.
   * A static scan rejects learner-readable RPC projections that expose
     `is_correct`, `answer_key` or `check_answer_key` (the discipline
     `test/unit/chapterTestGuard.test.ts` pins for the chapter bank).
@@ -71,6 +74,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import math
 import json
 import re
 import subprocess
@@ -139,19 +143,33 @@ INSTRUMENT_TABLES = {
 }
 
 # Learning Arcade game-shape checks (GAME-04 / D7 content review).
-GAME_TEMPLATES = ("slide_doctor", "quick_match", "order_up", "scenario_branch")
-CHOICE_TEMPLATES = ("slide_doctor", "quick_match", "scenario_branch")
+GAME_TEMPLATES = ("slide_clinic", "chart_lab", "stage_cue", "scenario_branch")
+SEEDED_GAME_TEMPLATES = ("slide_clinic", "chart_lab", "stage_cue")
 FORBIDDEN_PAYLOAD_KEY_RE = re.compile(
     r"check_answer_key|answer_key|explanation_th|is_correct|correct_answer",
     re.IGNORECASE,
 )
-GAME_ANSWER_KEY_RE = re.compile(r"^[a-z0-9]+(?:,[a-z0-9]+)*$")
+GAME_ITEM_KEY_RE = re.compile(r"^[a-z0-9_]+$")
+GAME_ZONE_KEY_RE = re.compile(r"^z[1-9][0-9]*$")
+GAME_SLOT_KEY_RE = re.compile(r"^s[1-9][0-9]*$")
+SLIDE_CLINIC_ANSWER_RE = re.compile(
+    r"^z[1-9][0-9]*=[a-z0-9_]+(\|z[1-9][0-9]*=[a-z0-9_]+)*$"
+)
+CHART_LAB_ANSWER_RE = re.compile(
+    r"^type=[a-z0-9_]+\|elements=([a-z0-9_]+(\+[a-z0-9_]+)*)?$"
+)
+STAGE_CUE_ANSWER_RE = re.compile(
+    r"^s[1-9][0-9]*=[a-z0-9_]+(\|s[1-9][0-9]*=[a-z0-9_]+)*$"
+)
+CHART_LAB_CHART_KEYS = ("pie", "column", "line", "scatter")
+CHART_LAB_ELEMENT_KEYS = ("title", "legend", "data_labels", "axis_titles")
+GAME_STAGE_CUE_EFFECTS = ("fade", "slide", "zoom", "pop", "pulse", "exit")
 GAME_MAX_SLIDE_LINES = 20
 # Provisional D9 MVP game inventory: key -> (chapter_key, template, items).
 MVP_GAME_SHAPES = {
-    "chapter-04-text-doctor": ("chapter-04", "slide_doctor", 6),
-    "chapter-06-chart-match": ("chapter-06", "quick_match", 6),
-    "chapter-08-timing-director": ("chapter-08", "order_up", 6),
+    "chapter-04-text-doctor": ("chapter-04", "slide_clinic", 6),
+    "chapter-06-chart-match": ("chapter-06", "chart_lab", 6),
+    "chapter-08-timing-director": ("chapter-08", "stage_cue", 6),
 }
 MVP_GAME_ITEM_COUNT = 18
 
@@ -1525,7 +1543,24 @@ def nonempty_str(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def option_keys_valid(entries, label, source, common, findings, minimum=2, maximum=10):
+def anchor_sort_key(key):
+    match = re.search(r"([0-9]+)$", key)
+    return (int(match.group(1)) if match else 10**9, key)
+
+
+def labeled_entries_valid(
+    entries,
+    label,
+    source,
+    common,
+    findings,
+    *,
+    key_re,
+    minimum,
+    maximum,
+    required_keys=None,
+    require_effect=False,
+):
     if not isinstance(entries, list):
         findings.append(
             f"FAILED {source}: {common} column={label} value=not-an-array: "
@@ -1542,11 +1577,11 @@ def option_keys_valid(entries, label, source, common, findings, minimum=2, maxim
         if not isinstance(entry, dict):
             findings.append(
                 f"FAILED {source}: {common} column={label}[{index}] value=not-an-object: "
-                f"each entry needs key and text_th"
+                f"each entry needs key and label_th"
             )
             continue
         key = entry.get("key")
-        text = entry.get("text_th")
+        text = entry.get("label_th")
         if not nonempty_str(key):
             findings.append(
                 f"FAILED {source}: {common} column={label}[{index}].key value={key!r}: "
@@ -1554,18 +1589,130 @@ def option_keys_valid(entries, label, source, common, findings, minimum=2, maxim
             )
         else:
             keys.append(key)
+            if key_re.fullmatch(key) is None:
+                findings.append(
+                    f"FAILED {source}: {common} column={label}[{index}].key value={key!r}: "
+                    f"key does not match {key_re.pattern}"
+                )
         if not nonempty_str(text):
             findings.append(
-                f"FAILED {source}: {common} column={label}[{index}].text_th value={text!r}: "
-                "text_th must be a non-empty string"
+                f"FAILED {source}: {common} column={label}[{index}].label_th value={text!r}: "
+                "label_th must be a non-empty string"
             )
+        if require_effect:
+            effect = entry.get("effect")
+            if effect not in GAME_STAGE_CUE_EFFECTS:
+                findings.append(
+                    f"FAILED {source}: {common} column={label}[{index}].effect value={effect!r}: "
+                    f"effect must be one of {'|'.join(GAME_STAGE_CUE_EFFECTS)}"
+                )
     if len(keys) != len(set(keys)):
         duplicates = sorted({key for key in keys if keys.count(key) > 1})
         findings.append(
             f"FAILED {source}: {common} column={label} value={','.join(duplicates)}: "
             f"{label} keys must be unique"
         )
+    if required_keys is not None:
+        missing = sorted(set(required_keys) - set(keys))
+        extra = sorted(set(keys) - set(required_keys))
+        if missing:
+            findings.append(
+                f"FAILED {source}: {common} column={label} value=missing:"
+                f"{','.join(missing)}: required keys are missing"
+            )
+        if extra:
+            findings.append(
+                f"FAILED {source}: {common} column={label} value=extra:"
+                f"{','.join(extra)}: unexpected keys are present"
+            )
     return keys
+
+
+def check_anchor_answer(
+    answer_key,
+    pattern,
+    label,
+    anchor_prefix,
+    anchor_keys,
+    value_keys,
+    value_noun,
+    source,
+    common,
+    findings,
+    *,
+    allow_empty_values=False,
+):
+    """Validate canonical `anchor=value|anchor=value` or chart answer strings."""
+    if pattern.fullmatch(answer_key) is None:
+        findings.append(
+            f"FAILED {source}: {common} column=check_answer_key "
+            f"value={answer_key!r}: {label} answer key does not match the canonical format"
+        )
+        return
+    if label == "chart_lab":
+        body = answer_key[len("type="):]
+        chart_type, elements_part = body.split("|elements=", 1)
+        if chart_type not in anchor_keys:
+            findings.append(
+                f"FAILED {source}: {common} column=check_answer_key "
+                f"value={answer_key!r}: unknown chart type {chart_type!r}"
+            )
+        tokens = [] if elements_part == "" else elements_part.split("+")
+        if len(tokens) != len(set(tokens)):
+            findings.append(
+                f"FAILED {source}: {common} column=check_answer_key "
+                f"value={answer_key!r}: element keys repeat"
+            )
+        if tokens != sorted(tokens):
+            findings.append(
+                f"FAILED {source}: {common} column=check_answer_key "
+                f"value={answer_key!r}: element keys must be in sorted order"
+            )
+        unknown = sorted(set(tokens) - set(value_keys))
+        if unknown:
+            findings.append(
+                f"FAILED {source}: {common} column=check_answer_key "
+                f"value={answer_key!r}: unknown element keys {','.join(unknown)}"
+            )
+        return
+    pairs = {}
+    for token in answer_key.split("|"):
+        anchor, value = token.split("=", 1)
+        if anchor in pairs:
+            findings.append(
+                f"FAILED {source}: {common} column=check_answer_key "
+                f"value={answer_key!r}: answer key repeats anchor {anchor!r}"
+            )
+        pairs[anchor] = value
+    if not pairs and allow_empty_values:
+        return
+    canonical = "|".join(
+        f"{anchor}={pairs[anchor]}"
+        for anchor in sorted(pairs, key=anchor_sort_key)
+    )
+    if canonical != answer_key:
+        findings.append(
+            f"FAILED {source}: {common} column=check_answer_key "
+            f"value={answer_key!r}: answer key must be in canonical sorted order"
+        )
+    unknown_anchors = sorted(set(pairs) - set(anchor_keys))
+    missing_anchors = sorted(set(anchor_keys) - set(pairs))
+    if unknown_anchors:
+        findings.append(
+            f"FAILED {source}: {common} column=check_answer_key "
+            f"value={answer_key!r}: unknown {anchor_prefix} keys {','.join(unknown_anchors)}"
+        )
+    if missing_anchors:
+        findings.append(
+            f"FAILED {source}: {common} column=check_answer_key "
+            f"value={answer_key!r}: missing {anchor_prefix} keys {','.join(missing_anchors)}"
+        )
+    unknown_values = sorted(set(pairs.values()) - set(value_keys))
+    if unknown_values:
+        findings.append(
+            f"FAILED {source}: {common} column=check_answer_key "
+            f"value={answer_key!r}: unknown {value_noun} keys {','.join(unknown_values)}"
+        )
 
 
 def check_game_item(game_key, template, item, source):
@@ -1614,12 +1761,24 @@ def check_game_item(game_key, template, item, source):
         )
         return findings
 
-    if template == "slide_doctor":
+    if template not in SEEDED_GAME_TEMPLATES:
+        findings.append(
+            f"FAILED {source}: {common} column=template value={template!r}: "
+            "seeded game items must use slide_clinic, chart_lab, or stage_cue"
+        )
+        return findings
+    if payload.get("kind") != template:
+        findings.append(
+            f"FAILED {source}: {common} column=payload.kind value={payload.get('kind')!r}: "
+            f"payload.kind must match the game template {template!r}"
+        )
+
+    if template == "slide_clinic":
         slide = payload.get("slide")
         if not isinstance(slide, dict):
             findings.append(
                 f"FAILED {source}: {common} column=payload.slide value=not-an-object: "
-                "slide_doctor payload needs a slide object"
+                "slide_clinic payload needs a slide object"
             )
         else:
             if not nonempty_str(slide.get("title_th")):
@@ -1643,72 +1802,177 @@ def check_game_item(game_key, template, item, source):
                     f"value={len(lines)}: slide lines must contain at most "
                     f"{GAME_MAX_SLIDE_LINES} entries"
                 )
-
-    if template in CHOICE_TEMPLATES:
-        keys = option_keys_valid(
-            payload.get("options"),
-            "options",
+        zone_keys = labeled_entries_valid(
+            payload.get("zones"),
+            "zones",
             source,
             common,
             findings,
+            key_re=GAME_ZONE_KEY_RE,
             minimum=2,
-            maximum=10,
+            maximum=2,
         )
-        if answer_key not in keys:
+        tool_keys = labeled_entries_valid(
+            payload.get("tools"),
+            "tools",
+            source,
+            common,
+            findings,
+            key_re=GAME_ITEM_KEY_RE,
+            minimum=4,
+            maximum=5,
+        )
+        check_anchor_answer(
+            answer_key,
+            SLIDE_CLINIC_ANSWER_RE,
+            "slide_clinic",
+            "zone",
+            zone_keys,
+            tool_keys,
+            "tool",
+            source,
+            common,
+            findings,
+        )
+
+    elif template == "chart_lab":
+        if not nonempty_str(payload.get("story_th")):
             findings.append(
-                f"FAILED {source}: {common} column=check_answer_key "
-                f"value={answer_key!r}: the answer key must match one of "
-                "the option keys"
+                f"FAILED {source}: {common} column=payload.story_th value=empty: "
+                "chart_lab story_th must be a non-empty string"
             )
-
-    if template == "order_up":
-        keys = option_keys_valid(
-            payload.get("cards"),
-            "cards",
-            source,
-            common,
-            findings,
-            minimum=2,
-            maximum=50,
-        )
-        if GAME_ANSWER_KEY_RE.fullmatch(answer_key) is None:
+        data = payload.get("data")
+        if not isinstance(data, dict):
             findings.append(
-                f"FAILED {source}: {common} column=check_answer_key "
-                f"value={answer_key!r}: order_up answer key must be a comma-joined "
-                "key sequence with no spaces or empty tokens"
+                f"FAILED {source}: {common} column=payload.data value=not-an-object: "
+                "chart_lab payload needs a data object"
             )
         else:
-            tokens = answer_key.split(",")
-            if len(tokens) != len(set(tokens)):
+            labels = data.get("labels")
+            values = data.get("values")
+            if (
+                not isinstance(labels, list)
+                or not labels
+                or not all(nonempty_str(label) for label in labels)
+            ):
                 findings.append(
-                    f"FAILED {source}: {common} column=check_answer_key "
-                    f"value={answer_key!r}: order_up answer key repeats a card key"
+                    f"FAILED {source}: {common} column=payload.data.labels "
+                    "value=invalid: data labels must be a non-empty array of non-empty strings"
                 )
-            unknown = sorted(set(tokens) - set(keys))
-            missing = sorted(set(keys) - set(tokens))
-            if unknown:
+            if (
+                not isinstance(values, list)
+                or not values
+                or not all(
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and math.isfinite(value)
+                    for value in values
+                )
+            ):
                 findings.append(
-                    f"FAILED {source}: {common} column=check_answer_key "
-                    f"value={answer_key!r}: unknown card keys {','.join(unknown)}"
+                    f"FAILED {source}: {common} column=payload.data.values "
+                    "value=invalid: data values must be a non-empty array of finite numbers"
                 )
-            if missing:
+            if (
+                isinstance(labels, list)
+                and isinstance(values, list)
+                and len(labels) != len(values)
+            ):
                 findings.append(
-                    f"FAILED {source}: {common} column=check_answer_key "
-                    f"value={answer_key!r}: missing card keys {','.join(missing)}"
+                    f"FAILED {source}: {common} column=payload.data "
+                    f"value={len(labels)}/{len(values)}: data labels and values must have the same length"
                 )
-            if len(tokens) == len(keys) and set(tokens) == set(keys) and not unknown and not missing:
-                pass
-            elif not unknown and not missing and len(tokens) != len(keys):
+        chart_keys = labeled_entries_valid(
+            payload.get("chartOptions"),
+            "chartOptions",
+            source,
+            common,
+            findings,
+            key_re=GAME_ITEM_KEY_RE,
+            minimum=4,
+            maximum=4,
+            required_keys=CHART_LAB_CHART_KEYS,
+        )
+        element_keys = labeled_entries_valid(
+            payload.get("elementOptions"),
+            "elementOptions",
+            source,
+            common,
+            findings,
+            key_re=GAME_ITEM_KEY_RE,
+            minimum=4,
+            maximum=4,
+            required_keys=CHART_LAB_ELEMENT_KEYS,
+        )
+        check_anchor_answer(
+            answer_key,
+            CHART_LAB_ANSWER_RE,
+            "chart_lab",
+            "chart",
+            chart_keys,
+            element_keys,
+            "element",
+            source,
+            common,
+            findings,
+        )
+
+    elif template == "stage_cue":
+        scene = payload.get("scene")
+        if not isinstance(scene, dict):
+            findings.append(
+                f"FAILED {source}: {common} column=payload.scene value=not-an-object: "
+                "stage_cue payload needs a scene object"
+            )
+        else:
+            if not nonempty_str(scene.get("title_th")):
                 findings.append(
-                    f"FAILED {source}: {common} column=check_answer_key "
-                    f"value={answer_key!r}: answer key must cover each card key once"
+                    f"FAILED {source}: {common} column=payload.scene.title_th "
+                    f"value={scene.get('title_th')!r}: scene title_th must be non-empty"
                 )
-            if keys and ",".join(keys) == answer_key:
-                findings.append(
-                    f"FAILED {source}: {common} column=payload.cards "
-                    f"value={answer_key!r}: card presentation order must not "
-                    "equal the answer key sequence"
-                )
+            labeled_entries_valid(
+                scene.get("objects"),
+                "scene.objects",
+                source,
+                common,
+                findings,
+                key_re=GAME_ITEM_KEY_RE,
+                minimum=1,
+                maximum=10,
+            )
+        slot_keys = labeled_entries_valid(
+            payload.get("slots"),
+            "slots",
+            source,
+            common,
+            findings,
+            key_re=GAME_SLOT_KEY_RE,
+            minimum=3,
+            maximum=3,
+        )
+        cue_keys = labeled_entries_valid(
+            payload.get("cueOptions"),
+            "cueOptions",
+            source,
+            common,
+            findings,
+            key_re=GAME_ITEM_KEY_RE,
+            minimum=4,
+            maximum=5,
+            require_effect=True,
+        )
+        check_anchor_answer(
+            answer_key,
+            STAGE_CUE_ANSWER_RE,
+            "stage_cue",
+            "slot",
+            slot_keys,
+            cue_keys,
+            "cue",
+            source,
+            common,
+            findings,
+        )
     return findings
 
 
@@ -2098,32 +2362,65 @@ def self_test_game_model():
             }
         )
         for order in range(1, 7):
-            if template == "slide_doctor":
+            if template == "slide_clinic":
                 payload = {
+                    "kind": "slide_clinic",
                     "slide": {"title_th": "slide", "lines": ["line"]},
-                    "options": [
-                        {"key": "a", "text_th": "a"},
-                        {"key": "b", "text_th": "b"},
+                    "zones": [
+                        {"key": "z1", "label_th": "zone one"},
+                        {"key": "z2", "label_th": "zone two"},
+                    ],
+                    "tools": [
+                        {"key": "a", "label_th": "tool a"},
+                        {"key": "b", "label_th": "tool b"},
+                        {"key": "c", "label_th": "tool c"},
+                        {"key": "d", "label_th": "tool d"},
+                        {"key": "e", "label_th": "tool e"},
                     ],
                 }
-                answer = "b"
-            elif template == "quick_match":
+                answer = "z1=b|z2=c"
+            elif template == "chart_lab":
                 payload = {
-                    "options": [
-                        {"key": "a", "text_th": "a"},
-                        {"key": "b", "text_th": "b"},
-                    ]
+                    "kind": "chart_lab",
+                    "story_th": "story",
+                    "data": {"labels": ["a", "b", "c"], "values": [1, 2, 3]},
+                    "chartOptions": [
+                        {"key": "pie", "label_th": "pie"},
+                        {"key": "column", "label_th": "column"},
+                        {"key": "line", "label_th": "line"},
+                        {"key": "scatter", "label_th": "scatter"},
+                    ],
+                    "elementOptions": [
+                        {"key": "title", "label_th": "title"},
+                        {"key": "legend", "label_th": "legend"},
+                        {"key": "data_labels", "label_th": "data labels"},
+                        {"key": "axis_titles", "label_th": "axis titles"},
+                    ],
                 }
-                answer = "a"
+                answer = "type=line|elements=axis_titles+title"
             else:
                 payload = {
-                    "cards": [
-                        {"key": "c", "text_th": "c"},
-                        {"key": "a", "text_th": "a"},
-                        {"key": "b", "text_th": "b"},
-                    ]
+                    "kind": "stage_cue",
+                    "scene": {
+                        "title_th": "scene",
+                        "objects": [
+                            {"key": "obj1", "label_th": "object one"},
+                            {"key": "obj2", "label_th": "object two"},
+                        ],
+                    },
+                    "slots": [
+                        {"key": "s1", "label_th": "slot one"},
+                        {"key": "s2", "label_th": "slot two"},
+                        {"key": "s3", "label_th": "slot three"},
+                    ],
+                    "cueOptions": [
+                        {"key": "fade_in", "label_th": "fade", "effect": "fade"},
+                        {"key": "slide_in", "label_th": "slide", "effect": "slide"},
+                        {"key": "pulse", "label_th": "pulse", "effect": "pulse"},
+                        {"key": "exit_zoom", "label_th": "exit", "effect": "exit"},
+                    ],
                 }
-                answer = "a,b,c"
+                answer = "s1=fade_in|s2=pulse|s3=exit_zoom"
             game_items.append(
                 {
                     "game_key": game_key,
@@ -2164,6 +2461,11 @@ def run_self_tests():
                 f"{label}: expected finding containing {needle!r}, got {findings}"
             )
 
+    def first_item(model, game_key):
+        return next(
+            item for item in model["game_items"] if item["game_key"] == game_key
+        )
+
     base = self_test_game_model()
     expect_no_findings("valid replay model", base)
     expect_no_findings("valid live published model", self_test_game_model(), "live-db")
@@ -2185,19 +2487,86 @@ def run_self_tests():
             item["payload"]["slide"]["lines"] = ["line"] * 21
     expect_finding("slide lines over cap", long_slide, "at most 20 entries")
 
-    answer_order = self_test_game_model()
-    for item in answer_order["game_items"]:
-        if item["game_key"] == "chapter-08-timing-director":
-            item["payload"]["cards"] = [
-                {"key": "a", "text_th": "a"},
-                {"key": "b", "text_th": "b"},
-                {"key": "c", "text_th": "c"},
-            ]
+    kind_mismatch = self_test_game_model()
+    first_item(kind_mismatch, "chapter-04-text-doctor")["payload"]["kind"] = "chart_lab"
+    expect_finding("payload kind mismatch", kind_mismatch, "payload.kind must match")
+
+    forbidden = self_test_game_model()
+    first_item(forbidden, "chapter-04-text-doctor")["payload"]["answer_key"] = "b"
+    expect_finding("forbidden payload field", forbidden, "forbidden-field")
+
+    slide_format = self_test_game_model()
+    first_item(slide_format, "chapter-04-text-doctor")["check_answer_key"] = "z1=!"
     expect_finding(
-        "order_up cards in answer order",
-        answer_order,
-        "presentation order must not equal the answer key sequence",
+        "slide_clinic answer format", slide_format, "does not match the canonical format"
     )
+
+    slide_unknown_tool = self_test_game_model()
+    first_item(slide_unknown_tool, "chapter-04-text-doctor")["check_answer_key"] = "z1=z|z2=y"
+    expect_finding("slide_clinic unknown tool", slide_unknown_tool, "unknown tool keys")
+
+    slide_zones = self_test_game_model()
+    first_item(slide_zones, "chapter-04-text-doctor")["check_answer_key"] = "z1=b|z3=c"
+    expect_finding("slide_clinic unknown zone", slide_zones, "unknown zone keys")
+    expect_finding("slide_clinic missing zone", slide_zones, "missing zone keys")
+
+    slide_order = self_test_game_model()
+    first_item(slide_order, "chapter-04-text-doctor")["check_answer_key"] = "z2=c|z1=b"
+    expect_finding("slide_clinic answer order", slide_order, "canonical sorted order")
+
+    chart_data = self_test_game_model()
+    first_item(chart_data, "chapter-06-chart-match")["payload"]["data"]["values"] = [1, 2]
+    expect_finding("chart_lab data length", chart_data, "must have the same length")
+
+    chart_keys = self_test_game_model()
+    chart_item = first_item(chart_keys, "chapter-06-chart-match")
+    chart_item["payload"]["chartOptions"][3]["key"] = "donut"
+    expect_finding("chart_lab missing chart key", chart_keys, "required keys are missing")
+
+    chart_format = self_test_game_model()
+    first_item(chart_format, "chapter-06-chart-match")["check_answer_key"] = "type=line"
+    expect_finding(
+        "chart_lab answer format", chart_format, "does not match the canonical format"
+    )
+
+    chart_type = self_test_game_model()
+    first_item(chart_type, "chapter-06-chart-match")["check_answer_key"] = "type=donut|elements=title"
+    expect_finding("chart_lab unknown type", chart_type, "unknown chart type")
+
+    chart_element = self_test_game_model()
+    first_item(chart_element, "chapter-06-chart-match")["check_answer_key"] = "type=line|elements=foo"
+    expect_finding("chart_lab unknown element", chart_element, "unknown element keys")
+
+    chart_order = self_test_game_model()
+    first_item(chart_order, "chapter-06-chart-match")["check_answer_key"] = "type=pie|elements=title+legend"
+    expect_finding("chart_lab element order", chart_order, "element keys must be in sorted order")
+
+    chart_empty = self_test_game_model()
+    first_item(chart_empty, "chapter-06-chart-match")["check_answer_key"] = "type=line|elements="
+    expect_no_findings("chart_lab empty elements allowed", chart_empty)
+
+    cue_effect = self_test_game_model()
+    cue_item = first_item(cue_effect, "chapter-08-timing-director")
+    cue_item["payload"]["cueOptions"][0]["effect"] = "spin"
+    expect_finding("stage_cue invalid effect", cue_effect, "effect must be one of")
+
+    cue_format = self_test_game_model()
+    first_item(cue_format, "chapter-08-timing-director")["check_answer_key"] = "s1=fade_in;s2=pulse;s3=exit_zoom"
+    expect_finding(
+        "stage_cue answer format", cue_format, "does not match the canonical format"
+    )
+
+    cue_unknown = self_test_game_model()
+    first_item(cue_unknown, "chapter-08-timing-director")["check_answer_key"] = "s1=missing|s2=pulse|s3=exit_zoom"
+    expect_finding("stage_cue unknown cue", cue_unknown, "unknown cue keys")
+
+    cue_slots = self_test_game_model()
+    first_item(cue_slots, "chapter-08-timing-director")["check_answer_key"] = "s1=fade_in|s2=pulse"
+    expect_finding("stage_cue missing slot", cue_slots, "missing slot keys")
+
+    cue_order = self_test_game_model()
+    first_item(cue_order, "chapter-08-timing-director")["check_answer_key"] = "s2=pulse|s1=fade_in|s3=exit_zoom"
+    expect_finding("stage_cue answer order", cue_order, "canonical sorted order")
 
     missing_game = self_test_game_model()
     missing_game["games"] = [

@@ -5,7 +5,7 @@
 --
 -- Provisional D8/D9 defaults (owner sign-off pending; see
 -- docs/plans/2026-12-21-learning-arcade-mvp.md):
---   * game templates: slide_doctor | quick_match | order_up | scenario_branch
+--   * game templates: slide_clinic | chart_lab | stage_cue | scenario_branch
 --   * practice/challenge mode; scoring has no speed term in the MVP
 --   * score = round(1000 * (0.7*accuracy + 0.2*completion + 0.1*streak_ratio))
 --     with completion = 1 because submit requires every item answered
@@ -62,7 +62,7 @@ create table public.ppg_games (
   updated_at timestamptz not null default now(),
   constraint ppg_games_key_check check (game_key ~ '^[a-z0-9][a-z0-9-]{2,63}$'),
   constraint ppg_games_chapter_key_check check (chapter_key ~ '^chapter-[0-9]{2}$'),
-  constraint ppg_games_template_check check (template in ('slide_doctor', 'quick_match', 'order_up', 'scenario_branch')),
+  constraint ppg_games_template_check check (template in ('slide_clinic', 'chart_lab', 'stage_cue', 'scenario_branch')),
   constraint ppg_games_publication_state_check check (publication_state in ('draft', 'published', 'archived')),
   constraint ppg_games_order_index_check check (order_index >= 0),
   constraint ppg_games_config_object_check check (jsonb_typeof(config) = 'object'),
@@ -77,7 +77,7 @@ create index ppg_games_chapter_idx on public.ppg_games (chapter_key);
 comment on table public.ppg_games is
   'Learning Arcade catalog: game_key -> chapter, reusable template, Thai title/description, publication state, order and presentation config. No client write policy; content is seeded by migrations or managed with service_role.';
 comment on column public.ppg_games.template is
-  'Reusable game template: slide_doctor | quick_match | order_up | scenario_branch. The server scorer validates answers against each item payload shape.';
+  'Reusable game template: slide_clinic | chart_lab | stage_cue | scenario_branch. Catalog/UI support the first three; the server scorer validates template answer syntax before exact-match comparison against check_answer_key.';
 comment on column public.ppg_games.publication_state is
   'draft | published | archived. Only published games whose chapter is published and course active are visible/playable; migrations seed draft rows until an owner-approved publication step after D7 review. Draft/archived/unavailable games answer as not_found.';
 
@@ -101,11 +101,11 @@ create table public.ppg_game_items (
 );
 
 comment on table public.ppg_game_items is
-  'Learning Arcade items: prompt, client-safe payload (slide/options/cards), server-only check_answer_key, and explanation_th. Answer keys/explanations are NEVER selected by a client role; ppg_game_start projects only order_index, prompt_th and payload, while ppg_game_submit returns feedback after scoring.';
+  'Learning Arcade items: prompt, client-safe interactive payload, server-only check_answer_key, and explanation_th. Answer keys/explanations are NEVER selected by a client role; ppg_game_start projects only order_index, prompt_th and payload, while ppg_game_submit returns feedback after scoring.';
 comment on column public.ppg_game_items.check_answer_key is
-  'Server-only answer key. Choice templates store the correct option key; order_up stores the canonical comma-joined card key order (e.g. a,b,c,d). Never projected before submit.';
+  'Server-only canonical answer key. slide_clinic: z1=<tool>|z2=<tool> sorted by zone key; chart_lab: type=<chart>|elements=<sorted + joined keys> (elements may be empty); stage_cue: s1=<cue>|s2=<cue>|s3=<cue> sorted by slot key. Never projected before submit.';
 comment on column public.ppg_game_items.payload is
-  'Client-safe template payload. slide_doctor: {slide:{title_th,lines[]}, options:[{key,text_th}]}; quick_match: {options:[{key,text_th}]}; order_up: {cards:[{key,text_th}]} in non-answer presentation order; scenario_branch: {options:[{key,text_th}]}.';
+  'Client-safe interactive template payload. slide_clinic: {kind, slide:{title_th,lines[]}, zones:[{key,label_th}], tools:[{key,label_th}]}; chart_lab: {kind, story_th, data:{labels[],values[]}, chartOptions:[{key,label_th}], elementOptions:[{key,label_th}]}; stage_cue: {kind, scene:{title_th,objects[]}, slots:[{key,label_th}], cueOptions:[{key,label_th,effect}]}.';
 
 -- ----------------------------------------------------------------------------
 -- 3. Append-only attempts.
@@ -479,8 +479,6 @@ declare
   v_feedback jsonb := '[]'::jsonb;
   v_answer text;
   v_correct_answer text;
-  v_tokens text[];
-  v_card_keys text[];
   v_is_correct boolean;
   v_accuracy numeric;
   v_completion numeric;
@@ -499,7 +497,7 @@ declare
   v_reward_reason text;
   v_rows integer := 0;
   v_recent_attempts integer := 0;
-  v_choice_templates text[] := array['slide_doctor', 'quick_match', 'scenario_branch'];
+  v_template_re text;
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'status', 'unauthorized', 'detail', 'unauthorized');
@@ -568,6 +566,17 @@ begin
     return jsonb_build_object('ok', false, 'status', 'not_found', 'detail', 'game_empty');
   end if;
 
+  v_template_re := case v_game.template
+    when 'slide_clinic' then '^z[1-9][0-9]*=[a-z0-9_]+(\|z[1-9][0-9]*=[a-z0-9_]+)*$'
+    when 'chart_lab' then '^type=[a-z0-9_]+\|elements=([a-z0-9_]+(\+[a-z0-9_]+)*)?$'
+    when 'stage_cue' then '^s[1-9][0-9]*=[a-z0-9_]+(\|s[1-9][0-9]*=[a-z0-9_]+)*$'
+    else null
+  end;
+
+  if v_template_re is null then
+    return jsonb_build_object('ok', false, 'status', 'error', 'detail', 'unsupported_template');
+  end if;
+
   -- Serialize every submit for this learner (across all games) for this tx,
   -- so the daily XP cap, attempt rows and reward decision cannot race.
   perform pg_advisory_xact_lock(
@@ -617,51 +626,12 @@ begin
     v_answer := btrim(p_answers ->> (v_item.order_index::text));
     v_is_correct := false;
 
-    if v_game.template = any(v_choice_templates) then
-      if not exists (
-        select 1
-          from jsonb_array_elements(
-            case when jsonb_typeof(v_item.payload -> 'options') = 'array'
-                 then v_item.payload -> 'options'
-                 else '[]'::jsonb end
-          ) o
-         where o ->> 'key' = v_answer
-      ) then
-        return jsonb_build_object('ok', false, 'status', 'invalid_input', 'detail', 'invalid_answer_format');
-      end if;
-
-      v_correct_answer := v_item.check_answer_key;
-      v_is_correct := (v_answer = v_correct_answer);
-
-    elsif v_game.template = 'order_up' then
-      select coalesce(array_agg(o ->> 'key'), array[]::text[])
-        into v_card_keys
-        from jsonb_array_elements(
-          case when jsonb_typeof(v_item.payload -> 'cards') = 'array'
-               then v_item.payload -> 'cards'
-               else '[]'::jsonb end
-        ) o;
-
-      v_tokens := array(
-        select btrim(t)
-          from unnest(regexp_split_to_array(v_answer, ',')) t
-      );
-
-      if coalesce(cardinality(v_card_keys), 0) = 0
-         or cardinality(v_tokens) <> cardinality(v_card_keys)
-         or exists (select 1 from unnest(v_tokens) t where t = '')
-         or (select count(distinct t) from unnest(v_tokens) t) <> cardinality(v_tokens)
-         or exists (select 1 from unnest(v_tokens) t where not (t = any(v_card_keys)))
-      then
-        return jsonb_build_object('ok', false, 'status', 'invalid_input', 'detail', 'invalid_answer_format');
-      end if;
-
-      v_correct_answer := v_item.check_answer_key;
-      v_is_correct := (array_to_string(v_tokens, ',') = v_correct_answer);
-
-    else
-      return jsonb_build_object('ok', false, 'status', 'error', 'detail', 'unsupported_template');
+    if v_answer !~ v_template_re then
+      return jsonb_build_object('ok', false, 'status', 'invalid_input', 'detail', 'invalid_answer_format');
     end if;
+
+    v_correct_answer := v_item.check_answer_key;
+    v_is_correct := (v_answer = v_correct_answer);
 
     if v_is_correct then
       v_correct := v_correct + 1;
@@ -799,4 +769,4 @@ grant execute on function public.ppg_game_submit(text, jsonb, text, integer)
   to authenticated;
 
 comment on function public.ppg_game_submit(text, jsonb, text, integer) is
-  'Phase 3 GAME-02: server-authoritative arcade scoring + idempotent reward. Requires an active gated learner and a playable game (published game + published chapter + active course, independent of chapter unlock); bounds answers to <=50 keys and <=512-char values and rejects control characters before scanning, throttles to 30 accepted attempts per learner per rolling 60s (too_many_requests/rate_limited), validates the answers object (all items, exact item keys, string values, template answer format), ignores any client score, and serializes per learner with a transaction advisory lock before reading the daily cap or writing attempts/rewards. Inserts one ppg_game_attempts row and grants +10 XP only on the first passing (>=600) clear of each game while under the 50 XP/day Asia/Bangkok cap (ledger event_type game_clear, event_ref game_key). Feedback with explanations is returned only in this post-submit response. Execute is granted to authenticated only (not service_role).';
+  'Phase 3 GAME-02: server-authoritative arcade scoring + idempotent reward. Requires an active gated learner and a playable game (published game + published chapter + active course, independent of chapter unlock); bounds answers to <=50 keys and <=512-char values and rejects control characters before scanning, throttles to 30 accepted attempts per learner per rolling 60s (too_many_requests/rate_limited), validates the answers object (all items, exact item keys, string values, per-template canonical answer syntax via regex before exact-match comparison), ignores any client score, and serializes per learner with a transaction advisory lock before reading the daily cap or writing attempts/rewards. Inserts one ppg_game_attempts row and grants +10 XP only on the first passing (>=600) clear of each game while under the 50 XP/day Asia/Bangkok cap (ledger event_type game_clear, event_ref game_key). Feedback with explanations is returned only in this post-submit response. Execute is granted to authenticated only (not service_role).';

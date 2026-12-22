@@ -38,7 +38,7 @@ function fakeClient(result: QueryResult, hasSession = true) {
 const row = {
   game_key: 'chapter-04-text-doctor',
   chapter_key: 'chapter-04',
-  template: 'slide_doctor',
+  template: 'slide_clinic',
   title_th: 'title',
   description_th: 'desc',
 }
@@ -131,7 +131,7 @@ test('readPublishedGameForChapter logs dropped rows and returns the valid subset
   const secondRow = {
     ...row,
     game_key: 'chapter-04-chart-match',
-    template: 'quick_match',
+    template: 'chart_lab',
   }
   const mixed = fakeClient({ data: [invalidRow, row, secondRow], error: null })
   createSupaSessionClient.mockResolvedValueOnce(mixed.sup)
@@ -147,7 +147,7 @@ test('listPublishedGames reads the full availability-filtered catalog RPC in cat
     ...row,
     game_key: 'chapter-06-chart-match',
     chapter_key: 'chapter-06',
-    template: 'quick_match',
+    template: 'chart_lab',
   }
   const client = fakeClient({ data: [row, second], error: null })
   createSupaSessionClient.mockResolvedValueOnce(client.sup)
@@ -227,17 +227,17 @@ test('readPublishedGameForChapter rejects malformed keys, mismatched chapters, b
 
 test('listPublishedGames keeps only UI-supported templates with valid keys and non-blank copy', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-  const quick = {
+  const chart = {
     ...row,
     game_key: 'chapter-06-chart-match',
     chapter_key: 'chapter-06',
-    template: 'quick_match',
+    template: 'chart_lab',
   }
-  const order = {
+  const cue = {
     ...row,
     game_key: 'chapter-08-timing-director',
     chapter_key: 'chapter-08',
-    template: 'order_up',
+    template: 'stage_cue',
   }
   const client = fakeClient({
     data: [
@@ -245,15 +245,15 @@ test('listPublishedGames keeps only UI-supported templates with valid keys and n
       { ...row, game_key: 'Bad_Key' },
       { ...row, chapter_key: 'chapter-4' },
       { ...row, title_th: '  ' },
-      quick,
-      order,
+      chart,
+      cue,
     ],
     error: null,
   })
   createSupaSessionClient.mockResolvedValueOnce(client.sup)
   await expect(listPublishedGames()).resolves.toEqual({
     status: 'ok',
-    games: [quick, order],
+    games: [chart, cue],
   })
   expect(log).toHaveBeenCalledWith('[game catalog read]', 'dropped 4 malformed catalog row(s)')
 })

@@ -13,7 +13,14 @@ import { POST as submitPost } from '../../app/api/games/submit/route'
 
 const validBody = {
   game_key: 'chapter-04-text-doctor',
-  answers: { '1': 'b', '2': 'b', '3': 'b', '4': 'a', '5': 'a', '6': 'a' },
+  answers: {
+    '1': 'z1=c|z2=e',
+    '2': 'z1=b|z2=c',
+    '3': 'z1=c|z2=e',
+    '4': 'z1=b|z2=d',
+    '5': 'z1=a|z2=c',
+    '6': 'z1=a|z2=c',
+  },
 }
 
 function request(body: unknown, headers: Record<string, string> = {}, raw?: string) {
@@ -165,7 +172,7 @@ test('successful submit returns the server result with private no-store', async 
     longest_streak: 6,
     passed: true,
     feedback: [
-      { order_index: 1, correct: true, correct_answer: 'b', explanation_th: 'why' },
+      { order_index: 1, correct: true, correct_answer: 'z1=c|z2=e', explanation_th: 'why' },
     ],
     best: { score: 1000, stars: 3, is_personal_best: true },
     reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
