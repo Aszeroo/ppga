@@ -2,16 +2,20 @@ import {
   GAME_DAILY_XP_CAP,
   GAME_MAX_ANSWER_KEYS,
   GAME_XP_PER_CLEAR,
+  gameAnswerSyntaxValid,
+  gameChartLabPayload,
   gamePassed,
+  gameSlideClinicPayload,
+  gameStageCuePayload,
   gameStarsForScore,
   isGameKey,
-  type GameChoiceOption,
   type GameFeedback,
   type GameItem,
+  type GameItemPayload,
   type GameRewardReason,
   type GameStartOk,
   type GameSubmitOk,
-  type OrderUpCard,
+  type GameTemplate,
 } from '../../lib/games'
 
 /**
@@ -21,13 +25,16 @@ import {
  * crash or render a partial round when a malformed item list or success
  * payload slips through. Every helper is pure and fails closed: an item is
  * either fully playable or the whole game renders the Thai unavailable state.
- * Bounds mirror `lib/sup/games.ts` and the RPC contract (scores 0..1000,
- * accuracy 0..1, stars, item and feedback counts, unique order indexes).
+ * Item payloads are validated by the shared `lib/games` guards so the client
+ * and server agree on the interactive template contracts; answers are
+ * canonical template strings checked with `gameAnswerSyntaxValid`. Bounds
+ * mirror `lib/sup/games.ts` and the RPC contract (scores 0..1000, accuracy
+ * 0..1, stars, item and feedback counts, unique order indexes).
  */
 
 export type GameStartValidity = 'ok' | 'unsupported' | 'empty' | 'invalid'
 
-const SUPPORTED_TEMPLATES = new Set(['slide_doctor', 'quick_match', 'order_up'])
+const SUPPORTED_TEMPLATES = new Set(['slide_clinic', 'chart_lab', 'stage_cue'])
 const REWARD_REASONS: readonly GameRewardReason[] = [
   'first_clear',
   'replay',
@@ -36,8 +43,6 @@ const REWARD_REASONS: readonly GameRewardReason[] = [
 ]
 const CHAPTER_KEY_RE = /^chapter-\d{2}$/
 const MAX_REWARD_VALUE = 100000
-const MAX_CHOICE_OPTIONS = 10
-const MAX_SLIDE_LINES = 20
 // The RPC stores `round(accuracy, 4)`; exact ratios can differ from the
 // rounded value by at most 0.00005. Allow a tiny float/rounding margin.
 const ACCURACY_TOLERANCE = 0.0001
@@ -62,60 +67,23 @@ function isSubmitStarCount(value: unknown): value is number {
   return isIntInRange(value, 1, 3)
 }
 
-export interface SlideShape {
-  title: string
-  lines: string[]
+/** Narrow an item payload through the shared template guards; malformed or
+ * mismatched payloads return null (the whole game becomes unavailable). */
+export function readGamePayload(template: unknown, payload: unknown): GameItemPayload | null {
+  if (template === 'slide_clinic') return gameSlideClinicPayload(payload)
+  if (template === 'chart_lab') return gameChartLabPayload(payload)
+  if (template === 'stage_cue') return gameStageCuePayload(payload)
+  return null
 }
 
-/** Strict slide extractor: non-empty title and 1..20 non-empty lines. */
-export function readGameSlide(payload: unknown): SlideShape | null {
-  if (!isRecord(payload)) return null
-  const slide = payload.slide
-  if (!isRecord(slide)) return null
-  if (!isNonEmptyString(slide.title_th)) return null
-  const rawLines = slide.lines
-  if (!Array.isArray(rawLines) || rawLines.length === 0 || rawLines.length > MAX_SLIDE_LINES)
-    return null
-  if (!rawLines.every(isNonEmptyString)) return null
-  return { title: slide.title_th, lines: rawLines }
-}
-
-/** Strict choice extractor: 2..10 options with unique non-empty keys and
- * non-empty Thai labels. */
-export function readGameChoiceOptions(payload: unknown): GameChoiceOption[] | null {
-  if (!isRecord(payload)) return null
-  const raw = payload.options
-  if (!Array.isArray(raw) || raw.length < 2 || raw.length > MAX_CHOICE_OPTIONS) return null
-  const keys = new Set<string>()
-  const options: GameChoiceOption[] = []
-  for (const entry of raw) {
-    if (!isRecord(entry)) return null
-    if (!isNonEmptyString(entry.key) || !isNonEmptyString(entry.text_th)) return null
-    const key = entry.key
-    if (keys.has(key)) return null
-    keys.add(key)
-    options.push({ key, text_th: entry.text_th })
-  }
-  return options
-}
-
-/** Strict order_up extractor: 2..50 cards with unique non-empty keys and
- * non-empty Thai labels. */
-export function readGameOrderCards(payload: unknown): OrderUpCard[] | null {
-  if (!isRecord(payload)) return null
-  const raw = payload.cards
-  if (!Array.isArray(raw) || raw.length < 2 || raw.length > GAME_MAX_ANSWER_KEYS) return null
-  const keys = new Set<string>()
-  const cards: OrderUpCard[] = []
-  for (const entry of raw) {
-    if (!isRecord(entry)) return null
-    if (!isNonEmptyString(entry.key) || !isNonEmptyString(entry.text_th)) return null
-    const key = entry.key
-    if (keys.has(key)) return null
-    keys.add(key)
-    cards.push({ key, text_th: entry.text_th })
-  }
-  return cards
+/** Whether a submitted answer is non-empty and matches the template's
+ * canonical syntax (the server applies the same syntax check). */
+export function isValidGameAnswer(template: GameTemplate, answer: unknown): answer is string {
+  return (
+    typeof answer === 'string' &&
+    answer.trim().length > 0 &&
+    gameAnswerSyntaxValid(template, answer)
+  )
 }
 
 /** Whether one item is playable for the active template. */
@@ -123,12 +91,7 @@ export function itemIsPlayable(item: unknown, template: unknown): item is GameIt
   if (!isRecord(item)) return false
   if (!isNonEmptyString(item.prompt_th)) return false
   if (!isIntInRange(item.order_index, 1, GAME_MAX_ANSWER_KEYS)) return false
-  if (template === 'slide_doctor') {
-    return readGameSlide(item.payload) !== null && readGameChoiceOptions(item.payload) !== null
-  }
-  if (template === 'quick_match') return readGameChoiceOptions(item.payload) !== null
-  if (template === 'order_up') return readGameOrderCards(item.payload) !== null
-  return false
+  return readGamePayload(template, item.payload) !== null
 }
 
 /** Validate the whole start payload before rendering or touching answers:

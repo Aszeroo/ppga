@@ -2,27 +2,74 @@
  * @vit-environment jsdom
  */
 import { useState, type ReactNode } from 'react'
-import { test, expect, afterEach } from 'vitest'
+import { test, expect, afterEach, vi } from 'vitest'
 
-import { render, cleanup, fireEvent, within } from '@testing-library/react'
+import { render, cleanup, fireEvent, act } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 
-import { SlideDoctorItem } from '../../components/games/SlideDoctorItem'
-import { QuickMatchItem } from '../../components/games/QuickMatchItem'
-import { OrderUpItem } from '../../components/games/OrderUpItem'
+import { ChartLabItem } from '../../components/games/ChartLabItem'
+import { SlideClinicItem } from '../../components/games/SlideClinicItem'
+import { StageCueItem } from '../../components/games/StageCueItem'
 import type { GameItem } from '../../lib/games'
 import thMessages from '../../messages/th.json'
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
-const tGames = thMessages.games as unknown as {
-  chooseOne: string
-  mockSlideLabel: string
-  orderHint: string
-  moveUp: string
-  moveDown: string
-  orderMoved: string
+const tGames = thMessages.games as unknown as Record<string, unknown> & {
   itemUnavailable: string
+  mockSlideLabel: string
+  selectionCleared: string
+  slideToolboxLabel: string
+  slideZonesLabel: string
+  slideToolHint: string
+  slideZoneDropHint: string
+  slideZoneClearHint: string
+  slideZoneAria: string
+  slideZoneAssignedAria: string
+  slideToolAria: string
+  slideToolSelected: string
+  slideAssigned: string
+  slideCleared: string
+  chartTypeLabel: string
+  chartTypeAria: string
+  chartElementsLabel: string
+  chartDataLabel: string
+  chartLabelCol: string
+  chartValueCol: string
+  chartPreviewAria: string
+  chartPreviewEmpty: string
+  chartSeriesLabel: string
+  chartAxisXLabel: string
+  chartAxisYLabel: string
+  chartTypeSelected: string
+  chartElementOn: string
+  chartElementOff: string
+  chartElementsNone: string
+  stagePreviewLabel: string
+  stagePreviewHint: string
+  stageTimelineLabel: string
+  stageCuePaletteLabel: string
+  stageCueHint: string
+  stageSlotEmpty: string
+  stageSlotDropHint: string
+  stageSlotClearHint: string
+  stageSlotAria: string
+  stageSlotAssignedAria: string
+  stageCueAria: string
+  stageCueSelected: string
+  stageCueAssigned: string
+  stageCueCleared: string
+  stagePlayPreview: string
+  stagePlayAgain: string
+  stagePlaying: string
+  stagePlayHint: string
+  stagePlayStep: string
+  stagePlayDone: string
+  stageEffect: Record<string, string>
 }
 
 function fill(template: string, values: Record<string, string>): string {
@@ -35,224 +82,783 @@ function wrap(node: ReactNode) {
 
 const slideItem: GameItem = {
   order_index: 3,
-  prompt_th: 'What is wrong with this slide?',
+  prompt_th: 'Fix both zones on this slide',
   payload: {
-    slide: { title_th: 'Too much text', lines: ['First bullet', 'Second bullet'] },
-    options: [
-      { key: 'a', text_th: 'Make the font larger' },
-      { key: 'b', text_th: 'Split the text into two slides' },
+    kind: 'slide_clinic',
+    slide: {
+      title_th: 'Inserting a slide',
+      lines: ['First bullet text', 'Second bullet text', 'Third bullet text'],
+    },
+    zones: [
+      { key: 'z1', label_th: 'Overflowing text' },
+      { key: 'z2', label_th: 'Step order' },
+    ],
+    tools: [
+      { key: 'a', label_th: 'Bullets' },
+      { key: 'b', label_th: 'Shrink text' },
+      { key: 'c', label_th: 'Font size' },
+      { key: 'd', label_th: 'Numbering' },
+      { key: 'e', label_th: 'Keep overflow' },
     ],
   },
 }
 
-const quickItem: GameItem = {
+const chartItem: GameItem = {
   order_index: 2,
-  prompt_th: 'Which chart fits?',
+  prompt_th: 'Pick the chart and elements',
   payload: {
-    options: [
-      { key: 'a', text_th: 'Column chart' },
-      { key: 'b', text_th: 'Line chart' },
-      { key: 'c', text_th: 'Pie chart' },
+    kind: 'chart_lab',
+    story_th: 'Visitors grew steadily over six months',
+    data: {
+      labels: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6'],
+      values: [120, 180, 260, 310, 420, 540],
+    },
+    chartOptions: [
+      { key: 'pie', label_th: 'Pie chart' },
+      { key: 'column', label_th: 'Column chart' },
+      { key: 'line', label_th: 'Line chart' },
+      { key: 'scatter', label_th: 'Scatter plot' },
+    ],
+    elementOptions: [
+      { key: 'title', label_th: 'Chart title' },
+      { key: 'legend', label_th: 'Legend' },
+      { key: 'data_labels', label_th: 'Data labels' },
+      { key: 'axis_titles', label_th: 'Axis titles' },
     ],
   },
 }
 
-const orderItem: GameItem = {
+const stageItem: GameItem = {
   order_index: 1,
-  prompt_th: 'Put the steps in order',
+  prompt_th: 'Place the cue cards on the timeline',
   payload: {
-    cards: [
-      { key: 'c', text_th: 'Step C' },
-      { key: 'a', text_th: 'Step A' },
-      { key: 'b', text_th: 'Step B' },
+    kind: 'stage_cue',
+    scene: {
+      title_th: 'Team introduction',
+      objects: [
+        { key: 'obj1', label_th: 'Team photo' },
+        { key: 'obj2', label_th: 'Title card' },
+        { key: 'obj3', label_th: 'Credits' },
+      ],
+    },
+    slots: [
+      { key: 's1', label_th: 'Start: photo appears' },
+      { key: 's2', label_th: 'Middle: title catches the eye' },
+      { key: 's3', label_th: 'End: credits leave' },
+    ],
+    cueOptions: [
+      { key: 'fade_in', label_th: 'Fade entrance', effect: 'fade' },
+      { key: 'slide_in', label_th: 'Wipe entrance', effect: 'slide' },
+      { key: 'pulse', label_th: 'Pulse emphasis', effect: 'pulse' },
+      { key: 'exit_zoom', label_th: 'Zoom exit', effect: 'exit' },
+      { key: 'pop_in', label_th: 'Pop entrance', effect: 'pop' },
     ],
   },
 }
 
-test('SlideDoctorItem renders a labelled mock slide and an accessible fieldset radio group with unique ids/names', () => {
-  const onChange = () => undefined
-  const { container, getByRole } = render(
-    wrap(
-      <>
-        <SlideDoctorItem item={slideItem} value="b" onChange={onChange} idPrefix="item-a" />
-        <SlideDoctorItem item={{ ...slideItem, order_index: 4, prompt_th: 'Second prompt' }} value={undefined} onChange={onChange} idPrefix="item-b" />
-      </>,
-    ),
-  )
-
-  const slides = container.querySelectorAll('[data-ppg-game-slide]')
-  expect(slides).toHaveLength(2)
-  expect(slides[0].getAttribute('role')).toBe('group')
-  expect(slides[0].getAttribute('aria-label')).toBe(tGames.mockSlideLabel)
-  expect(slides[0].textContent).toContain('Too much text')
-  expect(slides[0].textContent).toContain('First bullet')
-  expect(slides[0].textContent).toContain('Second bullet')
-
-  const group = getByRole('group', { name: 'What is wrong with this slide?' })
-  expect(group.tagName.toLowerCase()).toBe('fieldset')
-  expect(group.querySelector('legend')?.textContent).toBe(tGames.chooseOne)
-
-  const radios = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
-  expect(radios).toHaveLength(4)
-  const ids = radios.map((radio) => radio.id)
-  expect(new Set(ids).size).toBe(ids.length)
-  // Each item's radios share one group name, and the two items do not collide.
-  expect(radios[0].name).toBe(radios[1].name)
-  expect(radios[0].name).not.toBe(radios[2].name)
-  expect(radios[0].name).toContain('item-a')
-  expect(radios[2].name).toContain('item-b')
-
-  const groupQueries = within(group)
-  const selected = groupQueries.getByLabelText('Split the text into two slides') as HTMLInputElement
-  expect(selected.checked).toBe(true)
-  // Selection carries a visible non-colour checkmark marker (aria-hidden).
-  const selectedLabel = selected.closest('label')!
-  expect(selectedLabel.querySelector('[data-ppg-option-marker="selected"]')).toBeTruthy()
-  expect(selectedLabel.querySelector('[data-ppg-option-marker="selected"] [data-ppg-icon="check"]')).toBeTruthy()
-  expect(selectedLabel.querySelector('[data-ppg-option-marker]')?.getAttribute('aria-hidden')).toBe('true')
-  const other = groupQueries.getByLabelText('Make the font larger') as HTMLInputElement
-  expect(other.checked).toBe(false)
-  const otherLabel = other.closest('label')!
-  expect(otherLabel.querySelector('[data-ppg-option-marker="unselected"]')).toBeTruthy()
-  expect(otherLabel.querySelector('[data-ppg-icon="check"]')).toBeNull()
-  fireEvent.click(other)
-})
-
-test('SlideDoctorItem calls onChange with the selected option key', () => {
-  const received: string[] = []
-  const { getByLabelText } = render(
-    wrap(<SlideDoctorItem item={slideItem} value={undefined} onChange={(value) => received.push(value)} idPrefix="item-a" />),
-  )
-  fireEvent.click(getByLabelText('Make the font larger'))
-  expect(received).toEqual(['a'])
-})
-
-test('QuickMatchItem renders a fieldset radio grid named by the prompt', () => {
-  const received: string[] = []
-  const { getByRole, container } = render(
-    wrap(
-      <QuickMatchItem
-        item={quickItem}
-        value="c"
-        onChange={(value) => received.push(value)}
-        idPrefix="quick-2"
-      />,
-    ),
-  )
-  const group = getByRole('group', { name: 'Which chart fits?' })
-  expect(group.tagName.toLowerCase()).toBe('fieldset')
-  expect(group.querySelector('legend')?.textContent).toBe(tGames.chooseOne)
-  const radios = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
-  expect(radios.map((radio) => radio.value)).toEqual(['a', 'b', 'c'])
-  expect(radios.every((radio) => radio.name === 'quick-2-choice')).toBe(true)
-  expect(radios.every((radio) => radio.id.startsWith('quick-2-opt-'))).toBe(true)
-  const pie = getByRole('radio', { name: /Pie chart/ }) as HTMLInputElement
-  expect(pie.checked).toBe(true)
-  const pieLabel = pie.closest('label')!
-  expect(pieLabel.querySelector('[data-ppg-option-marker="selected"] [data-ppg-icon="check"]')).toBeTruthy()
-  const column = getByRole('radio', { name: /Column chart/ }) as HTMLInputElement
-  expect(column.closest('label')?.querySelector('[data-ppg-option-marker="unselected"]')).toBeTruthy()
-  fireEvent.click(column)
-  expect(received).toEqual(['a'])
-})
-
-function OrderHarness({ initial }: { initial: string }) {
+function SlideHarness({
+  changes,
+  initial = '',
+}: {
+  changes: string[]
+  initial?: string
+}) {
   const [value, setValue] = useState(initial)
   return (
-    <OrderUpItem
-      item={orderItem}
-      value={value}
-      onChange={setValue}
-      idPrefix="order-1"
+    <SlideClinicItem
+      item={slideItem}
+      value={value || undefined}
+      onChange={(next) => {
+        changes.push(next)
+        setValue(next)
+      }}
+      idPrefix="slide-3"
     />
   )
 }
 
-test('OrderUpItem exposes ordered cards with accessible move buttons, disabled ends, announcements and focus following', () => {
-  const { container, getByRole } = render(wrap(<OrderHarness initial="c,a,b" />))
+function ChartHarness({ changes }: { changes: string[] }) {
+  const [value, setValue] = useState('')
+  return (
+    <ChartLabItem
+      item={chartItem}
+      value={value || undefined}
+      onChange={(next) => {
+        changes.push(next)
+        setValue(next)
+      }}
+      idPrefix="chart-2"
+    />
+  )
+}
 
-  const list = container.querySelector('ol[data-ppg-order-list]')
-  expect(list?.getAttribute('role')).toBe('list')
-  expect(list?.getAttribute('aria-labelledby')).toBe('order-1-prompt')
-  expect(list?.getAttribute('aria-describedby')).toBe('order-1-hint')
-  expect(container.querySelector('#order-1-hint')?.textContent).toBe(tGames.orderHint)
+function StageHarness({ changes }: { changes: string[] }) {
+  const [value, setValue] = useState('')
+  return (
+    <StageCueItem
+      item={stageItem}
+      value={value || undefined}
+      onChange={(next) => {
+        changes.push(next)
+        setValue(next)
+      }}
+      idPrefix="stage-1"
+    />
+  )
+}
 
-  const keys = () =>
-    Array.from(container.querySelectorAll('[data-ppg-order-card]')).map((el) =>
-      el.getAttribute('data-ppg-order-card'),
-    )
-  expect(keys()).toEqual(['c', 'a', 'b'])
-  // Visible position numbers.
-  expect(
-    Array.from(container.querySelectorAll('.ppg-game-order-pos')).map((el) => el.textContent),
-  ).toEqual(['1', '2', '3'])
+test('SlideClinicItem renders the mock slide, selects a tool, assigns zones, emits the canonical answer and clears', () => {
+  const changes: string[] = []
+  const { container, getByRole } = render(wrap(<SlideHarness changes={changes} />))
 
-  // Accessible names combine the card text and the direction.
-  const upC = getByRole('button', { name: fill(tGames.moveUp, { text: 'Step C' }) })
-  const downC = getByRole('button', { name: fill(tGames.moveDown, { text: 'Step C' }) })
-  const upB = getByRole('button', { name: fill(tGames.moveUp, { text: 'Step B' }) })
-  const downB = getByRole('button', { name: fill(tGames.moveDown, { text: 'Step B' }) })
-  expect((upC as HTMLButtonElement).disabled).toBe(true)
-  expect((downB as HTMLButtonElement).disabled).toBe(true)
-  expect((downC as HTMLButtonElement).disabled).toBe(false)
-  expect((upB as HTMLButtonElement).disabled).toBe(false)
-  // Native buttons are keyboard operable without drag.
-  expect(upC.tagName.toLowerCase()).toBe('button')
-  expect(upC.getAttribute('type')).toBe('button')
+  const frame = container.querySelector('[data-ppg-slide-frame]')
+  expect(frame?.getAttribute('role')).toBe('group')
+  expect(frame?.getAttribute('aria-label')).toBe(tGames.mockSlideLabel)
+  expect(frame?.textContent).toContain('Inserting a slide')
+  expect(frame?.textContent).toContain('First bullet text')
+  expect(container.querySelector('[data-ppg-slide-toolbox]')?.getAttribute('aria-label')).toBe(
+    tGames.slideToolboxLabel,
+  )
+  expect(container.querySelector('[data-ppg-slide-zones]')?.getAttribute('aria-label')).toBe(
+    tGames.slideZonesLabel,
+  )
+  expect(container.textContent).toContain(tGames.slideToolHint)
 
-  fireEvent.click(downC)
-  expect(keys()).toEqual(['a', 'c', 'b'])
-  const live = container.querySelector('[data-ppg-order-live]')
-  expect(live?.getAttribute('role')).toBe('status')
-  expect(live?.getAttribute('aria-live')).toBe('polite')
-  expect(live?.textContent).toBe(fill(tGames.orderMoved, { text: 'Step C', position: '2' }))
-  expect(document.activeElement?.getAttribute('aria-label')).toBe(
-    fill(tGames.moveDown, { text: 'Step C' }),
+  const zones = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-ppg-slide-zone]'))
+  expect(zones).toHaveLength(2)
+  expect(zones.every((zone) => zone.getAttribute('data-ppg-zone-state') === 'empty')).toBe(true)
+  expect(zones[0].textContent).toContain('Overflowing text')
+  expect(zones[0].textContent).toContain(tGames.slideZoneDropHint)
+  expect(zones[0].getAttribute('aria-label')).toBe(
+    fill(tGames.slideZoneAria, { zone: 'Overflowing text' }),
   )
 
-  // Move Step C back to the top: its up button becomes disabled, so focus
-  // falls to its usable down button instead of being lost.
-  const upCNow = getByRole('button', { name: fill(tGames.moveUp, { text: 'Step C' }) })
-  expect((upCNow as HTMLButtonElement).disabled).toBe(false)
-  fireEvent.click(upCNow)
-  expect(keys()).toEqual(['c', 'a', 'b'])
-  expect(live?.textContent).toBe(fill(tGames.orderMoved, { text: 'Step C', position: '1' }))
-  expect(document.activeElement?.getAttribute('aria-label')).toBe(
-    fill(tGames.moveDown, { text: 'Step C' }),
+  const tools = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-ppg-slide-tool]'))
+  expect(tools).toHaveLength(5)
+  expect(tools.every((tool) => tool.getAttribute('aria-pressed') === 'false')).toBe(true)
+  expect(tools.every((tool) => tool.getAttribute('draggable') === 'true')).toBe(true)
+  const ids = tools.map((tool) => tool.id)
+  expect(new Set(ids).size).toBe(ids.length)
+  const labels = tools.map((tool) => tool.getAttribute('aria-label'))
+  expect(new Set(labels).size).toBe(labels.length)
+  expect(container.querySelector('[data-ppg-slide-live]')?.getAttribute('aria-live')).toBe('polite')
+
+  const toolB = getByRole('button', {
+    name: fill(tGames.slideToolAria, { tool: 'Shrink text' }),
+  }) as HTMLButtonElement
+  fireEvent.click(toolB)
+  expect(toolB.getAttribute('aria-pressed')).toBe('true')
+  expect(toolB.querySelector('.ppg-game-slide-tool-mark')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-slide-live]')?.textContent).toBe(
+    fill(tGames.slideToolSelected, { tool: 'Shrink text' }),
   )
 
-  fireEvent.click(upB)
-  expect(keys()).toEqual(['c', 'b', 'a'])
-  expect(live?.textContent).toBe(fill(tGames.orderMoved, { text: 'Step B', position: '2' }))
-  expect(document.activeElement?.getAttribute('aria-label')).toBe(
-    fill(tGames.moveUp, { text: 'Step B' }),
+  // Tapping the selected tool again toggles it off.
+  fireEvent.click(toolB)
+  expect(toolB.getAttribute('aria-pressed')).toBe('false')
+  expect(container.querySelector('[data-ppg-slide-live]')?.textContent).toBe(
+    tGames.selectionCleared,
+  )
+
+  fireEvent.click(toolB)
+  fireEvent.click(zones[0])
+  expect(zones[0].getAttribute('data-ppg-zone-state')).toBe('assigned')
+  expect(zones[0].getAttribute('data-ppg-slide-zone')).toBe('z1')
+  expect(zones[0].querySelector('[data-ppg-zone-chip="b"]')?.textContent).toContain('Shrink text')
+  expect(zones[0].textContent).toContain(tGames.slideZoneClearHint)
+  expect(zones[0].getAttribute('aria-label')).toBe(
+    fill(tGames.slideZoneAssignedAria, { zone: 'Overflowing text', tool: 'Shrink text' }),
+  )
+  expect(toolB.getAttribute('aria-pressed')).toBe('false')
+  expect(container.querySelector('[data-ppg-slide-live]')?.textContent).toBe(
+    fill(tGames.slideAssigned, { tool: 'Shrink text', zone: 'Overflowing text' }),
+  )
+  // A single zone assignment does not emit an incomplete answer.
+  expect(changes).toEqual([])
+
+  fireEvent.click(
+    getByRole('button', { name: fill(tGames.slideToolAria, { tool: 'Numbering' }) }),
+  )
+  fireEvent.click(zones[1])
+  expect(changes).toEqual(['z1=b|z2=d'])
+  expect(container.querySelector('[data-ppg-slide-live]')?.textContent).toBe(
+    fill(tGames.slideAssigned, { tool: 'Numbering', zone: 'Step order' }),
+  )
+
+  // Tapping an assigned zone with no tool selected clears it and invalidates the answer.
+  fireEvent.click(zones[0])
+  expect(changes).toEqual(['z1=b|z2=d', ''])
+  expect(zones[0].getAttribute('data-ppg-zone-state')).toBe('empty')
+  expect(zones[0].querySelector('[data-ppg-zone-chip]')).toBeNull()
+  expect(container.querySelector('[data-ppg-slide-live]')?.textContent).toBe(
+    fill(tGames.slideCleared, { zone: 'Overflowing text' }),
   )
 })
 
-test('OrderUpItem disables every control when disabled and falls back gracefully on a malformed payload', () => {
-  const { container } = render(
+test('SlideClinicItem supports HTML5 drag-and-drop with drag-over feedback', () => {
+  const changes: string[] = []
+  const { container } = render(wrap(<SlideHarness changes={changes} />))
+  const toolD = container.querySelector<HTMLButtonElement>('[data-ppg-slide-tool="d"]')!
+  const zone1 = container.querySelector<HTMLButtonElement>('[data-ppg-slide-zone="z1"]')!
+  const zone2 = container.querySelector<HTMLButtonElement>('[data-ppg-slide-zone="z2"]')!
+
+  fireEvent.dragStart(toolD)
+  expect(toolD.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.dragOver(zone1)
+  expect(zone1.getAttribute('data-ppg-zone-dragover')).toBe('true')
+  fireEvent.dragLeave(zone1)
+  expect(zone1.getAttribute('data-ppg-zone-dragover')).toBeNull()
+  fireEvent.dragOver(zone1)
+  fireEvent.drop(zone1)
+  expect(zone1.getAttribute('data-ppg-zone-dragover')).toBeNull()
+  expect(zone1.getAttribute('data-ppg-zone-state')).toBe('assigned')
+  expect(zone1.textContent).toContain('Numbering')
+  expect(toolD.getAttribute('aria-pressed')).toBe('false')
+
+  fireEvent.dragStart(
+    container.querySelector<HTMLButtonElement>('[data-ppg-slide-tool="b"]')!,
+  )
+  fireEvent.dragOver(zone2)
+  fireEvent.drop(zone2)
+  expect(zone2.textContent).toContain('Shrink text')
+  expect(changes).toEqual(['z1=d|z2=b'])
+})
+
+test('SlideClinicItem works from an existing answer, disables controls when submitting and falls back on malformed payloads', () => {
+  const changes: string[] = []
+  const { container, unmount } = render(
+    wrap(<SlideHarness changes={changes} initial="z1=b|z2=d" />),
+  )
+  const zone1 = container.querySelector<HTMLButtonElement>('[data-ppg-slide-zone="z1"]')!
+  const zone2 = container.querySelector<HTMLButtonElement>('[data-ppg-slide-zone="z2"]')!
+  expect(zone1.textContent).toContain('Shrink text')
+  expect(zone2.textContent).toContain('Numbering')
+  // Clearing keeps the local partial state and emits an empty answer.
+  fireEvent.click(zone1)
+  expect(zone1.getAttribute('data-ppg-zone-state')).toBe('empty')
+  expect(zone2.textContent).toContain('Numbering')
+  expect(changes).toEqual([''])
+  // Replacing a zone tool re-emits the canonical answer in zone order.
+  fireEvent.click(container.querySelector<HTMLButtonElement>('[data-ppg-slide-tool="e"]')!)
+  fireEvent.click(zone1)
+  expect(changes).toEqual(['', 'z1=e|z2=d'])
+  unmount()
+
+  const disabled = render(
     wrap(
-      <OrderUpItem
-        item={orderItem}
-        value="a,b,c"
+      <SlideClinicItem
+        item={slideItem}
+        value={undefined}
         onChange={() => undefined}
         disabled
-        idPrefix="order-1"
+        idPrefix="slide-off"
       />,
     ),
   )
-  const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.ppg-game-order-btn'))
-  expect(buttons.length).toBe(6)
+  const buttons = Array.from(disabled.container.querySelectorAll<HTMLButtonElement>('button'))
+  expect(buttons.length).toBeGreaterThan(0)
   expect(buttons.every((button) => button.disabled)).toBe(true)
+  expect(
+    Array.from(disabled.container.querySelectorAll('[data-ppg-slide-tool]')).every(
+      (tool) => tool.getAttribute('draggable') === 'false',
+    ),
+  ).toBe(true)
+  disabled.unmount()
 
-  cleanup()
   const bad = render(
     wrap(
-      <OrderUpItem
+      <SlideClinicItem
         item={{ order_index: 1, prompt_th: 'Broken', payload: {} as never }}
         value={undefined}
         onChange={() => undefined}
-        idPrefix="order-bad"
+        idPrefix="slide-bad"
+      />,
+    ),
+  )
+  expect(bad.container.querySelector('[role="alert"]')?.textContent).toBe(tGames.itemUnavailable)
+})
+
+test('ChartLabItem renders the story, data table and empty preview, then emits canonical chart answers as types and elements change', () => {
+  const changes: string[] = []
+  const { container, getByRole } = render(wrap(<ChartHarness changes={changes} />))
+
+  expect(container.querySelector('[data-ppg-chart-story]')?.textContent).toBe(
+    'Visitors grew steadily over six months',
+  )
+  const table = container.querySelector('[data-ppg-chart-table]')
+  expect(table?.textContent).toContain(tGames.chartDataLabel)
+  expect(table?.textContent).toContain(tGames.chartLabelCol)
+  expect(table?.textContent).toContain(tGames.chartValueCol)
+  expect(table?.querySelectorAll('tbody tr')).toHaveLength(6)
+  expect(table?.textContent).toContain('M1')
+  expect(table?.textContent).toContain('540')
+  expect(
+    container.querySelector('[data-ppg-chart-picker]')?.getAttribute('aria-label'),
+  ).toBe(tGames.chartTypeLabel)
+  expect(
+    container.querySelector('[data-ppg-chart-elements]')?.getAttribute('aria-label'),
+  ).toBe(tGames.chartElementsLabel)
+
+  const typeButtons = Array.from(
+    container.querySelectorAll<HTMLButtonElement>('[data-ppg-chart-type]'),
+  )
+  expect(typeButtons).toHaveLength(4)
+  expect(typeButtons.every((button) => button.getAttribute('aria-pressed') === 'false')).toBe(true)
+  expect(typeButtons.every((button) => button.querySelector('svg.ppg-game-chart-type-icon'))).toBe(
+    true,
+  )
+  const elementButtons = Array.from(
+    container.querySelectorAll<HTMLButtonElement>('[data-ppg-chart-element]'),
+  )
+  expect(elementButtons).toHaveLength(4)
+  expect(elementButtons.every((button) => button.getAttribute('aria-pressed') === 'false')).toBe(
+    true,
+  )
+
+  // Empty preview is an accessible img with the placeholder copy.
+  const emptyPreview = getByRole('img', { name: tGames.chartPreviewEmpty })
+  expect(emptyPreview.getAttribute('data-ppg-chart-preview-type')).toBe('none')
+  expect(container.querySelector('[data-ppg-chart-bar]')).toBeNull()
+
+  // Toggling an element before choosing a chart does not emit an answer yet.
+  fireEvent.click(elementButtons[0])
+  expect(elementButtons[0].getAttribute('aria-pressed')).toBe('true')
+  expect(changes).toEqual([])
+  fireEvent.click(elementButtons[0])
+  expect(elementButtons[0].getAttribute('aria-pressed')).toBe('false')
+
+  const lineButton = getByRole('button', {
+    name: fill(tGames.chartTypeAria, { type: 'Line chart' }),
+  }) as HTMLButtonElement
+  const columnButton = getByRole('button', {
+    name: fill(tGames.chartTypeAria, { type: 'Column chart' }),
+  }) as HTMLButtonElement
+  const pieButton = getByRole('button', {
+    name: fill(tGames.chartTypeAria, { type: 'Pie chart' }),
+  }) as HTMLButtonElement
+  const scatterButton = getByRole('button', {
+    name: fill(tGames.chartTypeAria, { type: 'Scatter plot' }),
+  }) as HTMLButtonElement
+
+  fireEvent.click(lineButton)
+  expect(lineButton.getAttribute('aria-pressed')).toBe('true')
+  expect(columnButton.getAttribute('aria-pressed')).toBe('false')
+  expect(changes).toEqual(['type=line|elements='])
+  expect(
+    container.querySelector('[data-ppg-chart-preview]')?.getAttribute('data-ppg-chart-preview-type'),
+  ).toBe('line')
+  expect(
+    getByRole('img', { name: fill(tGames.chartPreviewAria, { type: 'Line chart' }) }),
+  ).toBeTruthy()
+  expect(container.querySelector('.ppg-game-chart-line')).toBeTruthy()
+  expect(container.querySelectorAll('.ppg-game-chart-point')).toHaveLength(6)
+  expect(container.querySelector('[data-ppg-chart-el="title"]')).toBeNull()
+  expect(container.querySelector('[data-ppg-chart-el="legend"]')).toBeNull()
+  expect(container.querySelector('[data-ppg-chart-el="axis_titles"]')).toBeNull()
+  expect(container.querySelector('[data-ppg-chart-el="data_labels"]')).toBeNull()
+  expect(container.querySelector('[data-ppg-chart-live]')?.textContent).toBe(
+    fill(tGames.chartTypeSelected, { type: 'Line chart' }),
+  )
+
+  const toggle = (key: string) =>
+    container.querySelector<HTMLButtonElement>(`[data-ppg-chart-element="${key}"]`)!
+  fireEvent.click(toggle('title'))
+  expect(changes[1]).toBe('type=line|elements=title')
+  expect(toggle('title').getAttribute('aria-pressed')).toBe('true')
+  expect(container.querySelector('[data-ppg-chart-el="title"]')?.textContent).toBe('Line chart')
+  expect(container.querySelector('[data-ppg-chart-live]')?.textContent).toBe(
+    fill(tGames.chartElementOn, { element: 'Chart title' }),
+  )
+  fireEvent.click(toggle('axis_titles'))
+  expect(changes[2]).toBe('type=line|elements=axis_titles+title')
+  expect(container.querySelector('[data-ppg-chart-el="axis_titles"]')?.textContent).toContain(
+    tGames.chartAxisXLabel,
+  )
+  expect(container.querySelector('[data-ppg-chart-el="axis_titles"]')?.textContent).toContain(
+    tGames.chartAxisYLabel,
+  )
+  fireEvent.click(toggle('data_labels'))
+  expect(changes[3]).toBe('type=line|elements=axis_titles+data_labels+title')
+  expect(container.querySelectorAll('[data-ppg-chart-el="data_labels"]').length).toBeGreaterThan(0)
+  fireEvent.click(toggle('legend'))
+  expect(changes[4]).toBe('type=line|elements=axis_titles+data_labels+legend+title')
+  expect(container.querySelector('[data-ppg-chart-el="legend"]')?.textContent).toContain(
+    tGames.chartSeriesLabel,
+  )
+  fireEvent.click(toggle('data_labels'))
+  expect(changes[5]).toBe('type=line|elements=axis_titles+legend+title')
+  expect(toggle('data_labels').getAttribute('aria-pressed')).toBe('false')
+  expect(container.querySelector('[data-ppg-chart-live]')?.textContent).toBe(
+    fill(tGames.chartElementOff, { element: 'Data labels' }),
+  )
+  expect(container.querySelector('[data-ppg-chart-el="data_labels"]')).toBeNull()
+
+  // Switching chart type keeps the selected elements and swaps the animated preview.
+  fireEvent.click(columnButton)
+  expect(changes[6]).toBe('type=column|elements=axis_titles+legend+title')
+  expect(container.querySelectorAll('[data-ppg-chart-bar]')).toHaveLength(6)
+  expect(container.querySelector('.ppg-game-chart-line')).toBeNull()
+  expect(columnButton.querySelector('.ppg-game-chart-type-mark')).toBeTruthy()
+
+  fireEvent.click(pieButton)
+  expect(changes[7]).toBe('type=pie|elements=axis_titles+legend+title')
+  expect(container.querySelectorAll('[data-ppg-chart-pie-slice]')).toHaveLength(6)
+  expect(container.querySelector('[data-ppg-chart-bar]')).toBeNull()
+  // Pie legend lists the category labels.
+  expect(container.querySelector('[data-ppg-chart-el="legend"]')?.textContent).toContain('M1')
+
+  fireEvent.click(scatterButton)
+  expect(changes[8]).toBe('type=scatter|elements=axis_titles+legend+title')
+  expect(container.querySelectorAll('[data-ppg-chart-point]')).toHaveLength(6)
+  expect(container.querySelector('[data-ppg-chart-bar]')).toBeNull()
+
+  // Turning every element off leaves the valid empty-elements answer.
+  for (const key of ['title', 'legend', 'axis_titles']) fireEvent.click(toggle(key))
+  expect(changes[changes.length - 1]).toBe('type=scatter|elements=')
+  expect(container.querySelector('[data-ppg-chart-el]')).toBeNull()
+})
+
+test('ChartLabItem handles element toggles before type selection, emits on the next type pick, disables controls and guards malformed payloads', () => {
+  const changes: string[] = []
+  const { container, unmount } = render(wrap(<ChartHarness changes={changes} />))
+  const toggleTitle = container.querySelector<HTMLButtonElement>(
+    '[data-ppg-chart-element="title"]',
+  )!
+  const toggleAxis = container.querySelector<HTMLButtonElement>(
+    '[data-ppg-chart-element="axis_titles"]',
+  )!
+  fireEvent.click(toggleTitle)
+  fireEvent.click(toggleAxis)
+  expect(changes).toEqual([])
+  fireEvent.click(
+    container.querySelector<HTMLButtonElement>('[data-ppg-chart-type="column"]')!,
+  )
+  expect(changes).toEqual(['type=column|elements=axis_titles+title'])
+  expect(
+    container.querySelector('[data-ppg-chart-preview]')?.getAttribute('data-ppg-chart-preview-type'),
+  ).toBe('column')
+  unmount()
+
+  const disabled = render(
+    wrap(
+      <ChartLabItem
+        item={chartItem}
+        value={undefined}
+        onChange={() => undefined}
+        disabled
+        idPrefix="chart-off"
+      />,
+    ),
+  )
+  const buttons = Array.from(disabled.container.querySelectorAll<HTMLButtonElement>('button'))
+  expect(buttons.length).toBe(8)
+  expect(buttons.every((button) => button.disabled)).toBe(true)
+  disabled.unmount()
+
+  const bad = render(
+    wrap(
+      <ChartLabItem
+        item={{ order_index: 1, prompt_th: 'Broken', payload: { kind: 'chart_lab' } as never }}
+        value={undefined}
+        onChange={() => undefined}
+        idPrefix="chart-bad"
+      />,
+    ),
+  )
+  expect(bad.container.querySelector('[role="alert"]')?.textContent).toBe(tGames.itemUnavailable)
+})
+
+test('StageCueItem renders the scene and timeline, selects cues, assigns slots, emits the canonical answer and clears', () => {
+  const changes: string[] = []
+  const { container, getByRole } = render(wrap(<StageHarness changes={changes} />))
+
+  const preview = container.querySelector('[data-ppg-stage-preview]')
+  expect(preview?.getAttribute('role')).toBe('group')
+  expect(preview?.getAttribute('aria-label')).toBe(tGames.stagePreviewLabel)
+  expect(preview?.textContent).toContain('Team introduction')
+  expect(preview?.textContent).toContain('Team photo')
+  expect(preview?.textContent).toContain(tGames.stagePreviewHint)
+  expect(container.querySelectorAll('[data-ppg-stage-object]')).toHaveLength(3)
+  expect(
+    container.querySelector('[data-ppg-stage-timeline]')?.getAttribute('aria-label'),
+  ).toBe(tGames.stageTimelineLabel)
+  expect(
+    container.querySelector('[data-ppg-stage-palette]')?.getAttribute('aria-label'),
+  ).toBe(tGames.stageCuePaletteLabel)
+  expect(container.textContent).toContain(tGames.stageCueHint)
+
+  const slots = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-ppg-stage-slot]'))
+  expect(slots).toHaveLength(3)
+  expect(slots.every((slot) => slot.getAttribute('data-ppg-stage-slot-state') === 'empty')).toBe(
+    true,
+  )
+  expect(slots[0].textContent).toContain('Start: photo appears')
+  expect(slots[0].textContent).toContain(tGames.stageSlotEmpty)
+  expect(slots[0].textContent).toContain(tGames.stageSlotDropHint)
+  expect(slots[0].getAttribute('aria-label')).toBe(
+    fill(tGames.stageSlotAria, { slot: 'Start: photo appears' }),
+  )
+
+  const cues = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-ppg-stage-cue]'))
+  expect(cues).toHaveLength(5)
+  expect(cues.every((cue) => cue.getAttribute('aria-pressed') === 'false')).toBe(true)
+  expect(cues.every((cue) => cue.getAttribute('draggable') === 'true')).toBe(true)
+  expect(cues[0].textContent).toContain(tGames.stageEffect.fade)
+  expect(cues.every((cue) => cue.textContent?.includes(tGames.stageEffect.fade) || cue.textContent?.includes(tGames.stageEffect.slide) || cue.textContent?.includes(tGames.stageEffect.pulse) || cue.textContent?.includes(tGames.stageEffect.exit) || cue.textContent?.includes(tGames.stageEffect.pop))).toBe(true)
+  const cueIds = cues.map((cue) => cue.id)
+  expect(new Set(cueIds).size).toBe(cueIds.length)
+
+  const play = container.querySelector<HTMLButtonElement>('[data-ppg-stage-play]')!
+  expect(play.disabled).toBe(true)
+  expect(play.textContent).toContain(tGames.stagePlayPreview)
+  expect(container.textContent).toContain(tGames.stagePlayHint)
+
+  const fadeCue = getByRole('button', {
+    name: fill(tGames.stageCueAria, { cue: 'Fade entrance' }),
+  }) as HTMLButtonElement
+  fireEvent.click(fadeCue)
+  expect(fadeCue.getAttribute('aria-pressed')).toBe('true')
+  expect(container.querySelector('[data-ppg-stage-live]')?.textContent).toBe(
+    fill(tGames.stageCueSelected, { cue: 'Fade entrance' }),
+  )
+  // Tapping the selected cue again toggles it off.
+  fireEvent.click(fadeCue)
+  expect(fadeCue.getAttribute('aria-pressed')).toBe('false')
+  expect(container.querySelector('[data-ppg-stage-live]')?.textContent).toBe(
+    tGames.selectionCleared,
+  )
+
+  fireEvent.click(fadeCue)
+  fireEvent.click(slots[0])
+  expect(slots[0].getAttribute('data-ppg-stage-slot-state')).toBe('assigned')
+  expect(slots[0].querySelector('[data-ppg-stage-slot-chip="fade_in"]')?.textContent).toContain(
+    'Fade entrance',
+  )
+  expect(slots[0].textContent).toContain(tGames.stageSlotClearHint)
+  expect(slots[0].getAttribute('aria-label')).toBe(
+    fill(tGames.stageSlotAssignedAria, { slot: 'Start: photo appears', cue: 'Fade entrance' }),
+  )
+  expect(fadeCue.getAttribute('aria-pressed')).toBe('false')
+  expect(container.querySelector('[data-ppg-stage-live]')?.textContent).toBe(
+    fill(tGames.stageCueAssigned, { cue: 'Fade entrance', slot: 'Start: photo appears' }),
+  )
+  expect(changes).toEqual([])
+
+  fireEvent.click(
+    getByRole('button', { name: fill(tGames.stageCueAria, { cue: 'Pulse emphasis' }) }),
+  )
+  fireEvent.click(slots[1])
+  expect(changes).toEqual([])
+  fireEvent.click(
+    getByRole('button', { name: fill(tGames.stageCueAria, { cue: 'Zoom exit' }) }),
+  )
+  fireEvent.click(slots[2])
+  expect(changes).toEqual(['s1=fade_in|s2=pulse|s3=exit_zoom'])
+  expect(play.disabled).toBe(false)
+  expect(container.querySelector('[data-ppg-stage-live]')?.textContent).toBe(
+    fill(tGames.stageCueAssigned, { cue: 'Zoom exit', slot: 'End: credits leave' }),
+  )
+
+  // Changing a slot replaces its cue and keeps the canonical sorted answer.
+  fireEvent.click(
+    getByRole('button', { name: fill(tGames.stageCueAria, { cue: 'Pop entrance' }) }),
+  )
+  fireEvent.click(slots[1])
+  expect(changes).toEqual(['s1=fade_in|s2=pulse|s3=exit_zoom', 's1=fade_in|s2=pop_in|s3=exit_zoom'])
+
+  // Tapping an assigned slot with no cue selected clears it and invalidates the answer.
+  fireEvent.click(slots[1])
+  expect(slots[1].getAttribute('data-ppg-stage-slot-state')).toBe('empty')
+  expect(changes[changes.length - 1]).toBe('')
+  expect(container.querySelector('[data-ppg-stage-live]')?.textContent).toBe(
+    fill(tGames.stageCueCleared, { slot: 'Middle: title catches the eye' }),
+  )
+})
+
+test('StageCueItem supports HTML5 drag-and-drop onto timeline slots', () => {
+  const changes: string[] = []
+  const { container } = render(wrap(<StageHarness changes={changes} />))
+  const slot1 = container.querySelector<HTMLButtonElement>('[data-ppg-stage-slot="s1"]')!
+  const slot2 = container.querySelector<HTMLButtonElement>('[data-ppg-stage-slot="s2"]')!
+  const cueSlide = container.querySelector<HTMLButtonElement>('[data-ppg-stage-cue="slide_in"]')!
+  const cuePulse = container.querySelector<HTMLButtonElement>('[data-ppg-stage-cue="pulse"]')!
+  const cueFade = container.querySelector<HTMLButtonElement>('[data-ppg-stage-cue="fade_in"]')!
+
+  fireEvent.dragStart(cueSlide)
+  expect(cueSlide.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.dragOver(slot1)
+  expect(slot1.getAttribute('data-ppg-zone-dragover')).toBe('true')
+  fireEvent.dragLeave(slot1)
+  expect(slot1.getAttribute('data-ppg-zone-dragover')).toBeNull()
+  fireEvent.dragOver(slot1)
+  fireEvent.drop(slot1)
+  expect(slot1.getAttribute('data-ppg-zone-dragover')).toBeNull()
+  expect(slot1.getAttribute('data-ppg-stage-slot-state')).toBe('assigned')
+  expect(slot1.textContent).toContain('Wipe entrance')
+  expect(cueSlide.getAttribute('aria-pressed')).toBe('false')
+
+  fireEvent.dragStart(cueFade)
+  fireEvent.dragOver(slot3()!)
+  fireEvent.drop(slot3()!)
+  fireEvent.dragStart(cuePulse)
+  fireEvent.dragOver(slot2)
+  fireEvent.drop(slot2)
+  expect(changes).toEqual(['s1=slide_in|s2=pulse|s3=fade_in'])
+
+  function slot3() {
+    return container.querySelector<HTMLButtonElement>('[data-ppg-stage-slot="s3"]')
+  }
+})
+
+test('StageCueItem Play Preview animates objects sequentially with cue effects, announces beats, resets, replays and cleans up timers', () => {
+  vi.useFakeTimers()
+  const changes: string[] = []
+  const { container, unmount } = render(wrap(<StageHarness changes={changes} />))
+
+  const assign = (cueKey: string, slotKey: string) => {
+    fireEvent.click(container.querySelector<HTMLButtonElement>(`[data-ppg-stage-cue="${cueKey}"]`)!)
+    fireEvent.click(container.querySelector<HTMLButtonElement>(`[data-ppg-stage-slot="${slotKey}"]`)!)
+  }
+  assign('fade_in', 's1')
+  assign('pulse', 's2')
+  assign('exit_zoom', 's3')
+  expect(changes).toEqual(['s1=fade_in|s2=pulse|s3=exit_zoom'])
+
+  const object = (key: string) =>
+    container.querySelector<HTMLLIElement>(`[data-ppg-stage-object="${key}"]`)!
+  const live = container.querySelector('[data-ppg-stage-live]')!
+  const play = container.querySelector<HTMLButtonElement>('[data-ppg-stage-play]')!
+
+  expect(play.disabled).toBe(false)
+  expect(play.textContent).toContain(tGames.stagePlayPreview)
+  expect(vi.getTimerCount()).toBe(0)
+
+  fireEvent.click(play)
+  expect(play.disabled).toBe(true)
+  expect(play.getAttribute('aria-busy')).toBe('true')
+  expect(play.textContent).toContain(tGames.stagePlaying)
+  expect(object('obj1').getAttribute('data-ppg-stage-effect')).toBe('fade')
+  expect(object('obj1').className).toContain('ppg-game-effect-fade')
+  expect(object('obj1').getAttribute('data-ppg-stage-current')).toBe('true')
+  expect(object('obj2').getAttribute('data-ppg-stage-effect')).toBeNull()
+  expect(live.getAttribute('aria-live')).toBe('polite')
+  expect(live.textContent).toBe(
+    fill(tGames.stagePlayStep, {
+      slot: 'Start: photo appears',
+      cue: 'Fade entrance',
+      object: 'Team photo',
+    }),
+  )
+  expect(vi.getTimerCount()).toBe(3)
+
+  act(() => {
+    vi.advanceTimersByTime(900)
+  })
+  expect(object('obj1').getAttribute('data-ppg-stage-effect')).toBe('fade')
+  expect(object('obj2').getAttribute('data-ppg-stage-effect')).toBe('pulse')
+  expect(object('obj2').className).toContain('ppg-game-effect-pulse')
+  expect(object('obj2').getAttribute('data-ppg-stage-current')).toBe('true')
+  expect(object('obj3').getAttribute('data-ppg-stage-effect')).toBeNull()
+  expect(live.textContent).toBe(
+    fill(tGames.stagePlayStep, {
+      slot: 'Middle: title catches the eye',
+      cue: 'Pulse emphasis',
+      object: 'Title card',
+    }),
+  )
+
+  act(() => {
+    vi.advanceTimersByTime(900)
+  })
+  expect(object('obj3').getAttribute('data-ppg-stage-effect')).toBe('exit')
+  expect(object('obj3').className).toContain('ppg-game-effect-exit')
+  expect(live.textContent).toBe(
+    fill(tGames.stagePlayStep, {
+      slot: 'End: credits leave',
+      cue: 'Zoom exit',
+      object: 'Credits',
+    }),
+  )
+
+  act(() => {
+    vi.advanceTimersByTime(900)
+  })
+  expect(vi.getTimerCount()).toBe(0)
+  expect(play.disabled).toBe(false)
+  expect(play.getAttribute('aria-busy')).toBeNull()
+  expect(play.textContent).toContain(tGames.stagePlayAgain)
+  expect(live.textContent).toBe(tGames.stagePlayDone)
+  // Objects reset after the preview.
+  for (const key of ['obj1', 'obj2', 'obj3']) {
+    expect(object(key).getAttribute('data-ppg-stage-effect')).toBeNull()
+    expect(object(key).className).not.toContain('ppg-game-effect')
+    expect(object(key).getAttribute('data-ppg-stage-current')).toBeNull()
+  }
+
+  // Replaying restarts the sequence from the first beat.
+  fireEvent.click(play)
+  expect(object('obj1').getAttribute('data-ppg-stage-effect')).toBe('fade')
+  expect(object('obj3')).toBeTruthy()
+  expect(object('obj3').getAttribute('data-ppg-stage-effect')).toBeNull()
+  expect(live.textContent).toContain('Team photo')
+
+  // Unmounting mid-play clears every pending timer.
+  expect(vi.getTimerCount()).toBeGreaterThan(0)
+  unmount()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+test('StageCueItem clears pending previews on assignment changes, disables controls when submitting and guards malformed payloads', () => {
+  vi.useFakeTimers()
+  const changes: string[] = []
+  const { container, unmount } = render(wrap(<StageHarness changes={changes} />))
+  const assign = (cueKey: string, slotKey: string) => {
+    fireEvent.click(container.querySelector<HTMLButtonElement>(`[data-ppg-stage-cue="${cueKey}"]`)!)
+    fireEvent.click(container.querySelector<HTMLButtonElement>(`[data-ppg-stage-slot="${slotKey}"]`)!)
+  }
+  assign('fade_in', 's1')
+  assign('pulse', 's2')
+  assign('exit_zoom', 's3')
+  fireEvent.click(container.querySelector<HTMLButtonElement>('[data-ppg-stage-play]')!)
+  expect(vi.getTimerCount()).toBe(3)
+  // Changing an assignment stops the running preview and cancels its timers.
+  assign('pop_in', 's1')
+  expect(vi.getTimerCount()).toBe(0)
+  expect(
+    container.querySelector('[data-ppg-stage-preview]')?.getAttribute('data-ppg-stage-playing'),
+  ).toBe('false')
+  expect(container.querySelector('[data-ppg-stage-object="obj1"]')?.getAttribute('data-ppg-stage-effect')).toBeNull()
+  expect(changes[changes.length - 1]).toBe('s1=pop_in|s2=pulse|s3=exit_zoom')
+  unmount()
+
+  const disabled = render(
+    wrap(
+      <StageCueItem
+        item={stageItem}
+        value="s1=fade_in|s2=pulse|s3=exit_zoom"
+        onChange={() => undefined}
+        disabled
+        idPrefix="stage-off"
+      />,
+    ),
+  )
+  const buttons = Array.from(disabled.container.querySelectorAll<HTMLButtonElement>('button'))
+  expect(buttons.length).toBeGreaterThan(0)
+  expect(buttons.every((button) => button.disabled)).toBe(true)
+  expect(
+    Array.from(disabled.container.querySelectorAll('[data-ppg-stage-cue]')).every(
+      (cue) => cue.getAttribute('draggable') === 'false',
+    ),
+  ).toBe(true)
+  disabled.unmount()
+
+  const bad = render(
+    wrap(
+      <StageCueItem
+        item={{ order_index: 1, prompt_th: 'Broken', payload: {} as never }}
+        value={undefined}
+        onChange={() => undefined}
+        idPrefix="stage-bad"
       />,
     ),
   )

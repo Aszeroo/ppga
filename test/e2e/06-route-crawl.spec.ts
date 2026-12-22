@@ -204,9 +204,8 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
     // The arcade start payload never ships answer keys or explanations to
     // the browser: the intro page HTML/flight data stays client-safe. Check
     // the unquoted key names (so escaped JSON keys cannot slip through) and
-    // decode the RSC flight to assert the exact allowed start item shape.
-    await page.goto('/course/chapter-04/game')
-    await expect(page.locator('[data-ppg-game-phase="intro"]')).toBeVisible()
+    // decode the RSC flight to assert the exact interactive template payload
+    // shapes for all three games.
     const forbiddenKeys = [
       'check_answer_key',
       'explanation_th',
@@ -214,33 +213,101 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
       'answer_key',
       'is_correct',
     ]
-    const gameHtml = await page.content()
-    for (const key of forbiddenKeys) {
-      expect(gameHtml, `game HTML leaks ${key}`).not.toContain(key)
-    }
-    const flight = await readNextFlight(page)
-    expect(flight.length, 'Next flight stream decoded').toBeGreaterThan(100)
-    for (const key of forbiddenKeys) {
-      expect(flight, `game flight payload leaks ${key}`).not.toContain(key)
-    }
-    const startItems = extractJsonArrayAfterKey(flight, 'items')
-    expect(startItems, 'start payload items present in flight data').toBeTruthy()
-    expect(startItems!.length).toBeGreaterThan(0)
-    for (const rawItem of startItems!) {
-      const item = rawItem as Record<string, unknown>
-      // ppg_game_start projects ONLY order_index, prompt_th and payload.
-      expect(Object.keys(item).sort()).toEqual(['order_index', 'payload', 'prompt_th'])
-      expect(Number.isInteger(item.order_index)).toBe(true)
-      expect(item.order_index as number).toBeGreaterThanOrEqual(1)
-      expect(item.order_index as number).toBeLessThanOrEqual(50)
-      expect(typeof item.prompt_th).toBe('string')
-      const payload = item.payload as Record<string, unknown>
-      // chapter-04-text-doctor is slide_doctor: slide + options only.
-      expect(Object.keys(payload).sort()).toEqual(['options', 'slide'])
-      const slide = payload.slide as Record<string, unknown>
-      expect(Object.keys(slide).sort()).toEqual(['lines', 'title_th'])
-      for (const option of payload.options as Record<string, unknown>[]) {
-        expect(Object.keys(option).sort()).toEqual(['key', 'text_th'])
+    const gameRoutes = [
+      { path: '/course/chapter-04/game', template: 'slide_clinic' },
+      { path: '/course/chapter-06/game', template: 'chart_lab' },
+      { path: '/course/chapter-08/game', template: 'stage_cue' },
+    ] as const
+    const stageEffects = ['fade', 'slide', 'zoom', 'pop', 'pulse', 'exit']
+    for (const route of gameRoutes) {
+      await page.goto(route.path)
+      await expect(page.locator('[data-ppg-game-phase="intro"]')).toBeVisible()
+      const gameHtml = await page.content()
+      for (const key of forbiddenKeys) {
+        expect(gameHtml, `${route.path} game HTML leaks ${key}`).not.toContain(key)
+      }
+      const flight = await readNextFlight(page)
+      expect(flight.length, `${route.path} Next flight stream decoded`).toBeGreaterThan(100)
+      for (const key of forbiddenKeys) {
+        expect(flight, `${route.path} game flight payload leaks ${key}`).not.toContain(key)
+      }
+      const startItems = extractJsonArrayAfterKey(flight, 'items')
+      expect(startItems, `${route.path} start payload items present in flight data`).toBeTruthy()
+      expect(startItems!.length).toBeGreaterThan(0)
+      for (const rawItem of startItems!) {
+        const item = rawItem as Record<string, unknown>
+        // ppg_game_start projects ONLY order_index, prompt_th and payload.
+        expect(Object.keys(item).sort()).toEqual(['order_index', 'payload', 'prompt_th'])
+        expect(Number.isInteger(item.order_index)).toBe(true)
+        expect(item.order_index as number).toBeGreaterThanOrEqual(1)
+        expect(item.order_index as number).toBeLessThanOrEqual(50)
+        expect(typeof item.prompt_th).toBe('string')
+        const payload = item.payload as Record<string, unknown>
+        expect(payload.kind).toBe(route.template)
+        if (route.template === 'slide_clinic') {
+          expect(Object.keys(payload).sort()).toEqual(['kind', 'slide', 'tools', 'zones'])
+          const slide = payload.slide as Record<string, unknown>
+          expect(Object.keys(slide).sort()).toEqual(['lines', 'title_th'])
+          expect(Array.isArray(slide.lines)).toBe(true)
+          expect((slide.lines as unknown[]).length).toBeGreaterThan(0)
+          const zones = payload.zones as Record<string, unknown>[]
+          expect(zones).toHaveLength(2)
+          for (const zone of zones) {
+            expect(Object.keys(zone).sort()).toEqual(['key', 'label_th'])
+          }
+          const tools = payload.tools as Record<string, unknown>[]
+          expect(tools.length).toBeGreaterThanOrEqual(4)
+          expect(tools.length).toBeLessThanOrEqual(5)
+          for (const tool of tools) {
+            expect(Object.keys(tool).sort()).toEqual(['key', 'label_th'])
+          }
+        } else if (route.template === 'chart_lab') {
+          expect(Object.keys(payload).sort()).toEqual([
+            'chartOptions',
+            'data',
+            'elementOptions',
+            'kind',
+            'story_th',
+          ])
+          const data = payload.data as Record<string, unknown>
+          expect(Object.keys(data).sort()).toEqual(['labels', 'values'])
+          expect(Array.isArray(data.labels)).toBe(true)
+          expect(Array.isArray(data.values)).toBe(true)
+          expect((data.labels as unknown[]).length).toBe((data.values as unknown[]).length)
+          expect((data.labels as unknown[]).length).toBeGreaterThan(0)
+          const chartOptions = payload.chartOptions as Record<string, unknown>[]
+          expect(chartOptions).toHaveLength(4)
+          for (const option of chartOptions) {
+            expect(Object.keys(option).sort()).toEqual(['key', 'label_th'])
+          }
+          const elementOptions = payload.elementOptions as Record<string, unknown>[]
+          expect(elementOptions).toHaveLength(4)
+          for (const option of elementOptions) {
+            expect(Object.keys(option).sort()).toEqual(['key', 'label_th'])
+          }
+        } else {
+          expect(Object.keys(payload).sort()).toEqual(['cueOptions', 'kind', 'scene', 'slots'])
+          const scene = payload.scene as Record<string, unknown>
+          expect(Object.keys(scene).sort()).toEqual(['objects', 'title_th'])
+          const objects = scene.objects as Record<string, unknown>[]
+          expect(objects.length).toBeGreaterThanOrEqual(1)
+          expect(objects.length).toBeLessThanOrEqual(10)
+          for (const object of objects) {
+            expect(Object.keys(object).sort()).toEqual(['key', 'label_th'])
+          }
+          const slots = payload.slots as Record<string, unknown>[]
+          expect(slots).toHaveLength(3)
+          for (const slot of slots) {
+            expect(Object.keys(slot).sort()).toEqual(['key', 'label_th'])
+          }
+          const cueOptions = payload.cueOptions as Record<string, unknown>[]
+          expect(cueOptions.length).toBeGreaterThanOrEqual(4)
+          expect(cueOptions.length).toBeLessThanOrEqual(5)
+          for (const cue of cueOptions) {
+            expect(Object.keys(cue).sort()).toEqual(['effect', 'key', 'label_th'])
+            expect(stageEffects).toContain(cue.effect)
+          }
+        }
       }
     }
 

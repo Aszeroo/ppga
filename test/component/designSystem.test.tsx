@@ -279,9 +279,10 @@ test('No ad-hoc colour anywhere: recursive scan of every component (including ga
   expect(files).toEqual(
     expect.arrayContaining([
       'components/games/GamePlayer.tsx',
-      'components/games/SlideDoctorItem.tsx',
-      'components/games/QuickMatchItem.tsx',
-      'components/games/OrderUpItem.tsx',
+      'components/games/SlideClinicItem.tsx',
+      'components/games/ChartLabItem.tsx',
+      'components/games/StageCueItem.tsx',
+      'components/games/gameReview.ts',
       'components/games/gameValidation.ts',
     ]),
   )

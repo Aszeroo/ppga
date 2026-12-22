@@ -6,23 +6,21 @@ import { useTranslations } from 'next-intl'
 
 import { Link } from '../../lib/i18n/routing'
 import {
-  formatOrderAnswer,
+  gameAnswerSyntaxValid,
   gameResultBand,
-  parseOrderAnswer,
   type GameItem,
   type GameStartOk,
   type GameSubmitOk,
   type GameTemplate,
 } from '../../lib/games'
 import { Icon } from '../Icon'
-import { SlideDoctorItem } from './SlideDoctorItem'
-import { QuickMatchItem } from './QuickMatchItem'
-import { OrderUpItem } from './OrderUpItem'
+import { ChartLabItem } from './ChartLabItem'
+import { SlideClinicItem } from './SlideClinicItem'
+import { StageCueItem } from './StageCueItem'
+import { describeGameAnswer } from './gameReview'
 import {
   gameFeedbackCoversItems,
   isGameSubmitOkPayload,
-  readGameChoiceOptions,
-  readGameOrderCards,
   validateGameStart,
 } from './gameValidation'
 
@@ -34,8 +32,9 @@ import {
  * claims a score: it posts `{game_key, answers, mode:'practice', duration_ms}`
  * to `/api/games/submit` and renders the server response only. Error copy is
  * mapped from the HTTP status / stable token; raw `detail` text is never
- * rendered. Result feedback maps option/card keys back to the Thai text the
- * player saw, and shows the explanation for every item.
+ * rendered. Result feedback decodes both the learner's answer and the
+ * server's `correct_answer` canonical string into the Thai payload labels
+ * the player saw (never raw keys), and shows the explanation for every item.
  *
  * The start payload and result payload are validated at the client boundary:
  * an empty/malformed item list renders one whole-game Thai unavailable state
@@ -49,22 +48,6 @@ import {
  * alone). Reduced-motion is handled in the stylesheet.
  */
 type Phase = 'intro' | 'round' | 'submitting' | 'result'
-
-/** Order Up starts from the payload's non-answer presentation order, which is
- * a real (if likely wrong) answer the player can reorder. */
-export function initialGameAnswers(items: readonly GameItem[], template: GameTemplate): Record<string, string> {
-  const answers: Record<string, string> = {}
-  if (!Array.isArray(items) || template !== 'order_up') return answers
-  for (const item of items) {
-    if (!item || typeof item !== 'object') continue
-    if (typeof item.order_index !== 'number' || !Number.isFinite(item.order_index)) continue
-    const cards = readGameOrderCards(item.payload) ?? []
-    if (cards.length > 0) {
-      answers[String(item.order_index)] = formatOrderAnswer(cards.map((card) => card.key))
-    }
-  }
-  return answers
-}
 
 /** Map the submit HTTP status / stable token to a copy code (never raw detail). */
 export function gameSubmitErrorKey(status: number, detail: unknown): string {
@@ -112,23 +95,33 @@ function ReviewAnswer({
   emptyLabel: string
   unknownLabel: string
 }) {
-  if (!answer) return <span>{emptyLabel}</span>
-  if (template === 'order_up') {
-    const cards = readGameOrderCards(item.payload) ?? []
-    const cardMap = new Map(cards.map((card) => [card.key, card.text_th]))
-    const keys = parseOrderAnswer(answer)
-    if (keys.length === 0) return <span>{emptyLabel}</span>
+  const t = useTranslations('games')
+  const tRaw = t as unknown as (key: string, values?: Record<string, string | number>) => string
+  const display = describeGameAnswer(item, template, answer)
+  if (display.kind === 'empty') return <span>{emptyLabel}</span>
+  if (display.kind === 'unknown') return <span>{unknownLabel}</span>
+  if (display.kind === 'chart') {
     return (
-      <ol className="ppg-game-review-order" role="list">
-        {keys.map((key, index) => (
-          <li key={`${key}-${index}`}>{cardMap.get(key) ?? unknownLabel}</li>
-        ))}
-      </ol>
+      <span className="ppg-game-review-chart">
+        <span className="ppg-game-review-chart-type">{display.typeLabel}</span>
+        <span className="ppg-game-review-chart-elements">
+          {display.elementLabels.length > 0
+            ? tRaw('reviewElements', { elements: display.elementLabels.join(', ') })
+            : t('chartElementsNone')}
+        </span>
+      </span>
     )
   }
-  const options = readGameChoiceOptions(item.payload) ?? []
-  const label = options.find((option) => option.key === answer)?.text_th ?? unknownLabel
-  return <span>{label}</span>
+  return (
+    <ul className="ppg-game-review-pairs" role="list">
+      {display.pairs.map((pair) => (
+        <li key={pair.key}>
+          <span className="ppg-game-review-pair-label">{pair.label}</span>
+          <span className="ppg-game-review-pair-value">{pair.value}</span>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 function rewardCopyKey(reason: string): string {
@@ -198,11 +191,15 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     items.every((item) => {
       if (!item || typeof item !== 'object') return false
       const value = answers[String(item.order_index)]
-      return typeof value === 'string' && value.trim().length > 0
+      return (
+        typeof value === 'string' &&
+        value.trim().length > 0 &&
+        gameAnswerSyntaxValid(game.template, value)
+      )
     })
 
   const startRound = () => {
-    setAnswers(initialGameAnswers(items, game.template))
+    setAnswers({})
     setIndex(0)
     setResult(null)
     setError(null)
@@ -338,9 +335,10 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       disabled: phase === 'submitting',
       idPrefix: `ppg-game-${game.game_key}-${item.order_index}`,
     }
-    if (game.template === 'slide_doctor') return <SlideDoctorItem key={item.order_index} {...common} />
-    if (game.template === 'quick_match') return <QuickMatchItem key={item.order_index} {...common} />
-    return <OrderUpItem key={item.order_index} {...common} />
+    if (game.template === 'slide_clinic') return <SlideClinicItem key={item.order_index} {...common} />
+    if (game.template === 'chart_lab') return <ChartLabItem key={item.order_index} {...common} />
+    if (game.template === 'stage_cue') return <StageCueItem key={item.order_index} {...common} />
+    return null
   }
 
   const renderResult = (data: GameSubmitOk) => {

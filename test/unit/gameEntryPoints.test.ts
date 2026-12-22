@@ -152,12 +152,55 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'retry',
     'progress',
     'questionOf',
-    'chooseOne',
-    'orderHint',
-    'orderMoved',
-    'moveUp',
-    'moveDown',
     'mockSlideLabel',
+    'selectionCleared',
+    'slideToolboxLabel',
+    'slideZonesLabel',
+    'slideToolHint',
+    'slideZoneDropHint',
+    'slideZoneClearHint',
+    'slideZoneAria',
+    'slideZoneAssignedAria',
+    'slideToolAria',
+    'slideToolSelected',
+    'slideAssigned',
+    'slideCleared',
+    'chartTypeLabel',
+    'chartTypeAria',
+    'chartElementsLabel',
+    'chartDataLabel',
+    'chartLabelCol',
+    'chartValueCol',
+    'chartPreviewAria',
+    'chartPreviewEmpty',
+    'chartSeriesLabel',
+    'chartAxisXLabel',
+    'chartAxisYLabel',
+    'chartTypeSelected',
+    'chartElementOn',
+    'chartElementOff',
+    'chartElementsNone',
+    'reviewElements',
+    'stagePreviewLabel',
+    'stagePreviewHint',
+    'stageTimelineLabel',
+    'stageCuePaletteLabel',
+    'stageCueHint',
+    'stageSlotEmpty',
+    'stageSlotDropHint',
+    'stageSlotClearHint',
+    'stageSlotAria',
+    'stageSlotAssignedAria',
+    'stageCueAria',
+    'stageCueSelected',
+    'stageCueAssigned',
+    'stageCueCleared',
+    'stagePlayPreview',
+    'stagePlayAgain',
+    'stagePlaying',
+    'stagePlayHint',
+    'stagePlayStep',
+    'stagePlayDone',
     'unsupportedTemplate',
     'itemUnavailable',
     'emptyGame',
@@ -217,6 +260,15 @@ test('the games namespace is in the client message subset and carries Thai copy 
   expect(games.positionLabel).toBeUndefined()
   expect(games.entryBest).toBeUndefined()
   expect(games.metadata).toBeUndefined()
+  // Old quiz-review template copy was replaced by the interactive mini-game copy.
+  for (const oldKey of ['chooseOne', 'orderHint', 'orderMoved', 'moveUp', 'moveDown']) {
+    expect(games[oldKey], `games.${oldKey} removed`).toBeUndefined()
+  }
+  const stageEffect = games.stageEffect as Record<string, string>
+  for (const effect of ['fade', 'slide', 'zoom', 'pop', 'pulse', 'exit']) {
+    expect(typeof stageEffect[effect], `stageEffect.${effect}`).toBe('string')
+    expect(hasThai(stageEffect[effect]), `stageEffect.${effect} is Thai`).toBe(true)
+  }
   const bands = games.resultBands as Record<string, string>
   for (const band of ['not_cleared', 'cleared', 'two_stars', 'three_stars']) {
     expect(typeof bands[band], `resultBands.${band}`).toBe('string')
@@ -263,38 +315,73 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(files).toEqual(
     expect.arrayContaining([
       'components/games/GamePlayer.tsx',
-      'components/games/SlideDoctorItem.tsx',
-      'components/games/QuickMatchItem.tsx',
-      'components/games/OrderUpItem.tsx',
+      'components/games/SlideClinicItem.tsx',
+      'components/games/ChartLabItem.tsx',
+      'components/games/StageCueItem.tsx',
+      'components/games/gameReview.ts',
       'components/games/gameValidation.ts',
       'components/games/ArcadeHubSection.tsx',
     ]),
   )
+  for (const oldFile of ['SlideDoctorItem.tsx', 'QuickMatchItem.tsx', 'OrderUpItem.tsx']) {
+    expect(files).not.toContain(`components/games/${oldFile}`)
+  }
   for (const file of files.filter((name) => name.endsWith('.tsx'))) {
     const src = read(file)
     expect(findAdHocColors(src, 'ts'), file).toEqual([])
   }
   for (const clientFile of [
     'GamePlayer.tsx',
-    'SlideDoctorItem.tsx',
-    'QuickMatchItem.tsx',
-    'OrderUpItem.tsx',
+    'SlideClinicItem.tsx',
+    'ChartLabItem.tsx',
+    'StageCueItem.tsx',
   ]) {
     const src = read(`components/games/${clientFile}`)
     expect(src, clientFile).toMatch(/^\s*['"]use client['"]/)
     expect(findAdHocColors(src, 'ts'), clientFile).toEqual([])
   }
+  const slide = read('components/games/SlideClinicItem.tsx')
+  expect(slide).toContain('formatSlideClinicAnswer')
+  expect(slide).toContain('gameSlideClinicPayload')
+  expect(slide).toContain('draggable')
+  expect(slide).toContain('onDrop')
+  expect(slide).toContain('aria-pressed')
+  const chart = read('components/games/ChartLabItem.tsx')
+  expect(chart).toContain('formatChartLabAnswer')
+  expect(chart).toContain('gameChartLabPayload')
+  expect(chart).toContain('role="img"')
+  const stage = read('components/games/StageCueItem.tsx')
+  expect(stage).toContain('formatStageCueAnswer')
+  expect(stage).toContain('gameStageCuePayload')
+  expect(stage).toContain('draggable')
+  expect(stage).toContain('aria-pressed')
+  expect(stage).toContain('stagePlayStep')
+  const review = read('components/games/gameReview.ts')
+  expect(review).toContain('describeGameAnswer')
+  expect(review).toContain('parseSlideClinicAnswer')
+  expect(review).toContain('parseChartLabAnswer')
+  expect(review).toContain('parseStageCueAnswer')
   const player = read('components/games/GamePlayer.tsx')
   expect(player).toContain("fetch('/api/games/submit'")
   expect(player).toContain("mode: 'practice'")
   expect(player).toContain('duration_ms')
-  expect(player).toContain('formatOrderAnswer')
-  expect(player).toContain('parseOrderAnswer')
+  expect(player).toContain('gameAnswerSyntaxValid')
   expect(player).toContain('gameResultBand')
   expect(player).toContain('validateGameStart')
   expect(player).toContain('isGameSubmitOkPayload')
   expect(player).toContain('emptyGame')
   expect(player).toContain('unknownAnswer')
+  expect(player).toContain('SlideClinicItem')
+  expect(player).toContain('ChartLabItem')
+  expect(player).toContain('StageCueItem')
+  expect(player).not.toContain('formatOrderAnswer')
+  expect(player).not.toContain('parseOrderAnswer')
+  expect(player).not.toContain('SlideDoctorItem')
+  expect(player).not.toContain('QuickMatchItem')
+  expect(player).not.toContain('OrderUpItem')
+  for (const oldTemplate of ['slide_doctor', 'quick_match', 'order_up']) {
+    expect(player).not.toContain(oldTemplate)
+  }
   // The client never imports the server scorer or computes a score locally.
   expect(player).not.toContain('lib/sup/')
   expect(player).not.toContain('ppg_game_submit')
@@ -303,6 +390,13 @@ test('game components are client-safe, token-only and never compute a score; val
   const guard = read('components/games/gameValidation.ts')
   expect(guard).toContain('isGameSubmitOkPayload')
   expect(guard).toContain('validateGameStart')
+  expect(guard).toContain('gameAnswerSyntaxValid')
+  expect(guard).toContain('isValidGameAnswer')
+  expect(guard).toContain('gameSlideClinicPayload')
+  expect(guard).toContain('gameChartLabPayload')
+  expect(guard).toContain('gameStageCuePayload')
+  expect(guard).not.toContain('readGameChoiceOptions')
+  expect(guard).not.toContain('readGameOrderCards')
   const catalog = read('lib/sup/gameCatalog.ts')
   expect(catalog.startsWith("import 'server-only'")).toBe(true)
   expect(catalog).toContain("rpc('ppg_game_catalog'")
@@ -319,25 +413,50 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
     '.ppg-game-card',
     '.ppg-game-list-link',
     '.ppg-game-btn',
-    '.ppg-game-option',
-    '.ppg-game-option-marker',
-    '.ppg-game-order-btn',
-    '.ppg-game-order-card',
+    '.ppg-game-slide-frame',
+    '.ppg-game-slide-zone',
+    '.ppg-game-slide-tool',
+    '.ppg-game-chart-type',
+    '.ppg-game-chart-el-toggle',
+    '.ppg-game-chart-preview',
+    '.ppg-game-stage-preview',
+    '.ppg-game-stage-object',
+    '.ppg-game-stage-slot',
+    '.ppg-game-stage-cue',
     '.ppg-game-error',
     '.ppg-game-review-item',
   ]) {
     expect(block, selector).toContain(selector)
   }
-  expect(block).toMatch(/\.ppg-game-option\s*\{[^}]*min-height:\s*44px/)
-  expect(block).toMatch(/\.ppg-game-btn\s*\{[^}]*min-height:\s*44px/)
-  expect(block).toMatch(/\.ppg-game-order-btn\s*\{[^}]*min-height:\s*44px/)
+  for (const oldSelector of [
+    '.ppg-game-option',
+    '.ppg-game-order-card',
+    '.ppg-game-order-btn',
+    '.ppg-game-radio',
+  ]) {
+    expect(block, oldSelector).not.toContain(oldSelector)
+  }
+  for (const target of [
+    '.ppg-game-slide-zone',
+    '.ppg-game-slide-tool',
+    '.ppg-game-chart-type',
+    '.ppg-game-chart-el-toggle',
+    '.ppg-game-stage-slot',
+    '.ppg-game-stage-cue',
+    '.ppg-game-btn',
+  ]) {
+    expect(block).toMatch(new RegExp(`${target.replace('.', '\\.')}\\s*\\{[^}]*min-height:\\s*44px`))
+  }
   expect(block).toMatch(
     /\.ppg-game-player \.ppg-link,\s*\.ppg-page-wrap\[data-ppg-game-unavailable\] \.ppg-link\s*\{[^}]*min-height:\s*44px/,
   )
   expect(block).toContain(':focus-visible')
   expect(block).toContain('prefers-reduced-motion')
   expect(block).toContain('@media (forced-colors: active)')
-  expect(block).toContain('.ppg-game-option:has(input:checked) .ppg-game-option-marker')
+  expect(block).toContain(".ppg-game-slide-tool[aria-pressed='true']")
+  expect(block).toContain(".ppg-game-stage-cue[aria-pressed='true']")
+  expect(block).toContain('@keyframes ppg-game-chart-bar-grow')
+  expect(block).toContain('@keyframes ppg-game-effect-exit')
   expect(block).toContain('var(--ppg-')
   expect(block).toMatch(/@media \(min-width: 700px\)/)
   expect(block).toMatch(/@media \(max-width: 480px\)/)

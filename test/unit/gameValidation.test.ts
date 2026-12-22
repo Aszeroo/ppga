@@ -3,44 +3,77 @@ import { test, expect } from 'vitest'
 import {
   gameFeedbackCoversItems,
   isGameSubmitOkPayload,
+  isValidGameAnswer,
   itemIsPlayable,
-  readGameChoiceOptions,
-  readGameOrderCards,
-  readGameSlide,
+  readGamePayload,
   validateGameStart,
 } from '../../components/games/gameValidation'
 import type { GameItem, GameStartOk, GameSubmitOk } from '../../lib/games'
 
-const slideItem = (order = 1): GameItem => ({
+const slideClinicItem = (order = 1): GameItem => ({
   order_index: order,
   prompt_th: `Prompt ${order}`,
   payload: {
+    kind: 'slide_clinic',
     slide: { title_th: `Slide ${order}`, lines: [`Line ${order}A`, `Line ${order}B`] },
-    options: [
-      { key: 'a', text_th: 'Fix A' },
-      { key: 'b', text_th: 'Fix B' },
+    zones: [
+      { key: 'z1', label_th: 'Zone one' },
+      { key: 'z2', label_th: 'Zone two' },
+    ],
+    tools: [
+      { key: 'a', label_th: 'Tool A' },
+      { key: 'b', label_th: 'Tool B' },
+      { key: 'c', label_th: 'Tool C' },
+      { key: 'd', label_th: 'Tool D' },
     ],
   },
 })
 
-const quickItem = (order = 1): GameItem => ({
+const chartLabItem = (order = 1): GameItem => ({
   order_index: order,
   prompt_th: `Prompt ${order}`,
   payload: {
-    options: [
-      { key: 'a', text_th: 'Column chart' },
-      { key: 'b', text_th: 'Pie chart' },
+    kind: 'chart_lab',
+    story_th: 'Story',
+    data: { labels: ['One', 'Two', 'Three'], values: [10, 20, 30] },
+    chartOptions: [
+      { key: 'pie', label_th: 'Pie' },
+      { key: 'column', label_th: 'Column' },
+      { key: 'line', label_th: 'Line' },
+      { key: 'scatter', label_th: 'Scatter' },
+    ],
+    elementOptions: [
+      { key: 'title', label_th: 'Title' },
+      { key: 'legend', label_th: 'Legend' },
+      { key: 'data_labels', label_th: 'Data labels' },
+      { key: 'axis_titles', label_th: 'Axis titles' },
     ],
   },
 })
 
-const orderItem = (order = 1): GameItem => ({
+const stageCueItem = (order = 1): GameItem => ({
   order_index: order,
   prompt_th: `Prompt ${order}`,
   payload: {
-    cards: [
-      { key: 'a', text_th: 'Step A' },
-      { key: 'b', text_th: 'Step B' },
+    kind: 'stage_cue',
+    scene: {
+      title_th: 'Scene',
+      objects: [
+        { key: 'obj1', label_th: 'Object 1' },
+        { key: 'obj2', label_th: 'Object 2' },
+        { key: 'obj3', label_th: 'Object 3' },
+      ],
+    },
+    slots: [
+      { key: 's1', label_th: 'Slot 1' },
+      { key: 's2', label_th: 'Slot 2' },
+      { key: 's3', label_th: 'Slot 3' },
+    ],
+    cueOptions: [
+      { key: 'fade_in', label_th: 'Fade in', effect: 'fade' },
+      { key: 'slide_in', label_th: 'Slide in', effect: 'slide' },
+      { key: 'pulse', label_th: 'Pulse', effect: 'pulse' },
+      { key: 'exit_zoom', label_th: 'Exit zoom', effect: 'exit' },
     ],
   },
 })
@@ -51,11 +84,11 @@ function slideStart(overrides: Partial<GameStartOk> = {}): GameStartOk {
     game: {
       game_key: 'chapter-04-text-doctor',
       chapter_key: 'chapter-04',
-      template: 'slide_doctor',
-      title_th: 'Text Doctor',
-      description_th: 'Find the weak slide',
+      template: 'slide_clinic',
+      title_th: 'Slide Clinic',
+      description_th: 'Fix the slide zones',
     },
-    items: [slideItem(1), slideItem(2)],
+    items: [slideClinicItem(1), slideClinicItem(2)],
     best: { score: 0, stars: 0 },
     attempts: 0,
     reward: { xp_per_clear: 10, daily_cap: 50, daily_xp: 0, cleared: false },
@@ -63,32 +96,32 @@ function slideStart(overrides: Partial<GameStartOk> = {}): GameStartOk {
   }
 }
 
-function quickStart(overrides: Partial<GameStartOk> = {}): GameStartOk {
+function chartStart(overrides: Partial<GameStartOk> = {}): GameStartOk {
   return {
     ...slideStart(),
     game: {
       game_key: 'chapter-06-chart-match',
       chapter_key: 'chapter-06',
-      template: 'quick_match',
-      title_th: 'Chart Match',
-      description_th: 'Match charts',
+      template: 'chart_lab',
+      title_th: 'Chart Lab',
+      description_th: 'Pick the chart and elements',
     },
-    items: [quickItem(1)],
+    items: [chartLabItem(1)],
     ...overrides,
   }
 }
 
-function orderStart(overrides: Partial<GameStartOk> = {}): GameStartOk {
+function stageStart(overrides: Partial<GameStartOk> = {}): GameStartOk {
   return {
     ...slideStart(),
     game: {
       game_key: 'chapter-08-timing-director',
       chapter_key: 'chapter-08',
-      template: 'order_up',
-      title_th: 'Timing Director',
-      description_th: 'Order the steps',
+      template: 'stage_cue',
+      title_th: 'Stage Cue',
+      description_th: 'Place cue cards on the timeline',
     },
-    items: [orderItem(1)],
+    items: [stageCueItem(1)],
     ...overrides,
   }
 }
@@ -106,7 +139,7 @@ function validResult(): GameSubmitOk {
     feedback: [1, 2, 3, 4].map((order) => ({
       order_index: order,
       correct: order <= 3,
-      correct_answer: 'a',
+      correct_answer: 'z1=a|z2=b',
       explanation_th: 'Because A is correct',
     })),
     best: { score: 750, stars: 2, is_personal_best: true },
@@ -116,14 +149,18 @@ function validResult(): GameSubmitOk {
 
 test('validateGameStart accepts valid payloads for every supported template and non-contiguous server order indexes', () => {
   expect(validateGameStart(slideStart())).toBe('ok')
-  expect(validateGameStart(quickStart())).toBe('ok')
-  expect(validateGameStart(orderStart())).toBe('ok')
+  expect(validateGameStart(chartStart())).toBe('ok')
+  expect(validateGameStart(stageStart())).toBe('ok')
   // The server orders items by order_index and only requires unique 1..50
   // indexes, so a sparse index list is still playable.
-  expect(validateGameStart(slideStart({ items: [slideItem(1), slideItem(3)] }))).toBe('ok')
+  expect(validateGameStart(slideStart({ items: [slideClinicItem(1), slideClinicItem(3)] }))).toBe(
+    'ok',
+  )
+  expect(validateGameStart(chartStart({ items: [chartLabItem(1), chartLabItem(3)] }))).toBe('ok')
+  expect(validateGameStart(stageStart({ items: [stageCueItem(1), stageCueItem(3)] }))).toBe('ok')
 })
 
-test('validateGameStart rejects non-ok status, malformed game metadata and unsupported templates', () => {
+test('validateGameStart rejects non-ok status, malformed game metadata and unsupported/old templates', () => {
   expect(validateGameStart(null)).toBe('invalid')
   expect(validateGameStart(undefined)).toBe('invalid')
   expect(validateGameStart({ ...slideStart(), status: 'error' } as never)).toBe('invalid')
@@ -131,18 +168,15 @@ test('validateGameStart rejects non-ok status, malformed game metadata and unsup
   delete noStatus.status
   expect(validateGameStart(noStatus as never)).toBe('invalid')
 
-  expect(
-    validateGameStart({
-      ...slideStart(),
-      game: { ...slideStart().game, template: 'scenario_branch' },
-    }),
-  ).toBe('unsupported')
-  expect(
-    validateGameStart({
-      ...slideStart(),
-      game: { ...slideStart().game, template: 'mystery' } as never,
-    }),
-  ).toBe('unsupported')
+  for (const template of ['scenario_branch', 'slide_doctor', 'quick_match', 'order_up', 'mystery']) {
+    expect(
+      validateGameStart({
+        ...slideStart(),
+        game: { ...slideStart().game, template } as never,
+      }),
+      template,
+    ).toBe('unsupported')
+  }
   expect(
     validateGameStart({
       ...slideStart(),
@@ -219,59 +253,120 @@ test('validateGameStart enforces item list shape and 1..50 integer unique order 
   expect(validateGameStart(slideStart({ items: [] }))).toBe('empty')
   expect(validateGameStart(slideStart({ items: null as never }))).toBe('empty')
 
-  const tooMany = Array.from({ length: 51 }, (_, index) => quickItem(index + 1))
-  expect(validateGameStart(quickStart({ items: tooMany as never }))).toBe('invalid')
+  const tooMany = Array.from({ length: 51 }, (_, index) => chartLabItem(index + 1))
+  expect(validateGameStart(chartStart({ items: tooMany as never }))).toBe('invalid')
 
   const badItems: Array<[string, GameItem]> = [
-    ['order 0', quickItem(0)],
-    ['order 51', quickItem(51)],
-    ['order fractional', { ...quickItem(1), order_index: 1.5 }],
-    ['empty prompt', { ...quickItem(1), prompt_th: '   ' }],
+    ['order 0', chartLabItem(0)],
+    ['order 51', chartLabItem(51)],
+    ['order fractional', { ...chartLabItem(1), order_index: 1.5 }],
+    ['empty prompt', { ...chartLabItem(1), prompt_th: '   ' }],
   ]
   for (const [label, item] of badItems) {
-    expect(validateGameStart(quickStart({ items: [item] })), label).toBe('invalid')
+    expect(validateGameStart(chartStart({ items: [item] })), label).toBe('invalid')
   }
   // Duplicate order indexes reject the whole round even when both items are playable.
-  expect(validateGameStart(slideStart({ items: [slideItem(1), slideItem(1)] }))).toBe('invalid')
+  expect(validateGameStart(slideStart({ items: [slideClinicItem(1), slideClinicItem(1)] }))).toBe(
+    'invalid',
+  )
+})
 
-  // Payload shape bounds match the server item contract.
-  const manyOptions = Array.from({ length: 11 }, (_, index) => ({
-    key: String(index),
-    text_th: `Option ${index}`,
-  }))
-  const tooManyCards = Array.from({ length: 51 }, (_, index) => ({
-    key: String(index + 1),
-    text_th: `Card ${index}`,
-  }))
-  const tooManyLines = Array.from({ length: 21 }, (_, index) => `Line ${index}`)
-  expect(readGameChoiceOptions({ options: manyOptions })).toBeNull()
-  expect(readGameChoiceOptions({ options: [{ key: 'a', text_th: 'A' }] })).toBeNull()
-  expect(
-    readGameChoiceOptions({
-      options: [
-        { key: 'a', text_th: 'A' },
-        { key: 'a', text_th: 'Again' },
+test('payload guards reject malformed interactive template payloads and wrong template/kind pairs', () => {
+  const slide = slideClinicItem(1)
+  const slidePayload = slide.payload as unknown as Record<string, unknown>
+  const chart = chartLabItem(1)
+  const chartPayload = chart.payload as unknown as Record<string, unknown>
+  const stage = stageCueItem(1)
+  const stagePayload = stage.payload as unknown as Record<string, unknown>
+
+  // Valid payloads narrow for their own template and fail for another.
+  expect(readGamePayload('slide_clinic', slide.payload)).not.toBeNull()
+  expect(readGamePayload('chart_lab', chart.payload)).not.toBeNull()
+  expect(readGamePayload('stage_cue', stage.payload)).not.toBeNull()
+  expect(readGamePayload('slide_clinic', chart.payload)).toBeNull()
+  expect(readGamePayload('chart_lab', slide.payload)).toBeNull()
+  expect(readGamePayload('stage_cue', chart.payload)).toBeNull()
+  expect(readGamePayload('slide_doctor', slide.payload)).toBeNull()
+
+  const badSlidePayloads: unknown[] = [
+    { ...slidePayload, kind: 'chart_lab' },
+    { ...slidePayload, slide: { title_th: 'Title', lines: [] } },
+    { ...slidePayload, slide: { title_th: 'Title', lines: Array.from({ length: 21 }, (_, i) => `L${i}`) } },
+    { ...slidePayload, zones: [{ key: 'z1', label_th: 'Only one' }] },
+    { ...slidePayload, zones: [{ key: 'z1', label_th: 'A' }, { key: 'z1', label_th: 'Duplicate' }] },
+    { ...slidePayload, zones: [{ key: 'bad', label_th: 'A' }, { key: 'z2', label_th: 'B' }] },
+    { ...slidePayload, tools: [{ key: 'a', label_th: 'A' }, { key: 'b', label_th: 'B' }, { key: 'c', label_th: 'C' }] },
+    { ...slidePayload, tools: Array.from({ length: 6 }, (_, i) => ({ key: `t${i}`, label_th: `T${i}` })) },
+  ]
+  for (const payload of badSlidePayloads) {
+    expect(itemIsPlayable({ ...slide, payload }, 'slide_clinic')).toBe(false)
+    expect(validateGameStart(slideStart({ items: [{ ...slide, payload } as never] }))).toBe('invalid')
+  }
+
+  const chartOptions = chartPayload.chartOptions
+  const elementOptions = chartPayload.elementOptions
+  const badChartPayloads: unknown[] = [
+    { ...chartPayload, kind: 'slide_clinic' },
+    { ...chartPayload, story_th: '   ' },
+    { ...chartPayload, data: { labels: ['A', 'B'], values: [1] } },
+    { ...chartPayload, data: { labels: [], values: [] } },
+    { ...chartPayload, data: { labels: ['A'], values: [Number.NaN] } },
+    { ...chartPayload, chartOptions: (chartOptions as unknown[]).slice(0, 3) },
+    { ...chartPayload, elementOptions: (elementOptions as unknown[]).map((entry, index) => (index === 0 ? { ...(entry as object), key: 'mystery' } : entry)) },
+    { ...chartPayload, chartOptions: [...(chartOptions as unknown[]), { key: 'pie', label_th: 'Duplicate' }] },
+  ]
+  for (const payload of badChartPayloads) {
+    expect(itemIsPlayable({ ...chart, payload }, 'chart_lab')).toBe(false)
+    expect(validateGameStart(chartStart({ items: [{ ...chart, payload } as never] }))).toBe('invalid')
+  }
+
+  const badStagePayloads: unknown[] = [
+    { ...stagePayload, kind: 'chart_lab' },
+    { ...stagePayload, scene: { title_th: '', objects: [{ key: 'obj1', label_th: 'O' }] } },
+    { ...stagePayload, scene: { title_th: 'Scene', objects: [] } },
+    { ...stagePayload, slots: [{ key: 's1', label_th: 'A' }, { key: 's2', label_th: 'B' }] },
+    { ...stagePayload, slots: [{ key: 's1', label_th: 'A' }, { key: 's1', label_th: 'B' }, { key: 's3', label_th: 'C' }] },
+    { ...stagePayload, cueOptions: [] },
+    {
+      ...stagePayload,
+      cueOptions: [
+        { key: 'fade_in', label_th: 'Fade in', effect: 'explode' },
+        { key: 'slide_in', label_th: 'Slide in', effect: 'slide' },
+        { key: 'pulse', label_th: 'Pulse', effect: 'pulse' },
+        { key: 'exit_zoom', label_th: 'Exit zoom', effect: 'exit' },
       ],
-    }),
-  ).toBeNull()
-  expect(readGameOrderCards({ cards: tooManyCards })).toBeNull()
-  expect(readGameOrderCards({ cards: [{ key: 'a', text_th: 'A' }] })).toBeNull()
-  expect(
-    readGameOrderCards({
-      cards: [
-        { key: 'a', text_th: 'A' },
-        { key: 'a', text_th: 'Again' },
-      ],
-    }),
-  ).toBeNull()
-  expect(
-    readGameSlide({ slide: { title_th: 'Title', lines: tooManyLines }, options: [] }),
-  ).toBeNull()
-  expect(readGameSlide({ slide: { title_th: 'Title', lines: [] } })).toBeNull()
-  expect(readGameSlide({ slide: { title_th: '', lines: ['Line'] } })).toBeNull()
-  expect(itemIsPlayable(quickItem(0), 'quick_match')).toBe(false)
-  expect(itemIsPlayable(quickItem(50), 'quick_match')).toBe(true)
-  expect(itemIsPlayable(quickItem(1), 'order_up')).toBe(false)
+    },
+  ]
+  for (const payload of badStagePayloads) {
+    expect(itemIsPlayable({ ...stage, payload }, 'stage_cue')).toBe(false)
+    expect(validateGameStart(stageStart({ items: [{ ...stage, payload } as never] }))).toBe('invalid')
+  }
+
+  expect(itemIsPlayable(chartLabItem(0), 'chart_lab')).toBe(false)
+  expect(itemIsPlayable(chartLabItem(50), 'chart_lab')).toBe(true)
+  expect(itemIsPlayable(chartLabItem(1), 'stage_cue')).toBe(false)
+  expect(itemIsPlayable(slideClinicItem(1), 'slide_doctor')).toBe(false)
+  expect(itemIsPlayable(stageCueItem(1), 'slide_clinic')).toBe(false)
+})
+
+test('isValidGameAnswer checks non-empty canonical syntax per template', () => {
+  expect(isValidGameAnswer('slide_clinic', 'z1=c|z2=e')).toBe(true)
+  expect(isValidGameAnswer('slide_clinic', ' z1=a|z2=b ')).toBe(true)
+  expect(isValidGameAnswer('slide_clinic', 'z1=a')).toBe(true)
+  expect(isValidGameAnswer('slide_clinic', '')).toBe(false)
+  expect(isValidGameAnswer('slide_clinic', '   ')).toBe(false)
+  expect(isValidGameAnswer('slide_clinic', 'b')).toBe(false)
+  expect(isValidGameAnswer('slide_clinic', 'z1=UPPER|z2=e')).toBe(false)
+  expect(isValidGameAnswer('slide_clinic', undefined)).toBe(false)
+  expect(isValidGameAnswer('chart_lab', 'type=line|elements=')).toBe(true)
+  expect(isValidGameAnswer('chart_lab', 'type=pie|elements=title+legend')).toBe(true)
+  expect(isValidGameAnswer('chart_lab', 'type=line')).toBe(false)
+  expect(isValidGameAnswer('chart_lab', 'elements=title')).toBe(false)
+  expect(isValidGameAnswer('chart_lab', 'type=PIE|elements=title')).toBe(false)
+  expect(isValidGameAnswer('stage_cue', 's1=fade_in|s2=pulse|s3=exit_zoom')).toBe(true)
+  expect(isValidGameAnswer('stage_cue', '')).toBe(false)
+  expect(isValidGameAnswer('stage_cue', 's1=fade\n_in|s2=pulse')).toBe(false)
+  expect(isValidGameAnswer('stage_cue', 's0=fade')).toBe(false)
 })
 
 test('isGameSubmitOkPayload accepts a contract-valid result and rejects every malformed shape', () => {
@@ -396,7 +491,7 @@ test('isGameSubmitOkPayload enforces server cross-field consistency and rejects 
         feedback: [1, 2, 3, 4].map((order) => ({
           order_index: order,
           correct: false,
-          correct_answer: 'a',
+          correct_answer: 'z1=a|z2=b',
           explanation_th: 'Because',
         })),
         best: { score: 1000, stars: 3, is_personal_best: true },
@@ -457,7 +552,7 @@ test('isGameSubmitOkPayload accepts server-rounded accuracy and passing/clearing
     feedback: [1, 2, 3].map((order) => ({
       order_index: order,
       correct: order === 1,
-      correct_answer: 'a',
+      correct_answer: 'z1=a|z2=b',
       explanation_th: 'Because',
     })),
     best: { score: 467, stars: 1, is_personal_best: true },
@@ -512,7 +607,7 @@ test('isGameSubmitOkPayload accepts server-rounded accuracy and passing/clearing
       feedback: [1, 3].map((order) => ({
         order_index: order,
         correct: true,
-        correct_answer: 'a',
+        correct_answer: 'z1=a|z2=b',
         explanation_th: 'Because',
       })),
       best: { score: 1000, stars: 3, is_personal_best: true },
@@ -522,7 +617,7 @@ test('isGameSubmitOkPayload accepts server-rounded accuracy and passing/clearing
 })
 
 test('gameFeedbackCoversItems requires a one-to-one match with the round items', () => {
-  const items = [quickItem(1), quickItem(2)]
+  const items = [chartLabItem(1), chartLabItem(2)]
   const feedback = validResult().feedback.slice(0, 2)
   expect(gameFeedbackCoversItems(feedback, items)).toBe(true)
   expect(gameFeedbackCoversItems(feedback.slice().reverse(), items)).toBe(true)
