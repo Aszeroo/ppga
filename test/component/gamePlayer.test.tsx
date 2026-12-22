@@ -513,7 +513,9 @@ test('error copy is mapped from status/detail, never rendered raw, live region c
   expect(alert.getAttribute('data-ppg-game-error')).toBe('gateClosed')
   expect(alert.textContent).toContain(tGames.errors.gateClosed)
   expect(alert.textContent).not.toContain('gate_closed')
-  expect(document.activeElement).toBe(alert)
+  await waitFor(() => {
+    expect(document.activeElement).toBe(alert)
+  })
   // The polite live region no longer sits on the stale "submitting" text.
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe('')
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).not.toBe(tGames.submitting)
