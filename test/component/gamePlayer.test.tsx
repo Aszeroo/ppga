@@ -109,6 +109,10 @@ const chartItem = (order = 1): GameItem => ({
   payload: {
     kind: 'chart_lab',
     story_th: `Story ${order}`,
+    title_th: `Monthly visitors ${order}`,
+    axis_x_th: 'Month',
+    axis_y_th: 'Visits',
+    legend_th: 'Visitors',
     data: { labels: ['One', 'Two', 'Three'], values: [10, 20, 30] },
     chartOptions,
     elementOptions,
@@ -147,9 +151,9 @@ const stageItem = (order = 1): GameItem => ({
       ],
     },
     slots: [
-      { key: 's1', label_th: 'Start beat' },
-      { key: 's2', label_th: 'Middle beat' },
-      { key: 's3', label_th: 'End beat' },
+      { key: 's1', label_th: 'Start beat', object_key: 'obj1' },
+      { key: 's2', label_th: 'Middle beat', object_key: 'obj2' },
+      { key: 's3', label_th: 'End beat', object_key: 'obj3' },
     ],
     cueOptions: [
       { key: 'fade_in', label_th: 'Fade entrance', effect: 'fade' },
@@ -464,7 +468,8 @@ test('Chart Lab renders the story, table and live preview, submits the canonical
 
   chartAnswer(container, 'column', ['title'])
   expect(container.querySelector('[data-ppg-chart-preview]')?.getAttribute('data-ppg-chart-preview-type')).toBe('column')
-  expect(container.querySelector('[data-ppg-chart-el="title"]')?.textContent).toBe('Column chart')
+  // Preview title is the payload's Thai preview label, not the chart-type name.
+  expect(container.querySelector('[data-ppg-chart-el="title"]')?.textContent).toBe('Monthly visitors 1')
   expect(container.querySelectorAll('[data-ppg-chart-bar]')).toHaveLength(3)
   expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(false)
 
@@ -481,6 +486,12 @@ test('Chart Lab renders the story, table and live preview, submits the canonical
   expect(review.textContent).not.toContain('type=column')
   expect(review.textContent).not.toContain('elements=title')
   expect(review.textContent).toContain('Explanation for item 1')
+  // Chart elements render as their own bulleted list entries.
+  const elementItems = review.querySelectorAll(
+    '.ppg-game-review-answers > div:first-child .ppg-game-review-chart-elements li',
+  )
+  expect(elementItems).toHaveLength(1)
+  expect(elementItems[0].textContent).toBe('Chart title')
 })
 
 test('Stage Cue places cues on timeline slots, submits the canonical answer and decodes the review', async () => {
@@ -520,6 +531,15 @@ test('Stage Cue places cues on timeline slots, submits the canonical answer and 
   expect(review.textContent).not.toContain('s1=fade_in')
   expect(review.textContent).not.toContain('exit_zoom')
   expect(review.textContent).toContain('Explanation for item 1')
+  // Stage Cue pairs render as separate list bullets, one per beat.
+  const pairs = review.querySelectorAll(
+    '.ppg-game-review-answers > div:first-child .ppg-game-review-pairs li',
+  )
+  expect(pairs).toHaveLength(3)
+  expect(pairs[0].textContent).toContain('Start beat')
+  expect(pairs[0].textContent).toContain('Fade entrance')
+  expect(pairs[1].textContent).toContain('Middle beat')
+  expect(pairs[2].textContent).toContain('End beat')
 })
 
 test('chart_lab review with no elements uses the Thai empty-elements copy instead of raw syntax', async () => {
@@ -538,6 +558,143 @@ test('chart_lab review with no elements uses the Thai empty-elements copy instea
   expect(review.textContent).toContain('Line chart')
   expect(review.textContent).toContain(tGames.chartElementsNone)
   expect(review.textContent).not.toContain('type=line')
+})
+
+test('Slide Clinic keeps partial drafts when navigating away and back and waits for completion before submit', () => {
+  const { container } = renderPlayer(slideStart())
+  clickStart(container)
+  slideAssign(container, 'b', 'z1')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  fireEvent.click(container.querySelector('[data-ppg-game-next]')!)
+  expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('2')
+  expect(container.querySelector('[data-ppg-slide-zone="z1"]')?.getAttribute('data-ppg-zone-state')).toBe('empty')
+  fireEvent.click(container.querySelector('[data-ppg-game-prev]')!)
+  expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('1')
+  expect(container.querySelector('[data-ppg-slide-zone="z1"]')?.getAttribute('data-ppg-zone-state')).toBe('assigned')
+  expect(container.querySelector('[data-ppg-slide-zone="z1"]')?.textContent).toContain('Tool B')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  slideAssign(container, 'a', 'z2')
+  // Item 1 is complete now, but item 2 is still unanswered.
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  fireEvent.click(container.querySelector('[data-ppg-game-next]')!)
+  slideAssign(container, 'c', 'z1')
+  slideAssign(container, 'd', 'z2')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(false)
+  fireEvent.click(container.querySelector('[data-ppg-game-prev]')!)
+  expect(container.querySelector('[data-ppg-slide-zone="z1"]')?.textContent).toContain('Tool B')
+  expect(container.querySelector('[data-ppg-slide-zone="z2"]')?.textContent).toContain('Tool A')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(false)
+})
+
+test('Chart Lab keeps partial drafts (types and elements) across navigation and toggles the selected type off', () => {
+  const { container } = renderPlayer(chartStart({ items: [chartItem(1), chartItem(2)] }))
+  clickStart(container)
+  fireEvent.click(container.querySelector<HTMLButtonElement>('[data-ppg-chart-element="title"]')!)
+  expect(
+    container.querySelector('[data-ppg-chart-element="title"]')?.getAttribute('aria-pressed'),
+  ).toBe('true')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  fireEvent.click(container.querySelector('[data-ppg-game-next]')!)
+  expect(container.querySelector('[data-ppg-chart-element="title"]')?.getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(container.querySelector('[data-ppg-game-prev]')!)
+  expect(
+    container.querySelector('[data-ppg-chart-element="title"]')?.getAttribute('aria-pressed'),
+  ).toBe('true')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  chartAnswer(container, 'column')
+  expect(
+    container.querySelector('[data-ppg-chart-element="title"]')?.getAttribute('aria-pressed'),
+  ).toBe('true')
+  // Item 1 is complete now, but item 2 is still unanswered.
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  // Clicking the selected chart type clears it while preserving the element draft.
+  fireEvent.click(container.querySelector<HTMLButtonElement>('[data-ppg-chart-type="column"]')!)
+  expect(
+    container.querySelector('[data-ppg-chart-type="column"]')?.getAttribute('aria-pressed'),
+  ).toBe('false')
+  expect(
+    container.querySelector('[data-ppg-chart-element="title"]')?.getAttribute('aria-pressed'),
+  ).toBe('true')
+  chartAnswer(container, 'column')
+  fireEvent.click(container.querySelector('[data-ppg-game-next]')!)
+  chartAnswer(container, 'line')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(false)
+  fireEvent.click(container.querySelector('[data-ppg-game-prev]')!)
+  expect(
+    container.querySelector('[data-ppg-chart-type="column"]')?.getAttribute('aria-pressed'),
+  ).toBe('true')
+  expect(
+    container.querySelector('[data-ppg-chart-element="title"]')?.getAttribute('aria-pressed'),
+  ).toBe('true')
+  // Clicking selected type off leaves the round incomplete.
+  fireEvent.click(container.querySelector<HTMLButtonElement>('[data-ppg-chart-type="column"]')!)
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+})
+
+test('Stage Cue keeps partial drafts when navigating away and back and waits for completion before submit', () => {
+  const { container } = renderPlayer(stageStart({ items: [stageItem(1), stageItem(2)] }))
+  clickStart(container)
+  stageAssign(container, 'fade_in', 's1')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  fireEvent.click(container.querySelector('[data-ppg-game-next]')!)
+  expect(container.querySelector('[data-ppg-stage-slot="s1"]')?.getAttribute('data-ppg-stage-slot-state')).toBe('empty')
+  fireEvent.click(container.querySelector('[data-ppg-game-prev]')!)
+  expect(container.querySelector('[data-ppg-stage-slot="s1"]')?.getAttribute('data-ppg-stage-slot-state')).toBe('assigned')
+  expect(container.querySelector('[data-ppg-stage-slot="s1"]')?.textContent).toContain('Fade entrance')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  stageAssign(container, 'pulse', 's2')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  stageAssign(container, 'exit_zoom', 's3')
+  // Item 1 is complete now, but item 2 is still unanswered.
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(true)
+  fireEvent.click(container.querySelector('[data-ppg-game-next]')!)
+  stageAssign(container, 'fade_in', 's1')
+  stageAssign(container, 'pulse', 's2')
+  stageAssign(container, 'exit_zoom', 's3')
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-game-submit]')?.disabled).toBe(false)
+  fireEvent.click(container.querySelector('[data-ppg-game-prev]')!)
+  expect(container.querySelector('[data-ppg-stage-slot="s1"]')?.textContent).toContain('Fade entrance')
+  expect(container.querySelector('[data-ppg-stage-slot="s2"]')?.textContent).toContain('Pulse emphasis')
+  expect(container.querySelector('[data-ppg-stage-slot="s3"]')?.textContent).toContain('Zoom exit')
+})
+
+test('review decoding ignores partial answers and shows the safe Thai unknown copy', async () => {
+  const fetchMock = vi.fn().mockReturnValueOnce(
+    jsonResponse(
+      oneItemSubmit({
+        correct_count: 0,
+        accuracy: 0,
+        score: 5,
+        stars: 1,
+        passed: false,
+        feedback: [
+          {
+            order_index: 1,
+            correct: false,
+            correct_answer: 's1=fade_in',
+            explanation_th: 'Partial key from server',
+          },
+        ],
+        best: { score: 5, stars: 1, is_personal_best: true },
+        reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'not_cleared' },
+      }),
+    ),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  const { container } = renderPlayer(stageStart())
+  clickStart(container)
+  stageAssign(container, 'fade_in', 's1')
+  stageAssign(container, 'pulse', 's2')
+  stageAssign(container, 'exit_zoom', 's3')
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+  await waitFor(() => {
+    expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  })
+  const review = container.querySelector('[data-ppg-review-item="1"]')!
+  // The learner's complete answer decodes, but the partial correct answer falls to unknown.
+  expect(review.textContent).toContain('Fade entrance')
+  expect(review.textContent).toContain(tGames.unknownAnswer)
+  expect(review.textContent).not.toContain('s1=fade_in')
 })
 
 test('double submit is blocked while the request is in flight', async () => {

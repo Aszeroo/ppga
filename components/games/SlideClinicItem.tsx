@@ -32,10 +32,10 @@ function readAssignments(
  * A mock slide frame carries two pulsing problem zones; the tool palette
  * offers 4-5 draggable/tappable tool cards. Select a tool (visible pressed
  * state) then tap a zone, or drag the tool card onto a zone. Tapping an
- * assigned zone with no tool selected clears it. The answer is emitted only
- * when both zones are assigned, as canonical `z1=<tool>|z2=<tool>`; clearing
- * a complete answer emits an empty string so the player cannot submit a
- * partial assignment as if it were complete.
+ * assigned zone with no tool selected clears it. Every assign/clear emits the
+ * canonical (possibly partial) `z1=<tool>|z2=<tool>` draft (empty -> '') so
+ * the player keeps partial progress across Prev/Next; the player gates submit
+ * on `isGameAnswerComplete`, not on this component.
  */
 export function SlideClinicItem({ item, value, onChange, disabled, idPrefix }: GameTemplateItemProps) {
   const t = useTranslations('games')
@@ -64,15 +64,10 @@ export function SlideClinicItem({ item, value, onChange, disabled, idPrefix }: G
 
   const zoneByKey = new Map(payload.zones.map((zone) => [zone.key, zone]))
   const toolByKey = new Map(payload.tools.map((tool) => [tool.key, tool]))
-  const allAssigned = (next: Record<string, string>) =>
-    payload.zones.every((zone) => {
-      const toolKey = next[zone.key]
-      return typeof toolKey === 'string' && toolByKey.has(toolKey)
-    })
+  const selectedToolOption = selectedTool ? toolByKey.get(selectedTool) : undefined
 
   const emit = (next: Record<string, string>) => {
-    if (allAssigned(next)) onChange(formatSlideClinicAnswer(next))
-    else if (value) onChange('')
+    onChange(formatSlideClinicAnswer(next))
   }
 
   const assignTool = (zoneKey: string, toolKey: string) => {
@@ -197,11 +192,22 @@ export function SlideClinicItem({ item, value, onChange, disabled, idPrefix }: G
                 ? toolByKey.get(assignments[zone.key])
                 : undefined
               const zoneLabel = assignedTool
-                ? tRaw('slideZoneAssignedAria', {
-                    zone: zone.label_th,
-                    tool: assignedTool.label_th,
-                  })
-                : tRaw('slideZoneAria', { zone: zone.label_th })
+                ? selectedToolOption
+                  ? tRaw('slideZoneReplaceAria', {
+                      zone: zone.label_th,
+                      tool: assignedTool.label_th,
+                      next: selectedToolOption.label_th,
+                    })
+                  : tRaw('slideZoneAssignedAria', {
+                      zone: zone.label_th,
+                      tool: assignedTool.label_th,
+                    })
+                : selectedToolOption
+                  ? tRaw('slideZonePlaceAria', {
+                      zone: zone.label_th,
+                      tool: selectedToolOption.label_th,
+                    })
+                  : tRaw('slideZoneAria', { zone: zone.label_th })
               return (
                 <button
                   key={zone.key}
@@ -226,10 +232,18 @@ export function SlideClinicItem({ item, value, onChange, disabled, idPrefix }: G
                   {assignedTool ? (
                     <span className="ppg-game-slide-zone-chip" data-ppg-zone-chip={assignedTool.key}>
                       <span className="ppg-game-slide-zone-chip-label">{assignedTool.label_th}</span>
-                      <span className="ppg-game-slide-zone-clear">{t('slideZoneClearHint')}</span>
+                      <span className="ppg-game-slide-zone-clear">
+                        {selectedToolOption
+                          ? tRaw('slideZoneReplaceHint', { tool: selectedToolOption.label_th })
+                          : t('slideZoneClearHint')}
+                      </span>
                     </span>
                   ) : (
-                    <span className="ppg-game-slide-zone-hint">{t('slideZoneDropHint')}</span>
+                    <span className="ppg-game-slide-zone-hint">
+                      {selectedToolOption
+                        ? tRaw('slideZonePlaceHint', { tool: selectedToolOption.label_th })
+                        : t('slideZoneDropHint')}
+                    </span>
                   )}
                 </button>
               )

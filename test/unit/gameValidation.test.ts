@@ -2,6 +2,7 @@ import { test, expect } from 'vitest'
 
 import {
   gameFeedbackCoversItems,
+  isGameAnswerComplete,
   isGameSubmitOkPayload,
   isValidGameAnswer,
   itemIsPlayable,
@@ -662,4 +663,43 @@ test('gameFeedbackCoversItems requires a one-to-one match with the round items',
       items,
     ),
   ).toBe(false)
+})
+
+test('isGameAnswerComplete requires every payload zone/slot or a chart type, not just non-empty syntax', () => {
+  const slide = slideClinicItem(1)
+  expect(isGameAnswerComplete(slide, 'z1=a|z2=b')).toBe(true)
+  expect(isGameAnswerComplete(slide, 'z2=d|z1=c')).toBe(true)
+  // Partial canonical drafts are syntax-valid but incomplete.
+  expect(isGameAnswerComplete(slide, 'z1=a')).toBe(false)
+  expect(isGameAnswerComplete(slide, 'z2=b')).toBe(false)
+  expect(isGameAnswerComplete(slide, '')).toBe(false)
+  expect(isGameAnswerComplete(slide, '   ')).toBe(false)
+  expect(isGameAnswerComplete(slide, undefined)).toBe(false)
+  expect(isGameAnswerComplete(slide, 42)).toBe(false)
+  // Unknown tool keys and unknown zone keys never count as assigned.
+  expect(isGameAnswerComplete(slide, 'z1=zz|z2=b')).toBe(false)
+  expect(isGameAnswerComplete(slide, 'z1=a|z2=b|z9=c')).toBe(false)
+
+  const chart = chartLabItem(1)
+  expect(isGameAnswerComplete(chart, 'type=line|elements=')).toBe(true)
+  expect(isGameAnswerComplete(chart, 'type=pie|elements=legend+title')).toBe(true)
+  // Elements without a type, or an invalid canonical string, are drafts only.
+  expect(isGameAnswerComplete(chart, 'type=|elements=title')).toBe(false)
+  expect(isGameAnswerComplete(chart, 'type=|elements=')).toBe(false)
+  expect(isGameAnswerComplete(chart, 'elements=title')).toBe(false)
+  expect(isGameAnswerComplete(chart, 'type=line')).toBe(false)
+  expect(isGameAnswerComplete(chart, '')).toBe(false)
+
+  const stage = stageCueItem(1)
+  expect(isGameAnswerComplete(stage, 's1=fade_in|s2=slide_in|s3=pulse')).toBe(true)
+  expect(isGameAnswerComplete(stage, 's1=fade_in')).toBe(false)
+  expect(isGameAnswerComplete(stage, 's1=fade_in|s2=slide_in')).toBe(false)
+  expect(isGameAnswerComplete(stage, 's1=nope|s2=slide_in|s3=pulse')).toBe(false)
+  expect(isGameAnswerComplete(stage, 's1=fade_in|s2=slide_in|s3=pulse|s9=pulse')).toBe(false)
+  expect(isGameAnswerComplete(stage, '')).toBe(false)
+
+  // Malformed payloads fail closed.
+  expect(isGameAnswerComplete({ payload: {} as never }, 'z1=a|z2=b')).toBe(false)
+  expect(isGameAnswerComplete({ payload: null as never }, 'z1=a|z2=b')).toBe(false)
+  expect(isGameAnswerComplete(null, 'z1=a|z2=b')).toBe(false)
 })

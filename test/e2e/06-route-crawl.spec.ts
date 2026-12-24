@@ -263,12 +263,20 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
           }
         } else if (route.template === 'chart_lab') {
           expect(Object.keys(payload).sort()).toEqual([
+            'axis_x_th',
+            'axis_y_th',
             'chartOptions',
             'data',
             'elementOptions',
             'kind',
+            'legend_th',
             'story_th',
+            'title_th',
           ])
+          for (const previewField of ['title_th', 'axis_x_th', 'axis_y_th', 'legend_th']) {
+            expect(typeof payload[previewField], `chart_lab ${previewField}`).toBe('string')
+            expect((payload[previewField] as string).trim().length).toBeGreaterThan(0)
+          }
           const data = payload.data as Record<string, unknown>
           expect(Object.keys(data).sort()).toEqual(['labels', 'values'])
           expect(Array.isArray(data.labels)).toBe(true)
@@ -297,8 +305,13 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
           }
           const slots = payload.slots as Record<string, unknown>[]
           expect(slots).toHaveLength(3)
+          const objectKeys = new Set(
+            objects.map((object) => String(object.key)),
+          )
           for (const slot of slots) {
-            expect(Object.keys(slot).sort()).toEqual(['key', 'label_th'])
+            expect(Object.keys(slot).sort()).toEqual(['key', 'label_th', 'object_key'])
+            expect(typeof slot.object_key).toBe('string')
+            expect(objectKeys.has(slot.object_key as string)).toBe(true)
           }
           const cueOptions = payload.cueOptions as Record<string, unknown>[]
           expect(cueOptions.length).toBeGreaterThanOrEqual(4)

@@ -43,12 +43,13 @@ function buildPreviewSteps(
   assignments: Record<string, string>,
 ): PreviewStep[] {
   const cueByKey = new Map(payload.cueOptions.map((cue) => [cue.key, cue]))
+  const objectByKey = new Map(payload.scene.objects.map((object) => [object.key, object]))
   const steps: PreviewStep[] = []
-  payload.slots.forEach((slot, index) => {
+  payload.slots.forEach((slot) => {
     const cueKey = assignments[slot.key]
     const cue = cueKey ? cueByKey.get(cueKey) : undefined
     if (!cue) return
-    const object = payload.scene.objects[index % payload.scene.objects.length]
+    const object = objectByKey.get(slot.object_key)
     if (!object) return
     steps.push({ slot, cue, object })
   })
@@ -61,12 +62,15 @@ function buildPreviewSteps(
  * A stage preview shows the scene title and objects; a three-beat timeline
  * holds the labelled cue slots and a cue palette offers draggable/tappable
  * cue cards (label + effect). Select a cue then tap a slot, or drag the card
- * onto a slot; tapping an assigned slot with no cue selected clears it. The
- * canonical `s1=<cue>|s2=<cue>|s3=<cue>` answer is emitted only when all
- * three slots are assigned. Play Preview animates the objects sequentially
- * with the assigned CSS effect keyframes, announces each beat through a
- * polite live region, resets when finished and can be replayed; timers are
- * cleaned up on unmount.
+ * onto a slot; tapping an assigned slot with no cue selected clears it. Every
+ * assign/clear emits the canonical (possibly partial) `s1=<cue>|...` draft
+ * (empty -> '') so Prev/Next keeps partial progress; the player gates submit
+ * on `isGameAnswerComplete`. Play Preview animates the scene object named by
+ * each slot's `object_key` with the assigned CSS effect keyframes, announces
+ * each beat (slot, cue, effect label, object label) through a polite live
+ * region, keeps focus on the non-disabled Play button while playing (a guard
+ * ignores re-clicks), resets when finished and can be replayed; timers are
+ * cleaned up on unmount and on assignment changes.
  */
 export function StageCueItem({ item, value, onChange, disabled, idPrefix }: GameTemplateItemProps) {
   const t = useTranslations('games')
@@ -86,6 +90,7 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
   const [announcement, setAnnouncement] = useState('')
   const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([])
   const dragCueRef = useRef<string | null>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     return () => {
@@ -107,6 +112,7 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
   const slotByKey = new Map(payload.slots.map((slot) => [slot.key, slot]))
   const cueByKey = new Map(payload.cueOptions.map((cue) => [cue.key, cue]))
   const previewSteps = buildPreviewSteps(payload, assignments)
+  const effectLabel = (cue: StageCueCueOption) => tRaw(`stageEffect.${cue.effect}`)
 
   const clearTimers = () => {
     for (const id of timersRef.current) clearTimeout(id)
@@ -119,15 +125,8 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
     setActiveStep(-1)
   }
 
-  const allAssigned = (next: Record<string, string>) =>
-    payload.slots.every((slot) => {
-      const cueKey = next[slot.key]
-      return typeof cueKey === 'string' && cueByKey.has(cueKey)
-    })
-
   const emit = (next: Record<string, string>) => {
-    if (allAssigned(next)) onChange(formatStageCueAnswer(next))
-    else if (value) onChange('')
+    onChange(formatStageCueAnswer(next))
   }
 
   const assignCue = (slotKey: string, cueKey: string) => {
@@ -138,7 +137,13 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
     const next = { ...assignments, [slotKey]: cueKey }
     setAssignments(next)
     emit(next)
-    setAnnouncement(tRaw('stageCueAssigned', { cue: cue.label_th, slot: slot.label_th }))
+    setAnnouncement(
+      tRaw('stageCueAssigned', {
+        cue: cue.label_th,
+        effect: effectLabel(cue),
+        slot: slot.label_th,
+      }),
+    )
   }
 
   const clearSlot = (slotKey: string) => {
@@ -162,7 +167,9 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
       return
     }
     setSelectedCue(cueKey)
-    setAnnouncement(tRaw('stageCueSelected', { cue: cue.label_th }))
+    setAnnouncement(
+      tRaw('stageCueSelected', { cue: cue.label_th, effect: effectLabel(cue) }),
+    )
   }
 
   const handleSlotClick = (slotKey: string) => {
@@ -225,6 +232,8 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
   }
 
   const playPreview = () => {
+    // Guard (not disabled state) prevents double-play so focus stays on the
+    // Play button while the preview runs; aria-busy + label carry the state.
     if (disabled || playing) return
     const steps = buildPreviewSteps(payload, assignments)
     if (steps.length === 0) return
@@ -232,25 +241,32 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
     setPlaying(true)
     setPlayedOnce(true)
     setActiveStep(0)
-    const first = steps[0]
-    setAnnouncement(
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    try {
+      previewRef.current?.scrollIntoView?.({
+        block: 'start',
+        behavior: reduceMotion ? 'auto' : 'smooth',
+      })
+    } catch {
+      // Older/inert environments may not implement scrollIntoView.
+    }
+    const announceStep = (step: PreviewStep) =>
       tRaw('stagePlayStep', {
-        slot: first.slot.label_th,
-        cue: first.cue.label_th,
-        object: first.object.label_th,
-      }),
-    )
+        slot: step.slot.label_th,
+        cue: step.cue.label_th,
+        effect: effectLabel(step.cue),
+        object: step.object.label_th,
+      })
+    const first = steps[0]
+    setAnnouncement(announceStep(first))
     steps.forEach((step, index) => {
       if (index === 0) return
       const timer = setTimeout(() => {
         setActiveStep(index)
-        setAnnouncement(
-          tRaw('stagePlayStep', {
-            slot: step.slot.label_th,
-            cue: step.cue.label_th,
-            object: step.object.label_th,
-          }),
-        )
+        setAnnouncement(announceStep(step))
       }, index * STEP_MS)
       timersRef.current.push(timer)
     })
@@ -273,7 +289,8 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
     currentStepObjectKey = previewSteps[activeStep]?.object.key ?? null
   }
 
-  const canPlay = !disabled && !playing && previewSteps.length > 0
+  const canPlay = !disabled && previewSteps.length > 0
+  const selectedCueOption = selectedCue ? cueByKey.get(selectedCue) : undefined
   const playHintId = `${idPrefix}-stage-play-hint`
   const cueHintId = `${idPrefix}-stage-cue-hint`
 
@@ -281,13 +298,41 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
     <div className="ppg-game-item" data-ppg-game-template="stage_cue">
       <p className="ppg-game-prompt">{item.prompt_th}</p>
       <div className="ppg-game-stage">
-        <div
-          className="ppg-game-stage-preview"
-          role="group"
-          aria-label={t('stagePreviewLabel')}
-          data-ppg-stage-preview="true"
-          data-ppg-stage-playing={playing ? 'true' : 'false'}
-        >
+        <div className="ppg-game-stage-main">
+          <div className="ppg-game-stage-controls">
+            <button
+              type="button"
+              className="ppg-game-btn ppg-game-btn-primary ppg-game-stage-play"
+              data-ppg-stage-play="true"
+              onClick={playPreview}
+              disabled={!canPlay}
+              aria-describedby={previewSteps.length === 0 ? playHintId : undefined}
+              aria-busy={playing ? 'true' : undefined}
+            >
+              <span aria-hidden="true">
+                <Icon name={playing ? 'refresh' : 'play'} size={14} />
+              </span>{' '}
+              {playing
+                ? t('stagePlaying')
+                : playedOnce
+                  ? t('stagePlayAgain')
+                  : t('stagePlayPreview')}
+            </button>
+            {previewSteps.length === 0 ? (
+              <p id={playHintId} className="ppg-game-hint">
+                {t('stagePlayHint')}
+              </p>
+            ) : null}
+          </div>
+          <div
+            ref={previewRef}
+            className="ppg-game-stage-preview"
+            role="group"
+            aria-label={t('stagePreviewLabel')}
+            data-ppg-stage-preview="true"
+            data-ppg-stage-playing={playing ? 'true' : 'false'}
+            tabIndex={-1}
+          >
           <p className="ppg-game-stage-scene-title">{payload.scene.title_th}</p>
           <ul className="ppg-game-stage-objects" role="list">
             {payload.scene.objects.map((object) => {
@@ -312,6 +357,7 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
             })}
           </ul>
           <p className="ppg-game-hint ppg-game-stage-preview-hint">{t('stagePreviewHint')}</p>
+          </div>
         </div>
 
         <div
@@ -327,11 +373,25 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
                 ? cueByKey.get(assignments[slot.key])
                 : undefined
               const slotLabel = assignedCue
-                ? tRaw('stageSlotAssignedAria', {
-                    slot: slot.label_th,
-                    cue: assignedCue.label_th,
-                  })
-                : tRaw('stageSlotAria', { slot: slot.label_th })
+                ? selectedCueOption
+                  ? tRaw('stageSlotReplaceAria', {
+                      slot: slot.label_th,
+                      cue: assignedCue.label_th,
+                      effect: effectLabel(assignedCue),
+                      next: selectedCueOption.label_th,
+                      nextEffect: effectLabel(selectedCueOption),
+                    })
+                  : tRaw('stageSlotAssignedAria', {
+                      slot: slot.label_th,
+                      cue: assignedCue.label_th,
+                      effect: effectLabel(assignedCue),
+                    })
+                : selectedCueOption
+                  ? tRaw('stageSlotPlaceAria', {
+                      slot: slot.label_th,
+                      cue: selectedCueOption.label_th,
+                    })
+                  : tRaw('stageSlotAria', { slot: slot.label_th })
               return (
                 <li key={slot.key} className="ppg-game-stage-slot-item">
                   <button
@@ -362,15 +422,20 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
                           {assignedCue.label_th}
                         </span>
                         <span className="ppg-game-stage-effect-badge">
-                          {tRaw(`stageEffect.${assignedCue.effect}`)}
+                          {effectLabel(assignedCue)}
                         </span>
                         <span className="ppg-game-stage-slot-clear">
-                          {t('stageSlotClearHint')}
+                          {selectedCueOption
+                            ? tRaw('stageSlotReplaceHint', { cue: selectedCueOption.label_th })
+                            : t('stageSlotClearHint')}
                         </span>
                       </span>
                     ) : (
                       <span className="ppg-game-stage-slot-hint">
-                        {t('stageSlotEmpty')} {'\u00b7'} {t('stageSlotDropHint')}
+                        {t('stageSlotEmpty')} {'\u00b7'}{' '}
+                        {selectedCueOption
+                          ? tRaw('stageSlotPlaceHint', { cue: selectedCueOption.label_th })
+                          : t('stageSlotDropHint')}
                       </span>
                     )}
                   </button>
@@ -402,7 +467,10 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
                   data-ppg-stage-cue={cue.key}
                   data-ppg-stage-cue-effect={cue.effect}
                   aria-pressed={selected}
-                  aria-label={tRaw('stageCueAria', { cue: cue.label_th })}
+                  aria-label={tRaw('stageCueAria', {
+                    cue: cue.label_th,
+                    effect: effectLabel(cue),
+                  })}
                   draggable={!disabled}
                   onDragStart={(event) => handleDragStart(event, cue.key)}
                   onDragEnd={handleDragEnd}
@@ -413,7 +481,7 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
                     <Icon name="sliders" size={14} />
                   </span>
                   <span className="ppg-game-stage-cue-label">{cue.label_th}</span>
-                  <span className="ppg-game-stage-effect-badge">{tRaw(`stageEffect.${cue.effect}`)}</span>
+                  <span className="ppg-game-stage-effect-badge">{effectLabel(cue)}</span>
                   {selected ? (
                     <span className="ppg-game-stage-cue-mark" aria-hidden="true">
                       <Icon name="check" size={14} />
@@ -425,27 +493,6 @@ export function StageCueItem({ item, value, onChange, disabled, idPrefix }: Game
           </div>
         </div>
 
-        <div className="ppg-game-stage-controls">
-          <button
-            type="button"
-            className="ppg-game-btn ppg-game-btn-primary ppg-game-stage-play"
-            data-ppg-stage-play="true"
-            onClick={playPreview}
-            disabled={!canPlay}
-            aria-describedby={previewSteps.length === 0 ? playHintId : undefined}
-            aria-busy={playing ? 'true' : undefined}
-          >
-            <span aria-hidden="true">
-              <Icon name={playing ? 'refresh' : 'play'} size={14} />
-            </span>{' '}
-            {playing ? t('stagePlaying') : playedOnce ? t('stagePlayAgain') : t('stagePlayPreview')}
-          </button>
-          {previewSteps.length === 0 ? (
-            <p id={playHintId} className="ppg-game-hint">
-              {t('stagePlayHint')}
-            </p>
-          ) : null}
-        </div>
       </div>
       <p className="ppg-game-sr-only" role="status" aria-live="polite" data-ppg-stage-live="true">
         {announcement}

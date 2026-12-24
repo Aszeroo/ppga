@@ -2881,6 +2881,8 @@
 
 .ppg-game-chart-preview {
   min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
   padding: var(--ppg-space-2);
   background-color: var(--ppg-bg-surface);
   border-width: var(--ppg-border-2);
@@ -2890,16 +2892,20 @@
   box-shadow: var(--ppg-shadow-pixel-1);
 }
 
+/* Keep chart labels readable on 320-390px phones: the SVG keeps a readable
+ * minimum width and the preview wrapper scrolls horizontally instead of
+ * shrinking text below legibility or overflowing the page. */
 .ppg-game-chart-svg {
   display: block;
   width: 100%;
+  min-width: 380px;
+  max-width: none;
   height: auto;
-  max-width: 100%;
 }
 
 .ppg-game-chart-placeholder {
   font-family: var(--font-ppg-body);
-  font-size: 11px;
+  font-size: 18px;
   fill: var(--ppg-muted);
 }
 
@@ -2921,14 +2927,21 @@
 
 .ppg-game-chart-title {
   font-family: var(--font-ppg-body);
-  font-size: 11px;
+  font-size: 16px;
+  font-weight: 800;
+  fill: var(--ppg-fg-heading);
+}
+
+.ppg-game-chart-legend-title {
+  font-family: var(--font-ppg-body);
+  font-size: 12px;
   font-weight: 800;
   fill: var(--ppg-fg-heading);
 }
 
 .ppg-game-chart-legend-text {
   font-family: var(--font-ppg-body);
-  font-size: 9px;
+  font-size: 12px;
   fill: var(--ppg-fg-body);
 }
 
@@ -2939,14 +2952,14 @@
 
 .ppg-game-chart-axis-title {
   font-family: var(--font-ppg-body);
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 700;
   fill: var(--ppg-muted);
 }
 
 .ppg-game-chart-datalabel {
   font-family: var(--font-ppg-body);
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 800;
   fill: var(--ppg-fg-heading);
 }
@@ -2991,13 +3004,20 @@
   min-width: 0;
 }
 
+.ppg-game-stage-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+  min-width: 0;
+}
+
 @media (min-width: 860px) {
   .ppg-game-stage {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     align-items: start;
   }
 
-  .ppg-game-stage-preview {
+  .ppg-game-stage-main {
     grid-row: span 2;
   }
 }
@@ -3245,18 +3265,21 @@
 }
 
 .ppg-game-stage-effect-badge {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
-  padding: 0 var(--ppg-space-2);
+  min-height: 22px;
+  padding: 0 var(--ppg-space-1);
   background-color: var(--ppg-yellow-tint);
   border-width: var(--ppg-border-1);
   border-style: solid;
   border-color: var(--ppg-gold-deep);
   border-radius: var(--ppg-radius-pill);
   font-family: var(--font-ppg-body);
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
   color: var(--ppg-fg-heading);
 }
 
@@ -3732,20 +3755,20 @@
   overflow-wrap: break-word;
 }
 
-/* Review answer decoding (template pairs or chart type + elements). */
+/* Review answer decoding (template pairs or chart type + elements). Each
+ * pair/element is its own bulleted line so long Stage Cue slots, slide zones
+ * and chart elements stay readable instead of collapsing into one run. */
 .ppg-game-review-pairs {
-  list-style: none;
+  list-style: disc;
   margin: 0;
-  padding: 0;
+  padding-inline-start: 1.25rem;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ppg-space-1);
 }
 
 .ppg-game-review-pairs li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ppg-space-1);
+  display: list-item;
   min-width: 0;
 }
 
@@ -3759,6 +3782,7 @@
 }
 
 .ppg-game-review-pair-value {
+  display: block;
   font-weight: 800;
   color: var(--ppg-fg-heading);
   overflow-wrap: anywhere;
@@ -3776,9 +3800,22 @@
 }
 
 .ppg-game-review-chart-elements {
+  list-style: disc;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  color: var(--ppg-fg-body);
+  overflow-wrap: anywhere;
+}
+
+.ppg-game-review-chart-none {
   color: var(--ppg-fg-body);
 }
 
+/* Forced colors: never opt containers out of system colours. Map each
+ * interactive surface and descendant explicitly so Windows High Contrast light
+ * and dark themes keep text readable: controls use ButtonFace/ButtonText,
+ * selected state uses Highlight, containers use Canvas/CanvasText, and chart
+ * geometry uses CanvasText/Highlight strokes/fills. */
 @media (forced-colors: active) {
   .ppg-game-slide-zone,
   .ppg-game-slide-tool,
@@ -3786,10 +3823,9 @@
   .ppg-game-chart-el-toggle,
   .ppg-game-stage-slot,
   .ppg-game-stage-cue {
-    forced-color-adjust: none;
-    border-color: CanvasText;
-    background-color: Canvas;
-    color: CanvasText;
+    border-color: ButtonText;
+    background-color: ButtonFace;
+    color: ButtonText;
   }
 
   .ppg-game-slide-zone[data-ppg-zone-state='assigned'],
@@ -3801,23 +3837,122 @@
     border-color: Highlight;
   }
 
+  .ppg-game-slide-zone-label,
+  .ppg-game-stage-slot-label,
+  .ppg-game-slide-tool-label,
+  .ppg-game-chart-type-label,
+  .ppg-game-stage-cue-label,
+  .ppg-game-slide-zone-hint,
+  .ppg-game-slide-zone-clear,
+  .ppg-game-stage-slot-hint,
+  .ppg-game-stage-slot-clear,
+  .ppg-game-slide-zone-chip-label,
+  .ppg-game-stage-slot-chip-label,
+  .ppg-game-stage-effect-badge,
+  .ppg-game-chart-el-toggle > span:last-child {
+    color: CanvasText;
+  }
+
   .ppg-game-slide-zone-chip,
   .ppg-game-stage-slot-chip,
   .ppg-game-stage-effect-badge,
+  .ppg-game-slide-zone-pin,
   .ppg-game-chart-el-mark,
-  .ppg-game-slide-zone-pin {
-    forced-color-adjust: none;
+  .ppg-game-slide-tool-grip,
+  .ppg-game-stage-cue-grip,
+  .ppg-game-slide-tool-mark,
+  .ppg-game-stage-cue-mark,
+  .ppg-game-chart-type-mark {
     border-color: CanvasText;
     background-color: Canvas;
     color: CanvasText;
   }
 
-  .ppg-game-stage-preview,
-  .ppg-game-stage-object {
-    forced-color-adjust: none;
+  .ppg-game-slide-zone[data-ppg-zone-state='assigned'] .ppg-game-slide-zone-pin,
+  .ppg-game-slide-tool[aria-pressed='true'] .ppg-game-slide-tool-mark,
+  .ppg-game-stage-cue[aria-pressed='true'] .ppg-game-stage-cue-mark,
+  .ppg-game-chart-type[aria-pressed='true'] .ppg-game-chart-type-mark,
+  .ppg-game-chart-el-toggle[aria-pressed='true'] .ppg-game-chart-el-mark {
+    border-color: Highlight;
+    color: Highlight;
+  }
+
+  .ppg-game-stage-preview {
     background-color: Canvas;
     border-color: CanvasText;
     color: CanvasText;
+  }
+
+  .ppg-game-stage-scene-title,
+  .ppg-game-stage-preview-hint,
+  .ppg-game-stage-object,
+  .ppg-game-stage-object-label {
+    color: CanvasText;
+  }
+
+  .ppg-game-stage-object {
+    background-color: Canvas;
+    border-color: CanvasText;
+  }
+
+  .ppg-game-stage-object[data-ppg-stage-current='true'] {
+    border-color: Highlight;
+  }
+
+  .ppg-game-stage-object-dot {
+    background-color: CanvasText;
+  }
+
+  .ppg-game-slide-frame,
+  .ppg-game-chart-preview,
+  .ppg-game-chart-story,
+  .ppg-game-chart-table-wrap {
+    background-color: Canvas;
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .ppg-game-slide-kicker,
+  .ppg-game-slide-title,
+  .ppg-game-slide-lines,
+  .ppg-game-chart-table,
+  .ppg-game-chart-table caption,
+  .ppg-game-chart-table thead th,
+  .ppg-game-chart-table tbody th,
+  .ppg-game-chart-table td,
+  .ppg-game-chart-section-label,
+  .ppg-game-prompt,
+  .ppg-game-hint {
+    color: CanvasText;
+  }
+
+  .ppg-game-chart-type-icon {
+    color: CanvasText;
+  }
+
+  .ppg-game-chart-placeholder,
+  .ppg-game-chart-title,
+  .ppg-game-chart-legend-title,
+  .ppg-game-chart-legend-text,
+  .ppg-game-chart-axis-title,
+  .ppg-game-chart-datalabel {
+    fill: CanvasText;
+  }
+
+  .ppg-game-chart-axis {
+    stroke: CanvasText;
+  }
+
+  .ppg-game-chart-line {
+    stroke: Highlight;
+  }
+
+  .ppg-game-chart-bar,
+  .ppg-game-chart-point,
+  .ppg-game-chart-pie-slice,
+  .ppg-game-chart-swatch {
+    fill: CanvasText;
+    stroke: CanvasText;
   }
 }
 
@@ -3847,7 +3982,7 @@
   .ppg-game-chart-line,
   .ppg-game-chart-point,
   .ppg-game-chart-pie-slice,
-  .ppg-game-stage-object {
+  .ppg-game-stage-object[data-ppg-stage-effect] {
     animation: none;
   }
 
@@ -3881,7 +4016,37 @@
   .ppg-game-chart-line,
   .ppg-game-chart-point,
   .ppg-game-chart-pie-slice,
-  .ppg-game-stage-object {
+  .ppg-game-stage-object[data-ppg-stage-effect] {
     animation: none;
+  }
+
+  .ppg-game-chart-line {
+    stroke-dashoffset: 0;
+  }
+
+  /* Print on paper: the dark stage preview and rail objects switch to light
+   * surfaces with ink text tokens so printed sheets stay legible. */
+  .ppg-game-stage-preview {
+    background-color: var(--ppg-bg-surface);
+    border-color: var(--ppg-line);
+    color: var(--ppg-fg-body);
+  }
+
+  .ppg-game-stage-scene-title {
+    color: var(--ppg-fg-heading);
+  }
+
+  .ppg-game-stage-object {
+    background-color: var(--ppg-cream);
+    border-color: var(--ppg-line);
+    color: var(--ppg-fg-heading);
+  }
+
+  .ppg-game-stage-object[data-ppg-stage-current='true'] {
+    border-color: var(--ppg-pink-500);
+  }
+
+  .ppg-game-stage-preview-hint {
+    color: var(--ppg-muted);
   }
 }

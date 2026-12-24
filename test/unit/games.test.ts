@@ -346,8 +346,7 @@ test('game key and payload guards are strict', () => {
       ...stagePayload,
       slots: stagePayload.slots.map((slot, index) => {
         if (index !== 1) return slot
-        const { object_key: _omit, ...rest } = slot
-        return rest as (typeof stagePayload.slots)[number]
+        return { key: slot.key, label_th: slot.label_th } as (typeof stagePayload.slots)[number]
       }),
     }),
   ).toBeNull()
@@ -1125,8 +1124,7 @@ test('readGameStart enforces start best/attempts/reward parity and new payload f
             ...stageItem.payload,
             slots: stageItem.payload.slots.map((slot, index) => {
               if (index !== 0) return slot
-              const { object_key: _omit, ...rest } = slot
-              return rest
+              return { key: slot.key, label_th: slot.label_th }
             }),
           },
         },

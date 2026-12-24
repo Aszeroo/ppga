@@ -159,8 +159,12 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'slideToolHint',
     'slideZoneDropHint',
     'slideZoneClearHint',
+    'slideZonePlaceHint',
+    'slideZoneReplaceHint',
     'slideZoneAria',
     'slideZoneAssignedAria',
+    'slideZonePlaceAria',
+    'slideZoneReplaceAria',
     'slideToolAria',
     'slideToolSelected',
     'slideAssigned',
@@ -173,14 +177,11 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'chartValueCol',
     'chartPreviewAria',
     'chartPreviewEmpty',
-    'chartSeriesLabel',
-    'chartAxisXLabel',
-    'chartAxisYLabel',
     'chartTypeSelected',
+    'chartTypeCleared',
     'chartElementOn',
     'chartElementOff',
     'chartElementsNone',
-    'reviewElements',
     'stagePreviewLabel',
     'stagePreviewHint',
     'stageTimelineLabel',
@@ -189,8 +190,12 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'stageSlotEmpty',
     'stageSlotDropHint',
     'stageSlotClearHint',
+    'stageSlotPlaceHint',
+    'stageSlotReplaceHint',
     'stageSlotAria',
     'stageSlotAssignedAria',
+    'stageSlotPlaceAria',
+    'stageSlotReplaceAria',
     'stageCueAria',
     'stageCueSelected',
     'stageCueAssigned',
@@ -261,9 +266,21 @@ test('the games namespace is in the client message subset and carries Thai copy 
   expect(games.entryBest).toBeUndefined()
   expect(games.metadata).toBeUndefined()
   // Old quiz-review template copy was replaced by the interactive mini-game copy.
-  for (const oldKey of ['chooseOne', 'orderHint', 'orderMoved', 'moveUp', 'moveDown']) {
+  for (const oldKey of [
+    'chooseOne',
+    'orderHint',
+    'orderMoved',
+    'moveUp',
+    'moveDown',
+    'chartSeriesLabel',
+    'chartAxisXLabel',
+    'chartAxisYLabel',
+    'reviewElements',
+  ]) {
     expect(games[oldKey], `games.${oldKey} removed`).toBeUndefined()
   }
+  // Interactive intro copy describes tools/charts/cues, not a quiz question.
+  expect(String(games.intro)).not.toContain('\u0e15\u0e2d\u0e1a\u0e04\u0e33\u0e16\u0e32\u0e21')
   const stageEffect = games.stageEffect as Record<string, string>
   for (const effect of ['fade', 'slide', 'zoom', 'pop', 'pulse', 'exit']) {
     expect(typeof stageEffect[effect], `stageEffect.${effect}`).toBe('string')
@@ -356,6 +373,11 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(stage).toContain('draggable')
   expect(stage).toContain('aria-pressed')
   expect(stage).toContain('stagePlayStep')
+  expect(stage).toContain('object_key')
+  expect(stage).toContain('scrollIntoView')
+  expect(stage).toContain('stageSlotReplaceHint')
+  expect(slide).toContain('slideZoneReplaceHint')
+  expect(stage).toContain('stageSlotPlaceHint')
   const review = read('components/games/gameReview.ts')
   expect(review).toContain('describeGameAnswer')
   expect(review).toContain('parseSlideClinicAnswer')
@@ -366,6 +388,7 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(player).toContain("mode: 'practice'")
   expect(player).toContain('duration_ms')
   expect(player).toContain('gameAnswerSyntaxValid')
+  expect(player).toContain('isGameAnswerComplete')
   expect(player).toContain('gameResultBand')
   expect(player).toContain('validateGameStart')
   expect(player).toContain('isGameSubmitOkPayload')
@@ -392,6 +415,7 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(guard).toContain('validateGameStart')
   expect(guard).toContain('gameAnswerSyntaxValid')
   expect(guard).toContain('isValidGameAnswer')
+  expect(guard).toContain('isGameAnswerComplete')
   expect(guard).toContain('gameSlideClinicPayload')
   expect(guard).toContain('gameChartLabPayload')
   expect(guard).toContain('gameStageCuePayload')
@@ -460,4 +484,46 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toContain('var(--ppg-')
   expect(block).toMatch(/@media \(min-width: 700px\)/)
   expect(block).toMatch(/@media \(max-width: 480px\)/)
+
+  // Chart SVG keeps readable labels on 320/390 phones via a min-width inside
+  // a horizontal-scroll preview wrapper, with larger viewBox font sizes.
+  expect(block).toMatch(/\.ppg-game-chart-preview\s*\{[^}]*overflow-x:\s*auto/)
+  expect(block).toMatch(/\.ppg-game-chart-svg\s*\{[^}]*min-width:\s*380px/)
+  expect(block).toMatch(/\.ppg-game-chart-title\s*\{[^}]*font-size:\s*16px/)
+  expect(block).toMatch(/\.ppg-game-chart-axis-title\s*\{[^}]*font-size:\s*13px/)
+  expect(block).toMatch(/\.ppg-game-chart-datalabel\s*\{[^}]*font-size:\s*13px/)
+
+  // Forced colors: containers never opt out; descendants are mapped explicitly.
+  expect(block).not.toContain('forced-color-adjust: none')
+  const forcedStart = block.indexOf('@media (forced-colors: active)')
+  const forcedBlock = block.slice(forcedStart, block.indexOf('@media (prefers-reduced-motion: reduce)'))
+  for (const token of ['ButtonText', 'ButtonFace', 'Highlight', 'CanvasText', 'Canvas']) {
+    expect(forcedBlock, token).toContain(token)
+  }
+  for (const selector of [
+    '.ppg-game-stage-scene-title',
+    '.ppg-game-stage-preview-hint',
+    '.ppg-game-stage-object',
+    '.ppg-game-slide-zone-chip-label',
+    '.ppg-game-stage-slot-chip-label',
+    '.ppg-game-chart-placeholder',
+  ]) {
+    expect(forcedBlock, selector).toContain(selector)
+  }
+
+  // Reduced motion: the effect-class rule is overridden by attribute specificity.
+  const reducedStart = block.indexOf('@media (prefers-reduced-motion: reduce)')
+  const printStart = block.indexOf('@media print')
+  const reducedBlock = block.slice(reducedStart, printStart)
+  expect(reducedBlock).toContain('.ppg-game-stage-object[data-ppg-stage-effect]')
+  expect(reducedBlock).toMatch(/\.ppg-game-chart-line\s*\{[^}]*stroke-dashoffset:\s*0/)
+
+  // Print: overrides stage preview/object/hint to light tokens + ink text.
+  const printBlock = block.slice(printStart)
+  expect(printBlock).toContain('.ppg-game-stage-object[data-ppg-stage-effect]')
+  expect(printBlock).toMatch(/\.ppg-game-chart-line\s*\{[^}]*stroke-dashoffset:\s*0/)
+  expect(printBlock).toMatch(/\.ppg-game-stage-preview\s*\{[^}]*background-color:\s*var\(--ppg-bg-surface\)/)
+  expect(printBlock).toMatch(/\.ppg-game-stage-object\s*\{[^}]*background-color:\s*var\(--ppg-cream\)/)
+  expect(printBlock).toMatch(/\.ppg-game-stage-object\s*\{[^}]*color:\s*var\(--ppg-fg-heading\)/)
+  expect(printBlock).toMatch(/\.ppg-game-stage-preview-hint\s*\{[^}]*color:\s*var\(--ppg-muted\)/)
 })

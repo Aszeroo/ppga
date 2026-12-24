@@ -9,6 +9,9 @@ import {
   gameStageCuePayload,
   gameStarsForScore,
   isGameKey,
+  parseChartLabAnswer,
+  parseSlideClinicAnswer,
+  parseStageCueAnswer,
   type GameFeedback,
   type GameItem,
   type GameItemPayload,
@@ -84,6 +87,58 @@ export function isValidGameAnswer(template: GameTemplate, answer: unknown): answ
     answer.trim().length > 0 &&
     gameAnswerSyntaxValid(template, answer)
   )
+}
+
+/**
+ * Whether an item's stored answer is COMPLETE enough to submit. Items emit
+ * canonical partial drafts while the learner is still working (so navigation
+ * keeps partial progress), so the player must gate submission on completeness
+ * rather than merely non-empty syntax:
+ * - slide_clinic: every payload zone is assigned a known tool
+ * - chart_lab: a chart type is selected and the canonical syntax is valid
+ * - stage_cue: every payload slot is assigned a known cue
+ * Malformed payloads fail closed. The server still validates syntax and
+ * completeness on submit.
+ */
+export function isGameAnswerComplete(
+  item: Pick<GameItem, 'payload'> | null | undefined,
+  answer: unknown,
+): boolean {
+  if (!isRecord(item) || typeof answer !== 'string') return false
+  const trimmed = answer.trim()
+  if (trimmed.length === 0) return false
+  const payload = (item as { payload?: unknown }).payload
+  if (!isRecord(payload)) return false
+  if (payload.kind === 'slide_clinic') {
+    const parsedPayload = gameSlideClinicPayload(payload)
+    if (!parsedPayload || !gameAnswerSyntaxValid('slide_clinic', trimmed)) return false
+    const parsed = parseSlideClinicAnswer(trimmed)
+    const toolKeys = new Set(parsedPayload.tools.map((tool) => tool.key))
+    const zoneKeys = new Set(parsedPayload.zones.map((zone) => zone.key))
+    if (Object.keys(parsed).some((key) => !zoneKeys.has(key))) return false
+    return parsedPayload.zones.every((zone) => {
+      const toolKey = parsed[zone.key]
+      return typeof toolKey === 'string' && toolKeys.has(toolKey)
+    })
+  }
+  if (payload.kind === 'chart_lab') {
+    const parsedPayload = gameChartLabPayload(payload)
+    if (!parsedPayload || !gameAnswerSyntaxValid('chart_lab', trimmed)) return false
+    return parseChartLabAnswer(trimmed).type.length > 0
+  }
+  if (payload.kind === 'stage_cue') {
+    const parsedPayload = gameStageCuePayload(payload)
+    if (!parsedPayload || !gameAnswerSyntaxValid('stage_cue', trimmed)) return false
+    const parsed = parseStageCueAnswer(trimmed)
+    const cueKeys = new Set(parsedPayload.cueOptions.map((cue) => cue.key))
+    const slotKeys = new Set(parsedPayload.slots.map((slot) => slot.key))
+    if (Object.keys(parsed).some((key) => !slotKeys.has(key))) return false
+    return parsedPayload.slots.every((slot) => {
+      const cueKey = parsed[slot.key]
+      return typeof cueKey === 'string' && cueKeys.has(cueKey)
+    })
+  }
+  return false
 }
 
 /** Whether one item is playable for the active template. */

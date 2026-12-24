@@ -20,6 +20,7 @@ import { StageCueItem } from './StageCueItem'
 import { describeGameAnswer } from './gameReview'
 import {
   gameFeedbackCoversItems,
+  isGameAnswerComplete,
   isGameSubmitOkPayload,
   validateGameStart,
 } from './gameValidation'
@@ -96,7 +97,10 @@ function ReviewAnswer({
   unknownLabel: string
 }) {
   const t = useTranslations('games')
-  const tRaw = t as unknown as (key: string, values?: Record<string, string | number>) => string
+  if (typeof answer !== 'string' || answer.trim().length === 0) return <span>{emptyLabel}</span>
+  // Decode only complete canonical answers; a partial draft or malformed
+  // server string falls to the safe Thai unknown copy.
+  if (!isGameAnswerComplete(item, answer)) return <span>{unknownLabel}</span>
   const display = describeGameAnswer(item, template, answer)
   if (display.kind === 'empty') return <span>{emptyLabel}</span>
   if (display.kind === 'unknown') return <span>{unknownLabel}</span>
@@ -104,11 +108,15 @@ function ReviewAnswer({
     return (
       <span className="ppg-game-review-chart">
         <span className="ppg-game-review-chart-type">{display.typeLabel}</span>
-        <span className="ppg-game-review-chart-elements">
-          {display.elementLabels.length > 0
-            ? tRaw('reviewElements', { elements: display.elementLabels.join(', ') })
-            : t('chartElementsNone')}
-        </span>
+        {display.elementLabels.length > 0 ? (
+          <ul className="ppg-game-review-chart-elements" role="list">
+            {display.elementLabels.map((label, index) => (
+              <li key={`${label}-${index}`}>{label}</li>
+            ))}
+          </ul>
+        ) : (
+          <span className="ppg-game-review-chart-none">{t('chartElementsNone')}</span>
+        )}
       </span>
     )
   }
@@ -158,6 +166,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const [phase, setPhase] = useState<Phase>('intro')
   const [index, setIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [submittedAnswers, setSubmittedAnswers] = useState<Record<string, string>>({})
   const [result, setResult] = useState<GameSubmitOk | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [liveText, setLiveText] = useState('')
@@ -192,14 +201,15 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       if (!item || typeof item !== 'object') return false
       const value = answers[String(item.order_index)]
       return (
+        isGameAnswerComplete(item, value) &&
         typeof value === 'string' &&
-        value.trim().length > 0 &&
         gameAnswerSyntaxValid(game.template, value)
       )
     })
 
   const startRound = () => {
     setAnswers({})
+    setSubmittedAnswers({})
     setIndex(0)
     setResult(null)
     setError(null)
@@ -253,6 +263,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       const payload: unknown = await response.json().catch(() => null)
       if (response.ok) {
         if (isGameSubmitOkPayload(payload) && gameFeedbackCoversItems(payload.feedback, items)) {
+          setSubmittedAnswers({ ...answers })
           setResult(payload)
           setError(null)
           setPhase('result')
@@ -404,7 +415,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
         <ol className="ppg-game-review-list" role="list">
           {feedback.map((entry, position) => {
             const item = itemsByOrder.get(entry.order_index)
-            const submittedAnswer = answers[String(entry.order_index)]
+            const submittedAnswer = submittedAnswers[String(entry.order_index)]
             return (
               <li
                 key={`${entry.order_index}-${position}`}

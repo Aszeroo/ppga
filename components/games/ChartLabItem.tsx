@@ -12,16 +12,17 @@ import {
 import { Icon } from '../Icon'
 import type { GameTemplateItemProps } from './itemTypes'
 
-const VIEW_WIDTH = 360
-const VIEW_HEIGHT = 220
-const PLOT_LEFT = 48
-const PLOT_TOP = 30
-const PLOT_WIDTH = 190
-const PLOT_HEIGHT = 140
+const VIEW_WIDTH = 420
+const VIEW_HEIGHT = 260
+const PLOT_LEFT = 76
+const PLOT_TOP = 48
+const PLOT_WIDTH = 216
+const PLOT_HEIGHT = 156
 const PLOT_BOTTOM = PLOT_TOP + PLOT_HEIGHT
 const PLOT_CENTER_X = PLOT_LEFT + PLOT_WIDTH / 2
 const PLOT_CENTER_Y = PLOT_TOP + PLOT_HEIGHT / 2
-const LEGEND_X = 252
+const LEGEND_X = 304
+const LEGEND_ROW = 22
 
 function ChartTypeIcon({ type }: { type: string }) {
   if (type === 'pie') {
@@ -106,10 +107,13 @@ function xForIndex(index: number, count: number, spread: boolean): number {
  * (four SVG icon cards) and element toggle chips. The preview is a live SVG
  * chart that animates for the chosen type (bars grow, line draws, pie slices
  * appear, scatter points pop). Title, legend, data labels and axis titles
- * show or hide in the preview as their chips toggle. Selecting a chart type
- * immediately emits `formatChartLabAnswer(type, elements)`; toggling an
- * element re-emits the answer when a type is chosen. The preview never
- * evaluates or hints at correctness.
+ * use the payload's Thai preview labels (`title_th`, `axis_x_th`, `axis_y_th`,
+ * `legend_th`) and show or hide as their chips toggle. Pie charts hide the
+ * axes and disable the `axis_titles` chip (switching to pie clears it from
+ * the answer). Selecting a chart type emits `formatChartLabAnswer(type,
+ * elements)`; clicking the selected type toggles it off; toggling an element
+ * emits a draft immediately (type may be ''), and the player gates submit on
+ * `isGameAnswerComplete`. The preview never evaluates or hints at correctness.
  */
 export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: GameTemplateItemProps) {
   const t = useTranslations('games')
@@ -119,11 +123,12 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
   const chartKeys = new Set(payload?.chartOptions.map((option) => option.key) ?? [])
   const elementKeys = new Set(payload?.elementOptions.map((option) => option.key) ?? [])
   const initial = parseChartLabAnswer(value ?? '')
-  const [selectedType, setSelectedType] = useState<string>(() =>
-    chartKeys.has(initial.type) ? initial.type : '',
-  )
+  const initialType = chartKeys.has(initial.type) ? initial.type : ''
+  const [selectedType, setSelectedType] = useState<string>(() => initialType)
   const [selectedElements, setSelectedElements] = useState<string[]>(() =>
-    initial.elements.filter((key) => elementKeys.has(key)),
+    initial.elements.filter(
+      (key) => elementKeys.has(key) && !(initialType === 'pie' && key === 'axis_titles'),
+    ),
   )
   const [announcement, setAnnouncement] = useState('')
 
@@ -149,8 +154,19 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
     if (disabled) return
     const option = chartByKey.get(chartKey)
     if (!option) return
+    if (selectedType === chartKey) {
+      setSelectedType('')
+      onChange(formatChartLabAnswer('', selectedElements))
+      setAnnouncement(t('chartTypeCleared'))
+      return
+    }
+    const nextElements =
+      chartKey === 'pie'
+        ? selectedElements.filter((key) => key !== 'axis_titles')
+        : selectedElements
+    if (nextElements !== selectedElements) setSelectedElements(nextElements)
     setSelectedType(chartKey)
-    onChange(formatChartLabAnswer(chartKey, selectedElements))
+    onChange(formatChartLabAnswer(chartKey, nextElements))
     setAnnouncement(tRaw('chartTypeSelected', { type: option.label_th }))
   }
 
@@ -158,12 +174,13 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
     if (disabled) return
     const option = elementByKey.get(elementKey)
     if (!option) return
+    if (selectedType === 'pie' && elementKey === 'axis_titles') return
     const wasOn = selectedElements.includes(elementKey)
     const next = wasOn
       ? selectedElements.filter((key) => key !== elementKey)
       : [...selectedElements, elementKey]
     setSelectedElements(next)
-    if (selectedType) onChange(formatChartLabAnswer(selectedType, next))
+    onChange(formatChartLabAnswer(selectedType, next))
     setAnnouncement(
       tRaw(wasOn ? 'chartElementOff' : 'chartElementOn', { element: option.label_th }),
     )
@@ -178,7 +195,7 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
       .reduce((sum, prior) => sum + shareFor(prior) * 360, 0)
     const span = Math.min(359.99, Math.max(0.01, shareFor(entry) * 360))
     const mid = start + span / 2
-    const labelPoint = polarPoint(PLOT_CENTER_X, PLOT_CENTER_Y, 40, mid)
+    const labelPoint = polarPoint(PLOT_CENTER_X, PLOT_CENTER_Y, 48, mid)
     return { index, entry, start, span, labelPoint }
   })
 
@@ -193,7 +210,7 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
           data-ppg-chart-preview="true"
           data-ppg-chart-preview-type="none"
         >
-          <text x={VIEW_WIDTH / 2} y={VIEW_HEIGHT / 2} textAnchor="middle" className="ppg-game-chart-placeholder">
+          <text x={VIEW_WIDTH / 2} y={VIEW_HEIGHT / 2 + 5} textAnchor="middle" className="ppg-game-chart-placeholder">
             {t('chartPreviewEmpty')}
           </text>
         </svg>
@@ -204,7 +221,7 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
     const showTitle = hasElement('title')
     const showLegend = hasElement('legend')
     const showDataLabels = hasElement('data_labels')
-    const showAxisTitles = hasElement('axis_titles')
+    const showAxisTitles = hasElement('axis_titles') && showAxes
 
     const points = values.map((entry, index) => ({
       x: xForIndex(index, values.length, true),
@@ -225,37 +242,50 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
       >
         {showTitle ? (
           <text
-            x={PLOT_CENTER_X}
-            y={18}
+            x={VIEW_WIDTH / 2}
+            y={25}
             textAnchor="middle"
             className="ppg-game-chart-title"
             data-ppg-chart-el="title"
           >
-            {selectedTypeLabel}
+            {payload.title_th}
           </text>
         ) : null}
 
         {showLegend ? (
           <g className="ppg-game-chart-legend" data-ppg-chart-el="legend">
             {selectedType === 'pie' ? (
-              labels.slice(0, 6).map((label, index) => (
-                <g key={`${label}-${index}`} transform={`translate(${LEGEND_X}, ${PLOT_TOP + index * 16})`}>
-                  <rect
-                    width="10"
-                    height="10"
-                    rx="2"
-                    className={`ppg-game-chart-swatch ppg-game-chart-fill-${index % 4}`}
-                  />
-                  <text x="15" y="9" className="ppg-game-chart-legend-text">
-                    {label}
-                  </text>
-                </g>
-              ))
+              <>
+                <text
+                  x={LEGEND_X}
+                  y={PLOT_TOP + 11}
+                  className="ppg-game-chart-legend-title"
+                  data-ppg-chart-legend-title="true"
+                >
+                  {payload.legend_th}
+                </text>
+                {labels.slice(0, 6).map((label, index) => (
+                  <g
+                    key={`${label}-${index}`}
+                    transform={`translate(${LEGEND_X}, ${PLOT_TOP + LEGEND_ROW + index * LEGEND_ROW})`}
+                  >
+                    <rect
+                      width="12"
+                      height="12"
+                      rx="2"
+                      className={`ppg-game-chart-swatch ppg-game-chart-fill-${index % 4}`}
+                    />
+                    <text x="17" y="11" className="ppg-game-chart-legend-text">
+                      {label}
+                    </text>
+                  </g>
+                ))}
+              </>
             ) : (
               <g transform={`translate(${LEGEND_X}, ${PLOT_TOP})`}>
-                <rect width="10" height="10" rx="2" className="ppg-game-chart-swatch ppg-game-chart-fill-1" />
-                <text x="15" y="9" className="ppg-game-chart-legend-text">
-                  {t('chartSeriesLabel')}
+                <rect width="12" height="12" rx="2" className="ppg-game-chart-swatch ppg-game-chart-fill-1" />
+                <text x="17" y="11" className="ppg-game-chart-legend-text">
+                  {payload.legend_th}
                 </text>
               </g>
             )}
@@ -271,17 +301,17 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
 
         {showAxisTitles ? (
           <g className="ppg-game-chart-axis-titles" data-ppg-chart-el="axis_titles">
-            <text x={PLOT_CENTER_X} y={VIEW_HEIGHT - 8} textAnchor="middle" className="ppg-game-chart-axis-title">
-              {t('chartAxisXLabel')}
+            <text x={PLOT_CENTER_X} y={VIEW_HEIGHT - 9} textAnchor="middle" className="ppg-game-chart-axis-title">
+              {payload.axis_x_th}
             </text>
             <text
-              x={12}
+              x={20}
               y={PLOT_CENTER_Y}
               textAnchor="middle"
-              transform={`rotate(-90 12 ${PLOT_CENTER_Y})`}
+              transform={`rotate(-90 20 ${PLOT_CENTER_Y})`}
               className="ppg-game-chart-axis-title"
             >
-              {t('chartAxisYLabel')}
+              {payload.axis_y_th}
             </text>
           </g>
         ) : null}
@@ -388,7 +418,7 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
                   d={pieSlicePath(
                     PLOT_CENTER_X,
                     PLOT_CENTER_Y,
-                    64,
+                    74,
                     slice.start,
                     slice.start + slice.span,
                   )}
@@ -489,6 +519,7 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
             <div className="ppg-game-chart-el-list">
               {payload.elementOptions.map((option) => {
                 const selected = hasElement(option.key)
+                const pieAxisDisabled = selectedType === 'pie' && option.key === 'axis_titles'
                 return (
                   <button
                     key={option.key}
@@ -496,9 +527,10 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
                     id={`${idPrefix}-chart-el-${option.key}`}
                     className="ppg-game-chart-el-toggle"
                     data-ppg-chart-element={option.key}
+                    data-ppg-chart-element-disabled={pieAxisDisabled ? 'true' : undefined}
                     aria-pressed={selected}
                     onClick={() => handleElementToggle(option.key)}
-                    disabled={disabled}
+                    disabled={disabled || pieAxisDisabled}
                   >
                     <span className="ppg-game-chart-el-mark" aria-hidden="true">
                       {selected ? <Icon name="check" size={14} /> : null}
