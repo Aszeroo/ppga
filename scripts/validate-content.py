@@ -41,11 +41,12 @@ the checks are enforced in CI with `--strict`:
     description_th), `ppg_game_items` (prompt_th, explanation_th) and the
     nested payload JSON strings. Game-shape checks verify the interactive
     templates: slide_clinic (slide lines capped at 20, two unique zones, 4-5
-    unique tools, canonical `zN=<tool>|...` answer), chart_lab (story, data
+    unique tools, canonical `zN=<tool>|...` answer), chart_lab (story,
+    non-empty preview labels title_th/axis_x_th/axis_y_th/legend_th, data
     labels/values arrays, chart + element option sets, canonical
     `type=<chart>|elements=<sorted + joined>` answer), and stage_cue (scene,
-    three slots, 4-5 cues with valid effects, canonical `sN=<cue>|...`
-    answer). Every game has at least one item, payloads carry no
+    three slots whose object_key references scene.objects, 4-5 cues with valid
+    effects, canonical `sN=<cue>|...` answer). Every game has at least one item, payloads carry no
     answer-key/explanation fields, and no seed-marker shapes remain. The 3
     provisional MVP game keys with 18 items must exist; migration-only replay
     asserts they are seeded draft (D7 gate), while the local seed publishes
@@ -1560,6 +1561,7 @@ def labeled_entries_valid(
     maximum,
     required_keys=None,
     require_effect=False,
+    object_keys=None,
 ):
     if not isinstance(entries, list):
         findings.append(
@@ -1605,6 +1607,18 @@ def labeled_entries_valid(
                 findings.append(
                     f"FAILED {source}: {common} column={label}[{index}].effect value={effect!r}: "
                     f"effect must be one of {'|'.join(GAME_STAGE_CUE_EFFECTS)}"
+                )
+        if object_keys is not None:
+            object_key = entry.get("object_key")
+            if not nonempty_str(object_key):
+                findings.append(
+                    f"FAILED {source}: {common} column={label}[{index}].object_key "
+                    f"value={object_key!r}: object_key must be a non-empty string"
+                )
+            elif object_key not in object_keys:
+                findings.append(
+                    f"FAILED {source}: {common} column={label}[{index}].object_key "
+                    f"value={object_key!r}: object_key must reference scene.objects"
                 )
     if len(keys) != len(set(keys)):
         duplicates = sorted({key for key in keys if keys.count(key) > 1})
@@ -1841,6 +1855,13 @@ def check_game_item(game_key, template, item, source):
                 f"FAILED {source}: {common} column=payload.story_th value=empty: "
                 "chart_lab story_th must be a non-empty string"
             )
+        for preview_field in ("title_th", "axis_x_th", "axis_y_th", "legend_th"):
+            if not nonempty_str(payload.get(preview_field)):
+                findings.append(
+                    f"FAILED {source}: {common} column=payload.{preview_field} "
+                    f"value={payload.get(preview_field)!r}: "
+                    f"chart_lab {preview_field} must be a non-empty string"
+                )
         data = payload.get("data")
         if not isinstance(data, dict):
             findings.append(
@@ -1919,6 +1940,7 @@ def check_game_item(game_key, template, item, source):
 
     elif template == "stage_cue":
         scene = payload.get("scene")
+        scene_object_keys = []
         if not isinstance(scene, dict):
             findings.append(
                 f"FAILED {source}: {common} column=payload.scene value=not-an-object: "
@@ -1930,7 +1952,7 @@ def check_game_item(game_key, template, item, source):
                     f"FAILED {source}: {common} column=payload.scene.title_th "
                     f"value={scene.get('title_th')!r}: scene title_th must be non-empty"
                 )
-            labeled_entries_valid(
+            scene_object_keys = labeled_entries_valid(
                 scene.get("objects"),
                 "scene.objects",
                 source,
@@ -1949,6 +1971,7 @@ def check_game_item(game_key, template, item, source):
             key_re=GAME_SLOT_KEY_RE,
             minimum=3,
             maximum=3,
+            object_keys=scene_object_keys,
         )
         cue_keys = labeled_entries_valid(
             payload.get("cueOptions"),
@@ -2383,6 +2406,10 @@ def self_test_game_model():
                 payload = {
                     "kind": "chart_lab",
                     "story_th": "story",
+                    "title_th": "chart title",
+                    "axis_x_th": "x axis",
+                    "axis_y_th": "y axis",
+                    "legend_th": "series",
                     "data": {"labels": ["a", "b", "c"], "values": [1, 2, 3]},
                     "chartOptions": [
                         {"key": "pie", "label_th": "pie"},
@@ -2409,9 +2436,9 @@ def self_test_game_model():
                         ],
                     },
                     "slots": [
-                        {"key": "s1", "label_th": "slot one"},
-                        {"key": "s2", "label_th": "slot two"},
-                        {"key": "s3", "label_th": "slot three"},
+                        {"key": "s1", "label_th": "slot one", "object_key": "obj1"},
+                        {"key": "s2", "label_th": "slot two", "object_key": "obj2"},
+                        {"key": "s3", "label_th": "slot three", "object_key": "obj1"},
                     ],
                     "cueOptions": [
                         {"key": "fade_in", "label_th": "fade", "effect": "fade"},
@@ -2518,6 +2545,22 @@ def run_self_tests():
     first_item(chart_data, "chapter-06-chart-match")["payload"]["data"]["values"] = [1, 2]
     expect_finding("chart_lab data length", chart_data, "must have the same length")
 
+    chart_preview_missing = self_test_game_model()
+    del first_item(chart_preview_missing, "chapter-06-chart-match")["payload"]["title_th"]
+    expect_finding(
+        "chart_lab missing title_th",
+        chart_preview_missing,
+        "title_th must be a non-empty string",
+    )
+
+    chart_preview_blank = self_test_game_model()
+    first_item(chart_preview_blank, "chapter-06-chart-match")["payload"]["legend_th"] = "   "
+    expect_finding(
+        "chart_lab blank legend_th",
+        chart_preview_blank,
+        "legend_th must be a non-empty string",
+    )
+
     chart_keys = self_test_game_model()
     chart_item = first_item(chart_keys, "chapter-06-chart-match")
     chart_item["payload"]["chartOptions"][3]["key"] = "donut"
@@ -2549,6 +2592,24 @@ def run_self_tests():
     cue_item = first_item(cue_effect, "chapter-08-timing-director")
     cue_item["payload"]["cueOptions"][0]["effect"] = "spin"
     expect_finding("stage_cue invalid effect", cue_effect, "effect must be one of")
+
+    cue_object_missing = self_test_game_model()
+    cue_slot_item = first_item(cue_object_missing, "chapter-08-timing-director")
+    del cue_slot_item["payload"]["slots"][0]["object_key"]
+    expect_finding(
+        "stage_cue slot missing object_key",
+        cue_object_missing,
+        "object_key must be a non-empty string",
+    )
+
+    cue_object_unknown = self_test_game_model()
+    cue_slot_item = first_item(cue_object_unknown, "chapter-08-timing-director")
+    cue_slot_item["payload"]["slots"][1]["object_key"] = "obj_missing"
+    expect_finding(
+        "stage_cue slot unknown object_key",
+        cue_object_unknown,
+        "object_key must reference scene.objects",
+    )
 
     cue_format = self_test_game_model()
     first_item(cue_format, "chapter-08-timing-director")["check_answer_key"] = "s1=fade_in;s2=pulse;s3=exit_zoom"

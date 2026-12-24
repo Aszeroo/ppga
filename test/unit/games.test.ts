@@ -243,6 +243,10 @@ test('game key and payload guards are strict', () => {
   const chartPayload: GameItemPayload = {
     kind: 'chart_lab',
     story_th: 'story',
+    title_th: 'chart title',
+    axis_x_th: 'x axis',
+    axis_y_th: 'y axis',
+    legend_th: 'series',
     data: { labels: ['a', 'b', 'c'], values: [1, 2, 3] },
     chartOptions: [
       { key: 'pie', label_th: 'pie' },
@@ -258,6 +262,13 @@ test('game key and payload guards are strict', () => {
     ],
   } satisfies ChartLabPayload
   expect(gameChartLabPayload(chartPayload)).toBe(chartPayload)
+  for (const field of ['title_th', 'axis_x_th', 'axis_y_th', 'legend_th'] as const) {
+    expect(gameChartLabPayload({ ...chartPayload, [field]: '' }), field).toBeNull()
+    expect(gameChartLabPayload({ ...chartPayload, [field]: '   ' }), field).toBeNull()
+    const missing: Record<string, unknown> = { ...chartPayload }
+    delete missing[field]
+    expect(gameChartLabPayload(missing), `missing ${field}`).toBeNull()
+  }
   expect(
     gameChartLabPayload({
       ...chartPayload,
@@ -304,9 +315,9 @@ test('game key and payload guards are strict', () => {
       ],
     },
     slots: [
-      { key: 's1', label_th: 'slot one' },
-      { key: 's2', label_th: 'slot two' },
-      { key: 's3', label_th: 'slot three' },
+      { key: 's1', label_th: 'slot one', object_key: 'obj1' },
+      { key: 's2', label_th: 'slot two', object_key: 'obj2' },
+      { key: 's3', label_th: 'slot three', object_key: 'obj1' },
     ],
     cueOptions: [
       { key: 'fade_in', label_th: 'fade', effect: 'fade' },
@@ -320,6 +331,32 @@ test('game key and payload guards are strict', () => {
     gameStageCuePayload({
       ...stagePayload,
       slots: stagePayload.slots.slice(0, 2),
+    }),
+  ).toBeNull()
+  expect(
+    gameStageCuePayload({
+      ...stagePayload,
+      slots: stagePayload.slots.map((slot, index) =>
+        index === 0 ? { ...slot, object_key: 'missing' } : slot,
+      ),
+    }),
+  ).toBeNull()
+  expect(
+    gameStageCuePayload({
+      ...stagePayload,
+      slots: stagePayload.slots.map((slot, index) => {
+        if (index !== 1) return slot
+        const { object_key: _omit, ...rest } = slot
+        return rest as (typeof stagePayload.slots)[number]
+      }),
+    }),
+  ).toBeNull()
+  expect(
+    gameStageCuePayload({
+      ...stagePayload,
+      slots: stagePayload.slots.map((slot, index) =>
+        index === 2 ? { ...slot, object_key: '   ' } : slot,
+      ),
     }),
   ).toBeNull()
   expect(
@@ -489,6 +526,10 @@ test('readGameStart accepts valid chart_lab and stage_cue payloads', async () =>
         payload: {
           kind: 'chart_lab',
           story_th: 'story',
+          title_th: 'chart title',
+          axis_x_th: 'x axis',
+          axis_y_th: 'y axis',
+          legend_th: 'series',
           data: { labels: ['1', '2'], values: [1, 2] },
           chartOptions: [
             { key: 'pie', label_th: 'pie' },
@@ -536,9 +577,9 @@ test('readGameStart accepts valid chart_lab and stage_cue payloads', async () =>
             ],
           },
           slots: [
-            { key: 's1', label_th: 'slot one' },
-            { key: 's2', label_th: 'slot two' },
-            { key: 's3', label_th: 'slot three' },
+            { key: 's1', label_th: 'slot one', object_key: 'obj1' },
+            { key: 's2', label_th: 'slot two', object_key: 'obj2' },
+            { key: 's3', label_th: 'slot three', object_key: 'obj1' },
           ],
           cueOptions: [
             { key: 'fade_in', label_th: 'fade', effect: 'fade' },
@@ -839,6 +880,33 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
     { ...okPayload, reward: { ...okPayload.reward, reason: 'something_else' } },
     { ...okPayload, reward: { ...okPayload.reward, xp_awarded: 10.5 } },
     { ...okPayload, accuracy: 2 },
+    // Server parity: cross-field invariants mirror the client guard.
+    { ...okPayload, stars: 2 },
+    { ...okPayload, passed: false },
+    { ...okPayload, accuracy: 0.5 },
+    { ...okPayload, correct_count: 5 },
+    {
+      ...okPayload,
+      feedback: okPayload.feedback.map((entry, index) =>
+        index === 0 ? { ...entry, correct: false } : entry,
+      ),
+    },
+    {
+      ...okPayload,
+      feedback: [okPayload.feedback[0], okPayload.feedback[0], ...okPayload.feedback.slice(2)],
+    },
+    { ...okPayload, best: { ...okPayload.best, stars: 2 } },
+    { ...okPayload, reward: { ...okPayload.reward, xp_awarded: 0 } },
+    { ...okPayload, reward: { ...okPayload.reward, xp_awarded: 20 } },
+    { ...okPayload, reward: { ...okPayload.reward, reason: 'replay', xp_awarded: 10 } },
+    { ...okPayload, reward: { ...okPayload.reward, reason: 'daily_cap', xp_awarded: 10 } },
+    {
+      ...okPayload,
+      reward: { ...okPayload.reward, reason: 'not_cleared', xp_awarded: 0 },
+    },
+    { ...okPayload, reward: { ...okPayload.reward, daily_xp: 60 } },
+    { ...okPayload, reward: { ...okPayload.reward, daily_cap: 40 } },
+    { ...okPayload, reward: { ...okPayload.reward, daily_xp: 0 } },
   ]
   for (const variant of malformedVariants) {
     const client = fakeClient({ data: variant, error: null })
@@ -847,4 +915,320 @@ test('submitGame uses a plain jsonb answers object and maps success/failure/erro
       submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'z1=c|z2=e' } }),
     ).resolves.toEqual({ ok: false, status: 'error', detail: 'error' })
   }
+})
+
+test('submitGame accepts server-rounded accuracy and reward-reason variants under parity checks', async () => {
+  const base = {
+    ok: true,
+    score: 467,
+    accuracy: 0.3333,
+    stars: 1,
+    correct_count: 1,
+    total_items: 3,
+    longest_streak: 1,
+    passed: false,
+    feedback: [1, 2, 3].map((order) => ({
+      order_index: order,
+      correct: order === 1,
+      correct_answer: 'z1=c|z2=e',
+      explanation_th: 'why',
+    })),
+    best: { score: 467, stars: 1, is_personal_best: true },
+    reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'not_cleared' },
+  }
+  const variants = [
+    base,
+    {
+      ...base,
+      score: 733,
+      accuracy: 0.6667,
+      stars: 2,
+      correct_count: 2,
+      longest_streak: 2,
+      passed: true,
+      feedback: base.feedback.map((entry) => ({
+        ...entry,
+        correct: entry.order_index <= 2,
+      })),
+      best: { score: 733, stars: 2, is_personal_best: true },
+      reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+    },
+    {
+      ...base,
+      score: 1000,
+      accuracy: 1,
+      stars: 3,
+      correct_count: 3,
+      longest_streak: 3,
+      passed: true,
+      feedback: base.feedback.map((entry) => ({ ...entry, correct: true })),
+      best: { score: 900, stars: 3, is_personal_best: false },
+      reward: { xp_awarded: 0, daily_xp: 30, daily_cap: 50, reason: 'replay' },
+    },
+    {
+      ...base,
+      score: 1000,
+      accuracy: 1,
+      stars: 3,
+      correct_count: 3,
+      longest_streak: 3,
+      passed: true,
+      feedback: base.feedback.map((entry) => ({ ...entry, correct: true })),
+      best: { score: 900, stars: 3, is_personal_best: false },
+      reward: { xp_awarded: 0, daily_xp: 50, daily_cap: 50, reason: 'daily_cap' },
+    },
+  ]
+  for (const variant of variants) {
+    const client = fakeClient({ data: variant, error: null })
+    createSupaSessionClient.mockResolvedValueOnce(client.sup)
+    await expect(
+      submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'z1=c|z2=e' } }),
+    ).resolves.toEqual(variant)
+  }
+})
+
+test('readGameStart enforces start best/attempts/reward parity and new payload fields', async () => {
+  const slideItem = {
+    order_index: 1,
+    prompt_th: 'prompt',
+    payload: {
+      kind: 'slide_clinic',
+      slide: { title_th: 'title', lines: ['line'] },
+      zones: [
+        { key: 'z1', label_th: 'zone one' },
+        { key: 'z2', label_th: 'zone two' },
+      ],
+      tools: [
+        { key: 'a', label_th: 'one' },
+        { key: 'b', label_th: 'two' },
+        { key: 'c', label_th: 'three' },
+        { key: 'd', label_th: 'four' },
+      ],
+    },
+  }
+  const chartItem = {
+    order_index: 1,
+    prompt_th: 'prompt',
+    payload: {
+      kind: 'chart_lab',
+      story_th: 'story',
+      title_th: 'chart title',
+      axis_x_th: 'x axis',
+      axis_y_th: 'y axis',
+      legend_th: 'series',
+      data: { labels: ['1', '2'], values: [1, 2] },
+      chartOptions: [
+        { key: 'pie', label_th: 'pie' },
+        { key: 'column', label_th: 'column' },
+        { key: 'line', label_th: 'line' },
+        { key: 'scatter', label_th: 'scatter' },
+      ],
+      elementOptions: [
+        { key: 'title', label_th: 'title' },
+        { key: 'legend', label_th: 'legend' },
+        { key: 'data_labels', label_th: 'data labels' },
+        { key: 'axis_titles', label_th: 'axis titles' },
+      ],
+    },
+  }
+  const stageItem = {
+    order_index: 1,
+    prompt_th: 'prompt',
+    payload: {
+      kind: 'stage_cue',
+      scene: {
+        title_th: 'scene',
+        objects: [
+          { key: 'obj1', label_th: 'one' },
+          { key: 'obj2', label_th: 'two' },
+          { key: 'obj3', label_th: 'three' },
+        ],
+      },
+      slots: [
+        { key: 's1', label_th: 'slot one', object_key: 'obj1' },
+        { key: 's2', label_th: 'slot two', object_key: 'obj2' },
+        { key: 's3', label_th: 'slot three', object_key: 'obj3' },
+      ],
+      cueOptions: [
+        { key: 'fade_in', label_th: 'fade', effect: 'fade' },
+        { key: 'slide_in', label_th: 'slide', effect: 'slide' },
+        { key: 'pulse', label_th: 'pulse', effect: 'pulse' },
+        { key: 'exit_zoom', label_th: 'exit', effect: 'exit' },
+      ],
+    },
+  }
+  const startBase = {
+    status: 'ok',
+    game: {
+      game_key: 'chapter-04-text-doctor',
+      chapter_key: 'chapter-04',
+      template: 'slide_clinic',
+      title_th: 'title',
+      description_th: 'desc',
+    },
+    items: [slideItem],
+    best: { score: 0, stars: 0 },
+    attempts: 0,
+    reward: { xp_per_clear: 10, daily_cap: 50, daily_xp: 0, cleared: false },
+  }
+  const variants = [
+    { ...startBase, attempts: 0, best: { score: 900, stars: 3 } },
+    { ...startBase, attempts: 0, best: { score: 0, stars: 1 } },
+    { ...startBase, attempts: 2, best: { score: 900, stars: 2 } },
+    { ...startBase, attempts: 2, best: { score: 0, stars: 0 } },
+    { ...startBase, reward: { ...startBase.reward, xp_per_clear: 20 } },
+    { ...startBase, reward: { ...startBase.reward, daily_cap: 40 } },
+    { ...startBase, reward: { ...startBase.reward, daily_xp: 51 } },
+    { ...startBase, reward: { ...startBase.reward, daily_xp: 10.5 } },
+    {
+      ...startBase,
+      game: { ...startBase.game, game_key: 'chapter-06-chart-match', chapter_key: 'chapter-06', template: 'chart_lab' },
+      items: [
+        {
+          ...chartItem,
+          payload: { ...chartItem.payload, title_th: '' },
+        },
+      ],
+    },
+    {
+      ...startBase,
+      game: { ...startBase.game, game_key: 'chapter-06-chart-match', chapter_key: 'chapter-06', template: 'chart_lab' },
+      items: [
+        {
+          ...chartItem,
+          payload: { ...chartItem.payload, legend_th: '   ' },
+        },
+      ],
+    },
+    {
+      ...startBase,
+      game: { ...startBase.game, game_key: 'chapter-08-timing-director', chapter_key: 'chapter-08', template: 'stage_cue' },
+      items: [
+        {
+          ...stageItem,
+          payload: {
+            ...stageItem.payload,
+            slots: stageItem.payload.slots.map((slot, index) =>
+              index === 1 ? { ...slot, object_key: 'obj_missing' } : slot,
+            ),
+          },
+        },
+      ],
+    },
+    {
+      ...startBase,
+      game: { ...startBase.game, game_key: 'chapter-08-timing-director', chapter_key: 'chapter-08', template: 'stage_cue' },
+      items: [
+        {
+          ...stageItem,
+          payload: {
+            ...stageItem.payload,
+            slots: stageItem.payload.slots.map((slot, index) => {
+              if (index !== 0) return slot
+              const { object_key: _omit, ...rest } = slot
+              return rest
+            }),
+          },
+        },
+      ],
+    },
+  ]
+  console.error = vi.fn()
+  for (const variant of variants) {
+    const client = fakeClient({ data: variant, error: null })
+    createSupaSessionClient.mockResolvedValueOnce(client.sup)
+    await expect(readGameStart(variant.game.game_key)).resolves.toEqual({
+      status: 'error',
+      detail: 'error',
+    })
+  }
+  // Valid chart/stage payloads with the new required fields still pass.
+  const validChart = {
+    ...startBase,
+    game: { ...startBase.game, game_key: 'chapter-06-chart-match', chapter_key: 'chapter-06', template: 'chart_lab' },
+    items: [chartItem],
+  }
+  const validStage = {
+    ...startBase,
+    game: { ...startBase.game, game_key: 'chapter-08-timing-director', chapter_key: 'chapter-08', template: 'stage_cue' },
+    items: [stageItem],
+  }
+  for (const variant of [validChart, validStage]) {
+    const client = fakeClient({ data: variant, error: null })
+    createSupaSessionClient.mockResolvedValueOnce(client.sup)
+    await expect(readGameStart(variant.game.game_key)).resolves.toEqual(variant)
+  }
+})
+
+test('malformed start and submit payloads are logged and mapped to error', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const startBase = {
+    status: 'ok',
+    game: {
+      game_key: 'chapter-04-text-doctor',
+      chapter_key: 'chapter-04',
+      template: 'slide_clinic',
+      title_th: 'title',
+      description_th: 'desc',
+    },
+    items: [
+      {
+        order_index: 1,
+        prompt_th: 'prompt',
+        payload: {
+          kind: 'slide_clinic',
+          slide: { title_th: 'title', lines: ['line'] },
+          zones: [
+            { key: 'z1', label_th: 'zone one' },
+            { key: 'z2', label_th: 'zone two' },
+          ],
+          tools: [
+            { key: 'a', label_th: 'one' },
+            { key: 'b', label_th: 'two' },
+            { key: 'c', label_th: 'three' },
+            { key: 'd', label_th: 'four' },
+          ],
+        },
+      },
+    ],
+    best: { score: 900, stars: 2 },
+    attempts: 2,
+    reward: { xp_per_clear: 10, daily_cap: 50, daily_xp: 0, cleared: false },
+  }
+  const startClient = fakeClient({ data: startBase, error: null })
+  createSupaSessionClient.mockResolvedValueOnce(startClient.sup)
+  await expect(readGameStart('chapter-04-text-doctor')).resolves.toEqual({
+    status: 'error',
+    detail: 'error',
+  })
+  expect(log).toHaveBeenCalledWith('[games start]', 'malformed start payload')
+
+  const submitClient = fakeClient({
+    data: {
+      ok: true,
+      score: 1000,
+      accuracy: 1,
+      stars: 2,
+      correct_count: 1,
+      total_items: 1,
+      longest_streak: 1,
+      passed: true,
+      feedback: [
+        {
+          order_index: 1,
+          correct: true,
+          correct_answer: 'z1=c|z2=e',
+          explanation_th: 'why',
+        },
+      ],
+      best: { score: 1000, stars: 3, is_personal_best: true },
+      reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+    },
+    error: null,
+  })
+  createSupaSessionClient.mockResolvedValueOnce(submitClient.sup)
+  await expect(
+    submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'z1=c|z2=e' } }),
+  ).resolves.toEqual({ ok: false, status: 'error', detail: 'error' })
+  expect(log).toHaveBeenCalledWith('[games submit]', 'malformed submit payload')
 })

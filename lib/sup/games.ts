@@ -3,15 +3,20 @@ import 'server-only'
 import { createSupaSessionClient } from './sessionClient'
 import { logUpstreamError, rpcErrorToken } from '../apiErrors'
 import {
+  GAME_DAILY_XP_CAP,
   GAME_MAX_ANSWER_KEYS,
   GAME_MAX_ANSWER_LENGTH,
   GAME_TEMPLATES,
+  GAME_XP_PER_CLEAR,
   gameChartLabPayload,
+  gamePassed,
   gameSlideClinicPayload,
   gameStageCuePayload,
+  gameStarsForScore,
   hasGameAnswerControlChars,
   isGameKey,
   type GameMode,
+  type GameRewardReason,
   type GameStartFailureStatus,
   type GameStartOk,
   type GameStartResult,
@@ -73,6 +78,11 @@ function isNonEmptyString(value: unknown): value is string {
 const TEMPLATE_SET = new Set<string>(GAME_TEMPLATES)
 const REWARD_REASONS = new Set<string>(['first_clear', 'replay', 'daily_cap', 'not_cleared'])
 const CHAPTER_KEY_RE = /^chapter-\d{2}$/
+const MAX_REWARD_VALUE = 100000
+// The RPC stores `round(accuracy, 4)`; exact ratios can differ from the
+// rounded value by at most 0.00005. Allow a tiny float/rounding margin,
+// matching the client guard in components/games/gameValidation.ts.
+const ACCURACY_TOLERANCE = 0.0001
 
 function isValidPayloadForTemplate(template: string, payload: unknown): boolean {
   if (template === 'slide_clinic') return gameSlideClinicPayload(payload) !== null
@@ -105,14 +115,28 @@ function isStartOk(value: unknown, expectedGameKey?: string): value is GameStart
   if (!isIntInRange(value.best.score, 0, 1000) || !isIntInRange(value.best.stars, 0, 3))
     return false
   if (!isIntInRange(value.attempts, 0, Number.MAX_SAFE_INTEGER)) return false
+  // Server contract: no attempts => { score: 0, stars: 0 }; with attempts,
+  // best.stars is derived from the best attempt's score (1..3).
+  if (value.attempts === 0) {
+    if (value.best.score !== 0 || value.best.stars !== 0) return false
+  } else if (value.best.stars < 1 || value.best.stars !== gameStarsForScore(value.best.score)) {
+    return false
+  }
   if (!isRecord(value.reward)) return false
   if (
-    !isIntInRange(value.reward.xp_per_clear, 0, 100000) ||
-    !isIntInRange(value.reward.daily_cap, 0, 100000) ||
-    !isIntInRange(value.reward.daily_xp, 0, 100000) ||
+    !isIntInRange(value.reward.xp_per_clear, 0, MAX_REWARD_VALUE) ||
+    !isIntInRange(value.reward.daily_cap, 0, MAX_REWARD_VALUE) ||
+    !isIntInRange(value.reward.daily_xp, 0, MAX_REWARD_VALUE) ||
     typeof value.reward.cleared !== 'boolean'
   )
     return false
+  if (
+    value.reward.xp_per_clear !== GAME_XP_PER_CLEAR ||
+    value.reward.daily_cap !== GAME_DAILY_XP_CAP ||
+    value.reward.daily_xp > value.reward.daily_cap
+  ) {
+    return false
+  }
   return true
 }
 
@@ -131,30 +155,55 @@ function isSubmitOk(value: unknown): value is GameSubmitOk {
   if (!isIntInRange(value.score, 0, 1000) || !isFiniteNumber(value.accuracy)) return false
   if (value.accuracy < 0 || value.accuracy > 1) return false
   if (!isIntInRange(value.stars, 1, 3)) return false
+  if (value.stars !== gameStarsForScore(value.score)) return false
+  if (typeof value.passed !== 'boolean' || value.passed !== gamePassed(value.score)) return false
   if (!isIntInRange(value.total_items, 1, GAME_MAX_ANSWER_KEYS)) return false
   if (!isIntInRange(value.correct_count, 0, value.total_items)) return false
+  if (Math.abs(value.accuracy - value.correct_count / value.total_items) > ACCURACY_TOLERANCE)
+    return false
   if (!isIntInRange(value.longest_streak, 0, value.total_items)) return false
-  if (typeof value.passed !== 'boolean' || !Array.isArray(value.feedback)) return false
+  if (!Array.isArray(value.feedback)) return false
   if (value.feedback.length !== value.total_items) return false
   const seenOrders = new Set<number>()
+  let feedbackCorrect = 0
   for (const entry of value.feedback) {
     if (!isFeedbackEntry(entry)) return false
+    if ((entry as Record<string, unknown>).correct === true) feedbackCorrect += 1
     const order = (entry as Record<string, unknown>).order_index as number
     if (seenOrders.has(order)) return false
     seenOrders.add(order)
   }
+  if (feedbackCorrect !== value.correct_count) return false
   if (!isRecord(value.best) || !isRecord(value.reward)) return false
   if (!isIntInRange(value.best.score, 0, 1000) || !isIntInRange(value.best.stars, 1, 3))
     return false
+  if (value.best.stars !== gameStarsForScore(value.best.score)) return false
   if (typeof value.best.is_personal_best !== 'boolean') return false
   if (
-    !isIntInRange(value.reward.xp_awarded, 0, 100000) ||
-    !isIntInRange(value.reward.daily_xp, 0, 100000) ||
-    !isIntInRange(value.reward.daily_cap, 0, 100000)
+    !isIntInRange(value.reward.xp_awarded, 0, MAX_REWARD_VALUE) ||
+    !isIntInRange(value.reward.daily_xp, 0, MAX_REWARD_VALUE) ||
+    !isIntInRange(value.reward.daily_cap, 0, MAX_REWARD_VALUE)
+  )
+    return false
+  if (value.reward.daily_cap !== GAME_DAILY_XP_CAP) return false
+  if (
+    value.reward.daily_xp > value.reward.daily_cap ||
+    value.reward.xp_awarded > value.reward.daily_xp
   )
     return false
   if (typeof value.reward.reason !== 'string' || !REWARD_REASONS.has(value.reward.reason))
     return false
+  const reason = value.reward.reason as GameRewardReason
+  if (reason === 'first_clear') {
+    if (value.reward.xp_awarded !== GAME_XP_PER_CLEAR) return false
+  } else if (value.reward.xp_awarded !== 0) {
+    return false
+  }
+  if (reason === 'not_cleared') {
+    if (value.passed) return false
+  } else if (!value.passed) {
+    return false
+  }
   return true
 }
 

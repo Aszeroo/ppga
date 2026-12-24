@@ -250,6 +250,11 @@ export interface ChartLabOption {
 export interface ChartLabPayload {
   kind: 'chart_lab'
   story_th: string
+  /** Client-safe Thai preview labels (never chart-type names or answer hints). */
+  title_th: string
+  axis_x_th: string
+  axis_y_th: string
+  legend_th: string
   data: ChartLabData
   chartOptions: ChartLabOption[]
   elementOptions: ChartLabOption[]
@@ -268,6 +273,8 @@ export interface StageCueScene {
 export interface StageCueSlot {
   key: string
   label_th: string
+  /** References one of `scene.objects[].key` so Play Preview animates it. */
+  object_key: string
 }
 
 export interface StageCueCueOption {
@@ -467,6 +474,13 @@ export function gameSlideClinicPayload(payload: unknown): SlideClinicPayload | n
 export function gameChartLabPayload(payload: unknown): ChartLabPayload | null {
   if (!isRecord(payload) || payload.kind !== 'chart_lab') return null
   if (!isNonEmptyString(payload.story_th)) return null
+  if (
+    !isNonEmptyString(payload.title_th) ||
+    !isNonEmptyString(payload.axis_x_th) ||
+    !isNonEmptyString(payload.axis_y_th) ||
+    !isNonEmptyString(payload.legend_th)
+  )
+    return null
   if (!isRecord(payload.data)) return null
   const { labels, values } = payload.data
   if (
@@ -491,6 +505,12 @@ export function gameStageCuePayload(payload: unknown): StageCuePayload | null {
   if (!isNonEmptyString(payload.scene.title_th)) return null
   if (!isValidLabeledOptionList(payload.scene.objects, ANCHOR_KEY_RE, 1, 10)) return null
   if (!isValidLabeledOptionList(payload.slots, SLOT_KEY_RE, 3, 3)) return null
+  const objectKeys = new Set(
+    (payload.scene.objects as { key: string }[]).map((object) => object.key),
+  )
+  for (const slot of payload.slots as Record<string, unknown>[]) {
+    if (typeof slot.object_key !== 'string' || !objectKeys.has(slot.object_key)) return null
+  }
   const cueOptions = payload.cueOptions
   if (!Array.isArray(cueOptions) || cueOptions.length < 4 || cueOptions.length > 5) return null
   const cueKeys = new Set<string>()

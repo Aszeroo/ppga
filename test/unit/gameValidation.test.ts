@@ -35,6 +35,10 @@ const chartLabItem = (order = 1): GameItem => ({
   payload: {
     kind: 'chart_lab',
     story_th: 'Story',
+    title_th: 'Chart title',
+    axis_x_th: 'X axis',
+    axis_y_th: 'Y axis',
+    legend_th: 'Series',
     data: { labels: ['One', 'Two', 'Three'], values: [10, 20, 30] },
     chartOptions: [
       { key: 'pie', label_th: 'Pie' },
@@ -65,9 +69,9 @@ const stageCueItem = (order = 1): GameItem => ({
       ],
     },
     slots: [
-      { key: 's1', label_th: 'Slot 1' },
-      { key: 's2', label_th: 'Slot 2' },
-      { key: 's3', label_th: 'Slot 3' },
+      { key: 's1', label_th: 'Slot 1', object_key: 'obj1' },
+      { key: 's2', label_th: 'Slot 2', object_key: 'obj2' },
+      { key: 's3', label_th: 'Slot 3', object_key: 'obj3' },
     ],
     cueOptions: [
       { key: 'fade_in', label_th: 'Fade in', effect: 'fade' },
@@ -308,6 +312,10 @@ test('payload guards reject malformed interactive template payloads and wrong te
   const badChartPayloads: unknown[] = [
     { ...chartPayload, kind: 'slide_clinic' },
     { ...chartPayload, story_th: '   ' },
+    { ...chartPayload, title_th: '   ' },
+    { ...chartPayload, axis_x_th: '' },
+    { ...chartPayload, axis_y_th: '  ' },
+    { ...chartPayload, legend_th: '' },
     { ...chartPayload, data: { labels: ['A', 'B'], values: [1] } },
     { ...chartPayload, data: { labels: [], values: [] } },
     { ...chartPayload, data: { labels: ['A'], values: [Number.NaN] } },
@@ -324,8 +332,24 @@ test('payload guards reject malformed interactive template payloads and wrong te
     { ...stagePayload, kind: 'chart_lab' },
     { ...stagePayload, scene: { title_th: '', objects: [{ key: 'obj1', label_th: 'O' }] } },
     { ...stagePayload, scene: { title_th: 'Scene', objects: [] } },
-    { ...stagePayload, slots: [{ key: 's1', label_th: 'A' }, { key: 's2', label_th: 'B' }] },
-    { ...stagePayload, slots: [{ key: 's1', label_th: 'A' }, { key: 's1', label_th: 'B' }, { key: 's3', label_th: 'C' }] },
+    { ...stagePayload, slots: [{ key: 's1', label_th: 'A', object_key: 'obj1' }, { key: 's2', label_th: 'B', object_key: 'obj2' }] },
+    { ...stagePayload, slots: [{ key: 's1', label_th: 'A', object_key: 'obj1' }, { key: 's1', label_th: 'B', object_key: 'obj2' }, { key: 's3', label_th: 'C', object_key: 'obj3' }] },
+    {
+      ...stagePayload,
+      slots: [
+        { key: 's1', label_th: 'A', object_key: 'missing' },
+        { key: 's2', label_th: 'B', object_key: 'obj2' },
+        { key: 's3', label_th: 'C', object_key: 'obj3' },
+      ],
+    },
+    {
+      ...stagePayload,
+      slots: [
+        { key: 's1', label_th: 'A' },
+        { key: 's2', label_th: 'B', object_key: 'obj2' },
+        { key: 's3', label_th: 'C', object_key: 'obj3' },
+      ],
+    },
     { ...stagePayload, cueOptions: [] },
     {
       ...stagePayload,

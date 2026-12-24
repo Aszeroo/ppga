@@ -62,11 +62,11 @@ const CORRECT = {
   },
   timingDirector: {
     '1': 's1=fade_in|s2=pulse|s3=exit_zoom',
-    '2': 's1=uniform_transition|s2=auto_after_3s|s3=slide_show_test',
-    '3': 's1=custom_path|s2=trigger|s3=edit_points',
-    '4': 's1=chart_by_series|s2=chart_split|s3=animation_pane',
-    '5': 's1=smartart_wipe|s2=one_by_one|s3=by_level',
-    '6': 's1=insert_audio|s2=loop_sound|s3=insert_online_video',
+    '2': 's1=transition_fade|s2=transition_wipe|s3=transition_zoom',
+    '3': 's1=motion_path|s2=trigger_pop|s3=pulse',
+    '4': 's1=chart_by_series|s2=chart_as_one|s3=fade_in',
+    '5': 's1=smartart_wipe|s2=smartart_one_by_one|s3=pulse',
+    '6': 's1=audio_pop|s2=video_trigger_fade|s3=slide_exit',
   },
 } as const
 
@@ -274,6 +274,10 @@ test(
        WHERE g.template = 'chart_lab' AND NOT (
          i.payload ->> 'kind' = 'chart_lab'
          AND length(coalesce(i.payload ->> 'story_th', '')) > 0
+         AND length(btrim(coalesce(i.payload ->> 'title_th', ''))) > 0
+         AND length(btrim(coalesce(i.payload ->> 'axis_x_th', ''))) > 0
+         AND length(btrim(coalesce(i.payload ->> 'axis_y_th', ''))) > 0
+         AND length(btrim(coalesce(i.payload ->> 'legend_th', ''))) > 0
          AND jsonb_typeof(i.payload -> 'data') = 'object'
          AND jsonb_typeof(i.payload -> 'data' -> 'labels') = 'array'
          AND jsonb_typeof(i.payload -> 'data' -> 'values') = 'array'
@@ -368,6 +372,15 @@ test(
              WHERE (s ->> 'key') ~ '^s[1-9][0-9]*$'
                AND length(coalesce(s ->> 'label_th', '')) > 0
          ) = ARRAY['s1', 's2', 's3']
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'slots') s
+             WHERE length(coalesce(s ->> 'object_key', '')) > 0
+               AND (s ->> 'object_key') IN (
+                 SELECT o ->> 'key'
+                   FROM jsonb_array_elements(i.payload -> 'scene' -> 'objects') o
+               )
+         ) = jsonb_array_length(i.payload -> 'slots')
          AND jsonb_typeof(i.payload -> 'cueOptions') = 'array'
          AND jsonb_array_length(i.payload -> 'cueOptions') BETWEEN 4 AND 5
          AND (
@@ -507,10 +520,10 @@ test(
         SELECT 'm_many=' || ppg_game_submit('${GAME.chartMatch}', (select jsonb_object_agg(i::text, 'a'::text) from generate_series(1, 51) i))::text;
         SELECT 'm_chart_nosep=' || ppg_game_submit('${GAME.chartMatch}', '{"1":"type=line","2":"type=pie|elements=legend+title","3":"type=column|elements=data_labels+title","4":"type=scatter|elements=axis_titles+title","5":"type=line|elements=","6":"type=pie|elements=data_labels+legend+title"}'::jsonb)::text;
         SELECT 'm_chart_space=' || ppg_game_submit('${GAME.chartMatch}', '{"1":"type=line|elements=title, legend","2":"type=pie|elements=legend+title","3":"type=column|elements=data_labels+title","4":"type=scatter|elements=axis_titles+title","5":"type=line|elements=","6":"type=pie|elements=data_labels+legend+title"}'::jsonb)::text;
-        SELECT 'm_cue_semicolon=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"s1=fade_in;s2=pulse;s3=exit_zoom","2":"s1=uniform_transition|s2=auto_after_3s|s3=slide_show_test","3":"s1=custom_path|s2=trigger|s3=edit_points","4":"s1=chart_by_series|s2=chart_split|s3=animation_pane","5":"s1=smartart_wipe|s2=one_by_one|s3=by_level","6":"s1=insert_audio|s2=loop_sound|s3=insert_online_video"}'::jsonb)::text;
-        SELECT 'm_cue_upper=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"s1=FADE|s2=pulse|s3=exit_zoom","2":"s1=uniform_transition|s2=auto_after_3s|s3=slide_show_test","3":"s1=custom_path|s2=trigger|s3=edit_points","4":"s1=chart_by_series|s2=chart_split|s3=animation_pane","5":"s1=smartart_wipe|s2=one_by_one|s3=by_level","6":"s1=insert_audio|s2=loop_sound|s3=insert_online_video"}'::jsonb)::text;
-        SELECT 'm_cue_missing_s=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"x1=fade_in|x2=pulse|x3=exit_zoom","2":"s1=uniform_transition|s2=auto_after_3s|s3=slide_show_test","3":"s1=custom_path|s2=trigger|s3=edit_points","4":"s1=chart_by_series|s2=chart_split|s3=animation_pane","5":"s1=smartart_wipe|s2=one_by_one|s3=by_level","6":"s1=insert_audio|s2=loop_sound|s3=insert_online_video"}'::jsonb)::text;
-        SELECT 'm_cue_mismatch=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"s1=pulse|s2=exit_zoom|s3=fade_in","2":"s1=uniform_transition|s2=auto_after_3s|s3=slide_show_test","3":"s1=custom_path|s2=trigger|s3=edit_points","4":"s1=chart_by_series|s2=chart_split|s3=animation_pane","5":"s1=smartart_wipe|s2=one_by_one|s3=by_level","6":"s1=insert_audio|s2=loop_sound|s3=insert_online_video"}'::jsonb)::text;
+        SELECT 'm_cue_semicolon=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"s1=fade_in;s2=pulse;s3=exit_zoom","2":"s1=transition_fade|s2=transition_wipe|s3=transition_zoom","3":"s1=motion_path|s2=trigger_pop|s3=pulse","4":"s1=chart_by_series|s2=chart_as_one|s3=fade_in","5":"s1=smartart_wipe|s2=smartart_one_by_one|s3=pulse","6":"s1=audio_pop|s2=video_trigger_fade|s3=slide_exit"}'::jsonb)::text;
+        SELECT 'm_cue_upper=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"s1=FADE|s2=pulse|s3=exit_zoom","2":"s1=transition_fade|s2=transition_wipe|s3=transition_zoom","3":"s1=motion_path|s2=trigger_pop|s3=pulse","4":"s1=chart_by_series|s2=chart_as_one|s3=fade_in","5":"s1=smartart_wipe|s2=smartart_one_by_one|s3=pulse","6":"s1=audio_pop|s2=video_trigger_fade|s3=slide_exit"}'::jsonb)::text;
+        SELECT 'm_cue_missing_s=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"x1=fade_in|x2=pulse|x3=exit_zoom","2":"s1=transition_fade|s2=transition_wipe|s3=transition_zoom","3":"s1=motion_path|s2=trigger_pop|s3=pulse","4":"s1=chart_by_series|s2=chart_as_one|s3=fade_in","5":"s1=smartart_wipe|s2=smartart_one_by_one|s3=pulse","6":"s1=audio_pop|s2=video_trigger_fade|s3=slide_exit"}'::jsonb)::text;
+        SELECT 'm_cue_mismatch=' || ppg_game_submit('${GAME.timingDirector}', '{"1":"s1=pulse|s2=exit_zoom|s3=fade_in","2":"s1=transition_fade|s2=transition_wipe|s3=transition_zoom","3":"s1=motion_path|s2=trigger_pop|s3=pulse","4":"s1=chart_by_series|s2=chart_as_one|s3=fade_in","5":"s1=smartart_wipe|s2=smartart_one_by_one|s3=pulse","6":"s1=audio_pop|s2=video_trigger_fade|s3=slide_exit"}'::jsonb)::text;
         SELECT 'm_mode=' || ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)}, 'speedrun', null)::text;
         SELECT 'm_duration=' || ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)}, 'practice', -1)::text;
         SELECT 'm_key=' || ppg_game_submit('bad key', ${answersLit(CORRECT.chartMatch)})::text;
@@ -656,7 +669,7 @@ test(
         ${submit('first', GAME.chartMatch, CORRECT.chartMatch)}
         ${submit('replay', GAME.chartMatch, CORRECT.chartMatch)}
         ${submit('second_game', GAME.textDoctor, CORRECT.textDoctor)}
-        ${submit('failed', GAME.timingDirector, { '1': 's1=pulse|s2=exit_zoom|s3=fade_in', '2': 's1=auto_after_3s|s2=slide_show_test|s3=uniform_transition', '3': 's1=trigger|s2=edit_points|s3=custom_path', '4': 's1=chart_split|s2=animation_pane|s3=chart_by_series', '5': 's1=one_by_one|s2=by_level|s3=smartart_wipe', '6': 's1=loop_sound|s2=insert_online_video|s3=insert_audio' })}
+        ${submit('failed', GAME.timingDirector, { '1': 's1=pulse|s2=exit_zoom|s3=fade_in', '2': 's1=transition_wipe|s2=transition_fade|s3=transition_zoom', '3': 's1=trigger_pop|s2=motion_path|s3=fade_in', '4': 's1=chart_as_one|s2=chart_by_series|s3=pulse', '5': 's1=smartart_one_by_one|s2=smartart_wipe|s3=fade_in', '6': 's1=video_trigger_fade|s2=audio_pop|s3=exit_zoom' })}
         RESET ROLE;
         SELECT 'rows=' || count(*) FROM public.ppg_xp_ledger
           WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear';

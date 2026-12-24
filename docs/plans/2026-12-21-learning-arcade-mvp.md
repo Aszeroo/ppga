@@ -42,12 +42,25 @@ explanations or written to match them.
 - Slide Clinic items cover overflow text in a box, ordered steps shown as bullets,
   over-emphasis, noisy slide decoration, text boxes outside layout placeholders,
   hidden slides, columns, line spacing, text alignment, and text direction.
+  Items 3 and 6 use distinct scenarios and wording, and the Stacked text-direction
+  label spells out that it places text vertically.
 - Chart Lab items use chapter 6 lesson content: chart choice for a trend over
   time, parts of a whole, category comparison, and paired data, plus the chart
-  elements the audience needs. One item allows no extra elements at all.
+  elements the audience needs. One item allows no extra elements at all. Every
+  story states which elements are required and which are omitted, and item 5
+  describes only the trend goal without naming the chart type. Each payload also
+  carries Thai preview labels (`title_th`, `axis_x_th`, `axis_y_th`,
+  `legend_th`) so the live preview does not fall back to the chart type or a
+  generic category/value label. Pie items never require `axis_titles`.
 - Stage Cue items use chapter 8 lesson content: transition effects and timing,
   entrance/emphasis/exit animations, motion paths and triggers, chart animation,
-  SmartArt animation, and transition sound or video.
+  SmartArt animation, and multimedia-triggered effects. Every cue option is an
+  animation, transition, or trigger effect whose label matches its `effect`
+  enum; procedural click steps are not used as cue cards. Each slot names the
+  scene object it animates through `object_key`, and each item is solvable from
+  its slot labels and exact answers, so the explanation matches the answer.
+  Item 5 has one coherent SmartArt task (Wipe entrance, One by One, Emphasis)
+  instead of the earlier pair of mutually exclusive SmartArt options.
 
 D7 content review remains pending. The owner or advisor must still approve the
 Thai wording, the mock content, and the explanations before production
@@ -99,6 +112,10 @@ example `z1=c|z2=e`. `check_answer_key` stores that string.
 {
   "kind": "chart_lab",
   "story_th": "string",
+  "title_th": "string",
+  "axis_x_th": "string",
+  "axis_y_th": "string",
+  "legend_th": "string",
   "data": {
     "labels": ["string"],
     "values": [120, 180, 260]
@@ -118,12 +135,16 @@ example `z1=c|z2=e`. `check_answer_key` stores that string.
 }
 ```
 
-`data.labels` and `data.values` have the same length, and every value is a
-finite number. Scatter data may use index x values 1..N. The player picks one
-chart type and toggles elements while a live preview updates. The canonical
-answer is `type=<chartKey>|elements=<sorted element keys joined with +>`.
-Elements may be empty, for example `type=line|elements=`. Element keys are
-sorted lexicographically, for example
+`story_th`, `title_th`, `axis_x_th`, `axis_y_th`, and `legend_th` are required
+non-empty strings. The four preview labels are client-safe text shown by the
+live chart preview; they must describe the data (not the chart type) and must
+not hint at the answer. `data.labels` and `data.values` have the same length,
+and every value is a finite number. Scatter data may use index x values 1..N.
+The player picks one chart type and toggles elements while a live preview
+updates. The canonical answer is
+`type=<chartKey>|elements=<sorted element keys joined with +>`. Elements may be
+empty, for example `type=line|elements=`. Element keys are sorted
+lexicographically, for example
 `type=pie|elements=data_labels+legend+title`.
 
 ### `stage_cue`
@@ -140,9 +161,9 @@ sorted lexicographically, for example
     ]
   },
   "slots": [
-    { "key": "s1", "label_th": "string" },
-    { "key": "s2", "label_th": "string" },
-    { "key": "s3", "label_th": "string" }
+    { "key": "s1", "label_th": "string", "object_key": "obj1" },
+    { "key": "s2", "label_th": "string", "object_key": "obj2" },
+    { "key": "s3", "label_th": "string", "object_key": "obj3" }
   ],
   "cueOptions": [
     { "key": "fade_in", "label_th": "string", "effect": "fade" },
@@ -154,12 +175,15 @@ sorted lexicographically, for example
 }
 ```
 
-Each item uses three slots and four or five cue options. Cue keys are lowercase
+Each item uses three slots and four or five cue options. Each slot has a
+required `object_key` that must match one of `scene.objects[].key`; Play Preview
+animates that object with the assigned cue's `effect`. Cue keys are lowercase
 Latin letters, digits, or underscores. `effect` is one of `fade`, `slide`,
-`zoom`, `pop`, `pulse`, or `exit`; the UI uses it for the preview animation.
-The player places cue cards on the timeline slots and presses Play for a preview.
-The canonical answer is `s1=<cue>|s2=<cue>|s3=<cue>`, sorted by slot key, for
-example `s1=fade_in|s2=pulse|s3=exit_zoom`.
+`zoom`, `pop`, `pulse`, or `exit`; the cue label must describe an animation,
+transition, or trigger effect in that category. The player places cue cards on
+the timeline slots and presses Play for a preview. The canonical answer is
+`s1=<cue>|s2=<cue>|s3=<cue>`, sorted by slot key, for example
+`s1=fade_in|s2=pulse|s3=exit_zoom`.
 
 ### Answer formats and preview UI
 
@@ -226,6 +250,15 @@ D8 remains open. Alternatives are game score and badges only, or a separate
 Arcade board. None of those are built in this backend slice. If the owner rejects
 XP rewards, disable the reward branch or set the cap to 0 in a follow-up
 migration; the attempt records and score contract stay unchanged.
+
+Post-submit review shows each item's correct answer and explanation. A learner
+can submit once, read that feedback, then replay and clear for the first-clear
++10 XP. The current backend keeps this behavior because the reward policy is
+still provisional. If the owner wants to prevent this farming path, the options
+are to withhold answers and explanations until after the XP-bearing attempt is
+settled, or to grant first-clear XP only when the first attempt passes. Changing
+either rule needs an owner D8 decision and a follow-up change to the submit RPC
+and UI.
 
 ## Availability, publication, and chapter gating
 
@@ -494,9 +527,15 @@ Rate limiting and concurrency:
   values, mirrors the route bounds, and rejects malformed payloads
 - Start/submit responses are deeply validated before reaching UI: game key,
   chapter key, template, item order/prompt, template payload shape (slide
-  lines/zones/tools, chart data/options/elements, scene objects/slots/cues with
-  valid effect enum), feedback entries, best, and reward fields; malformed
-  upstream payloads become `error`
+  lines/zones/tools; chart preview labels, data, options, and elements; scene
+  objects, slots with `object_key` matching a scene object, and cues with a
+  valid effect enum), feedback entries, best, and reward fields. The server
+  helper mirrors the client cross-field invariants: score 0..1000 with stars
+  and passed derived from score, accuracy matching `correct_count / total_items`
+  within 4-decimal rounding, feedback length and correct flags matching the
+  counts, `best.stars` derived from `best.score`, reward reason and XP
+  consistency with the 50 XP daily cap, and start `best`/`attempts`/reward
+  consistency. Malformed upstream payloads are logged and become `error`
 - Both check for a session, log upstream errors with `logUpstreamError`, and
   return stable status and detail tokens
 
@@ -593,6 +632,14 @@ needs owner approval under D8 or GAME-06.
   D7/D8/D9 sign-off.
 - D8: XP reward policy is provisional, including the +10 XP first-clear reward,
   50 XP daily Asia/Bangkok cap, no XP on replay, and no public board.
+- D8 (open risk): post-submit review reveals correct answers and explanations,
+  so a learner can submit, read the feedback, replay, and clear for the
+  first-clear XP. The current reward behavior is unchanged pending an owner
+  decision on withholding explanations or limiting first-clear XP to a
+  first-attempt pass.
+- D7 (updated content): the chart preview labels and Stage Cue `object_key`
+  fields are new seed content and remain part of the pending owner/advisor D7
+  review.
 - D9: the MVP three-game scope is provisional, including the interactive
   templates and chapter choices. The owner may swap one game for Ribbon Rush or
   Slide Storyline before implementation ships to learners.
