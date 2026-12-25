@@ -6085,10 +6085,12 @@
 
 @keyframes ppg-game-start-pulse {
   0%, 100% {
-    transform: translateY(0);
+    filter: brightness(1);
+    box-shadow: var(--ppg-shadow-pixel-2);
   }
   50% {
-    transform: translateY(-1px);
+    filter: brightness(1.08);
+    box-shadow: var(--ppg-shadow-pixel-2), 0 0 0 4px var(--ppg-gold);
   }
 }
 
