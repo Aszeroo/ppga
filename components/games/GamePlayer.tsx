@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { useTranslations } from 'next-intl'
 
@@ -8,49 +8,74 @@ import { Link } from '../../lib/i18n/routing'
 import {
   gameAnswerSyntaxValid,
   gameResultBand,
+  gameScoreForProgress,
+  gameWrongPlaceholderAnswer,
+  isGameCheckOkPayload,
+  type GameCheckOk,
   type GameItem,
+  type GameMode,
   type GameStartOk,
   type GameSubmitOk,
   type GameTemplate,
 } from '../../lib/games'
 import { Icon } from '../Icon'
 import { ChartLabItem } from './ChartLabItem'
+import { GameConfetti } from './GameConfetti'
+import { MascotReaction, type MascotMood } from './MascotReaction'
 import { SlideClinicItem } from './SlideClinicItem'
 import { StageCueItem } from './StageCueItem'
 import { describeGameAnswer } from './gameReview'
+import { useGameSound } from './useGameSound'
 import {
+  GAME_CHALLENGE_SECONDS,
+  GAME_MAX_HEARTS,
   gameFeedbackCoversItems,
+  gameGradeForScore,
   isGameAnswerComplete,
   isGameSubmitOkPayload,
   validateGameStart,
 } from './gameValidation'
 
 /**
- * Learning Arcade player (GAME-03/GAME-04).
+ * Learning Arcade player (GAME-03/GAME-04 + Phase 3 Game Feel).
  *
- * Phases: intro -> round (one item at a time, previous/next, answers kept
- * when moving back) -> submitting -> result. The client NEVER computes or
- * claims a score: it posts `{game_key, answers, mode:'practice', duration_ms}`
- * to `/api/games/submit` and renders the server response only. Error copy is
- * mapped from the HTTP status / stable token; raw `detail` text is never
- * rendered. Result feedback decodes both the learner's answer and the
- * server's `correct_answer` canonical string into the Thai payload labels
- * the player saw (never raw keys), and shows the explanation for every item.
+ * Phases: intro (mascot + practice/challenge mode picker) -> round (one linear
+ * mission at a time; answer -> immediate `/api/games/check` -> feedback with
+ * explanation/correct answer -> next mission) -> submitting -> result.
  *
- * The start payload and result payload are validated at the client boundary:
- * an empty/malformed item list renders one whole-game Thai unavailable state
- * with back links instead of a half-playable round, and a malformed success
- * response falls to the generic Thai error path.
+ * The client NEVER computes or claims the final score: the HUD shows a
+ * projection via the shared `gameScoreForProgress` helper (mirroring the
+ * server scoring formula), and the result screen renders only the server
+ * response from `/api/games/submit` with `{game_key, answers, mode,
+ * duration_ms}`. Immediate checks are read-only (no attempt/XP row); errors
+ * on a check keep the answer editable, leave hearts/combo untouched, and
+ * offer retry. In Challenge mode three hearts and a 120s countdown apply:
+ * running out of hearts or time auto-finishes the run: every unchecked
+ * mission is filled with `gameWrongPlaceholderAnswer` (checked answers are
+ * never overwritten) and submitted immediately.
  *
- * Accessibility: progress and result are in a polite live region, the
- * submitting state announces itself and keeps focus on the question, the
- * question/result/error surfaces receive focus when they change, doubled
- * submits are ignored, and every state is carried by text (never colour
- * alone). Reduced-motion is handled in the stylesheet.
+ * Accessibility: the HUD carries hearts/combo/timer as text + aria labels
+ * (never colour alone), check feedback moves focus to its heading and
+ * announces through a polite live region, the result heading receives focus,
+ * doubled submits/checks are ignored, and reduced-motion disables CSS
+ * animation (the count-up snaps to the final score; the challenge timer keeps
+ * running).
  */
 type Phase = 'intro' | 'round' | 'submitting' | 'result'
+type ErrorScope = 'check' | 'submit'
+type AutoFinishReason = 'hearts' | 'time'
 
-/** Map the submit HTTP status / stable token to a copy code (never raw detail). */
+/** Wall-clock helper used by event/timer paths for round duration timing. */
+function nowMs(): number {
+  return Date.now()
+}
+
+interface RoundError {
+  scope: ErrorScope
+  code: string
+}
+
+/** Map the submit/check HTTP status / stable token to a copy code (never raw detail). */
 export function gameSubmitErrorKey(status: number, detail: unknown): string {
   const token = typeof detail === 'string' ? detail : ''
   if (status === 401 || token === 'unauthorized') return 'unauthorized'
@@ -64,6 +89,14 @@ export function gameSubmitErrorKey(status: number, detail: unknown): string {
   if (status === 429 || token === 'rate_limited' || token === 'too_many_requests') return 'rateLimited'
   if (status === 503 || token === 'not-configured' || token === 'not_configured') return 'notConfigured'
   return 'generic'
+}
+
+/** Format seconds as mm:ss for the HUD timer (clamped at zero). */
+export function formatGameTimer(seconds: number): string {
+  const safe = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0
+  const minutes = Math.floor(safe / 60)
+  const remainder = safe % 60
+  return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
 }
 
 function GameStars({ stars, label }: { stars: number; label: string }) {
@@ -81,6 +114,148 @@ function GameStars({ stars, label }: { stars: number; label: string }) {
       <span className="ppg-game-stars-text" aria-hidden="true">{label}</span>
     </span>
   )
+}
+
+function HeartIcon({ full }: { full: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="ppg-game-heart-icon" aria-hidden="true" focusable="false">
+      <path
+        d="M12 20.3l-1.4-1.3C5.4 14.2 2.5 11.5 2.5 8.2 2.5 5.5 4.6 3.5 7.2 3.5c1.5 0 3 .7 4.8 2.4 1.8-1.7 3.3-2.4 4.8-2.4 2.6 0 4.7 2 4.7 4.7 0 3.3-2.9 6-8.1 10.8L12 20.3z"
+        fill={full ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      {full ? null : (
+        <path d="M8 9l8 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      )}
+    </svg>
+  )
+}
+
+function HeartsMeter({ hearts, label }: { hearts: number; label: string }) {
+  return (
+    <div
+      className="ppg-game-hearts"
+      role="img"
+      aria-label={label}
+      data-ppg-game-hearts={hearts}
+    >
+      {[1, 2, 3].map((n) => {
+        const full = n <= hearts
+        return (
+          <span
+            key={n}
+            className={full ? 'ppg-game-heart ppg-game-heart-on' : 'ppg-game-heart ppg-game-heart-off'}
+            data-ppg-heart={n}
+            data-ppg-heart-state={full ? 'full' : 'empty'}
+            aria-hidden="true"
+          >
+            <HeartIcon full={full} />
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+function FlameIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="ppg-game-flame-icon" aria-hidden="true" focusable="false">
+      <path
+        d="M12 2c1.8 3.2 5.5 4.9 5.5 9.2A5.5 5.5 0 0 1 12 16.7a5.5 5.5 0 0 1-5.5-5.5C6.5 8.5 8.8 7 10 5c.4 1.6 1 2.4 2 3 .3-2 .2-4 0-6z"
+        fill="currentColor"
+      />
+      <path
+        d="M12 21.5a3.3 3.3 0 0 1-3.3-3.3c0-1.7 1.2-2.7 2.4-4 .5 1 1 1.4 1.8 1.9.5.3.9.9.9 1.8a3.3 3.3 0 0 1-1.8 3.6z"
+        fill="currentColor"
+      />
+    </svg>
+  )
+}
+
+function SpeakerIcon({ muted }: { muted: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="ppg-game-sound-icon" aria-hidden="true" focusable="false">
+      <path d="M4 9h3l4-3v12l-4-3H4z" fill="currentColor" />
+      {muted ? (
+        <path
+          d="M15 9l5 5M20 9l-5 5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      ) : (
+        <path
+          d="M15 8.5a5 5 0 0 1 0 7M18 6a8 8 0 0 1 0 12"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  )
+}
+
+function SoundToggleButton({
+  muted,
+  onToggle,
+  label,
+  visible,
+}: {
+  muted: boolean
+  onToggle: () => void
+  label: string
+  visible: string
+}) {
+  return (
+    <button
+      type="button"
+      className="ppg-game-sound-toggle"
+      data-ppg-game-sound-toggle="true"
+      data-ppg-game-sound-muted={muted ? 'true' : 'false'}
+      aria-pressed={muted}
+      aria-label={label}
+      onClick={onToggle}
+    >
+      <SpeakerIcon muted={muted} />
+      <span className="ppg-game-sound-text" aria-hidden="true">
+        {visible}
+      </span>
+    </button>
+  )
+}
+
+/** Animated result score: counts up unless reduced motion is preferred (or
+ * `matchMedia`/rAF are unavailable, in which case it renders the final value). */
+function ScoreCountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(0)
+  useLayoutEffect(() => {
+    const hasMatchMedia = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    const reduced = hasMatchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const raf = typeof window !== 'undefined' ? window.requestAnimationFrame : undefined
+    if (!hasMatchMedia || reduced || typeof raf !== 'function') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- snap to the final score before paint when animation is unavailable or reduced
+      setShown(value)
+      return
+    }
+    const duration = 700
+    let startedAt: number | null = null
+    let frame = 0
+    const tick = (timestamp: number) => {
+      if (startedAt === null) startedAt = timestamp
+      const progress = Math.min(1, Math.max(0, (timestamp - startedAt) / duration))
+      const eased = 1 - Math.pow(1 - progress, 3)
+      setShown(Math.round(value * eased))
+      if (progress < 1) frame = window.requestAnimationFrame(tick)
+      else setShown(value)
+    }
+    frame = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frame)
+  }, [value])
+  return <strong data-ppg-game-score-value={shown}>{shown}</strong>
 }
 
 function ReviewAnswer({
@@ -160,24 +335,77 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const game = (start?.game ?? {}) as GameStartOk['game']
   const validation = validateGameStart(start)
   const safeItems = Array.isArray(start?.items) ? start.items : []
-  const items: GameItem[] = validation === 'ok' ? (safeItems as GameItem[]) : []
+  const orderedItems: GameItem[] =
+    validation === 'ok'
+      ? (safeItems as GameItem[]).slice().sort((left, right) => left.order_index - right.order_index)
+      : []
   const backChapter = chapterKey ?? (typeof game.chapter_key === 'string' ? game.chapter_key : '')
+  const total = orderedItems.length
 
   const [phase, setPhase] = useState<Phase>('intro')
+  const [mode, setMode] = useState<GameMode>('practice')
   const [index, setIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [checkedAnswers, setCheckedAnswers] = useState<Record<string, string>>({})
+  const [checkedResults, setCheckedResults] = useState<Record<string, GameCheckOk>>({})
   const [submittedAnswers, setSubmittedAnswers] = useState<Record<string, string>>({})
   const [result, setResult] = useState<GameSubmitOk | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<RoundError | null>(null)
   const [liveText, setLiveText] = useState('')
+  const [checking, setChecking] = useState(false)
+  const [hearts, setHearts] = useState(GAME_MAX_HEARTS)
+  const [combo, setCombo] = useState(0)
+  const [longestStreak, setLongestStreak] = useState(0)
+  const [correctCount, setCorrectCount] = useState(0)
+  const [checkedCount, setCheckedCount] = useState(0)
+  const [elapsedSec, setElapsedSec] = useState(0)
+  const [autoFinish, setAutoFinish] = useState<AutoFinishReason | null>(null)
+  const [attemptsCount, setAttemptsCount] = useState(
+    typeof start?.attempts === 'number' ? start.attempts : 0,
+  )
+
+  const sound = useGameSound()
+  const soundPlay = sound.play
 
   const startedAtRef = useRef<number | null>(null)
   const submittingRef = useRef(false)
+  const checkingRef = useRef(false)
+  const autoFinishedRef = useRef(false)
+  const runIdRef = useRef(0)
   const mountedRef = useRef(false)
   const questionRef = useRef<HTMLDivElement>(null)
+  const feedbackRef = useRef<HTMLHeadingElement>(null)
   const resultRef = useRef<HTMLHeadingElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
+  const triggerAutoFinishRef = useRef<(reason: AutoFinishReason) => void>(() => undefined)
 
+  const currentItem =
+    validation === 'ok' && total > 0
+      ? orderedItems[Math.min(index, Math.max(0, total - 1))]
+      : undefined
+  const currentKey = currentItem ? String(currentItem.order_index) : ''
+  const currentFeedback = currentKey ? checkedResults[currentKey] : undefined
+  const answerValue = currentKey ? answers[currentKey] : undefined
+  const isCurrentComplete =
+    Boolean(currentItem) &&
+    typeof answerValue === 'string' &&
+    isGameAnswerComplete(currentItem, answerValue) &&
+    gameAnswerSyntaxValid(game.template, answerValue)
+  const projection = gameScoreForProgress({
+    correctCount,
+    totalItems: total,
+    answeredCount: checkedCount,
+    longestStreak,
+  })
+  const timerSeconds =
+    mode === 'challenge' ? Math.max(0, GAME_CHALLENGE_SECONDS - elapsedSec) : elapsedSec
+  const timerText = formatGameTimer(timerSeconds)
+  const timerLabel = tRaw(mode === 'challenge' ? 'timerLabelChallenge' : 'timerLabelPractice', {
+    time: timerText,
+  })
+
+  // Focus management: errors win, then result, then an open check feedback
+  // panel, otherwise the current mission's question surface.
   useEffect(() => {
     if (!mountedRef.current) {
       mountedRef.current = true
@@ -187,87 +415,99 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       errorRef.current?.focus()
       return
     }
+    if (phase === 'result') {
+      resultRef.current?.focus()
+      return
+    }
+    if (phase === 'intro') return
+    if (currentFeedback) {
+      feedbackRef.current?.focus()
+      return
+    }
     if (phase === 'round' || phase === 'submitting') questionRef.current?.focus()
-    else if (phase === 'result') resultRef.current?.focus()
-  }, [phase, index, error])
-
-  const total = items.length
-  const currentItem =
-    validation === 'ok' && total > 0 ? items[Math.min(index, Math.max(0, total - 1))] : undefined
-  const allAnswered =
-    validation === 'ok' &&
-    total > 0 &&
-    items.every((item) => {
-      if (!item || typeof item !== 'object') return false
-      const value = answers[String(item.order_index)]
-      return (
-        isGameAnswerComplete(item, value) &&
-        typeof value === 'string' &&
-        gameAnswerSyntaxValid(game.template, value)
-      )
-    })
-
-  const startRound = () => {
-    setAnswers({})
-    setSubmittedAnswers({})
-    setIndex(0)
-    setResult(null)
-    setError(null)
-    setPhase('round')
-    startedAtRef.current = Date.now()
-    setLiveText(tRaw('roundStarted', { current: 1, total }))
-  }
-
-  const goTo = (target: number) => {
-    if (phase === 'submitting' || total === 0) return
-    const next = Math.max(0, Math.min(total - 1, target))
-    setError(null)
-    setIndex(next)
-    setLiveText(tRaw('progress', { current: next + 1, total }))
-  }
-
-  const setAnswer = (orderIndex: number, answer: string) => {
-    setAnswers((prev) => ({ ...prev, [String(orderIndex)]: answer }))
-  }
+  }, [phase, index, error, currentFeedback])
 
   const failSubmit = (errorKey: string) => {
     // Clear the polite live region so it never stays stuck on "submitting";
     // the visible role="alert" error box announces the failure, and a retry
     // re-announces the submitting state as a fresh change.
     setResult(null)
-    setError(errorKey)
+    setError({ scope: 'submit', code: errorKey })
     setLiveText('')
     setPhase('round')
   }
 
-  const handleSubmit = async () => {
-    if (submittingRef.current || phase === 'submitting') return
-    if (!allAnswered) return
+  const failCheck = (errorKey: string) => {
+    // A failed check mutates nothing: answer stays editable, hearts, combo,
+    // streak and checked state are untouched, and the alert offers retry.
+    setError({ scope: 'check', code: errorKey })
+    setLiveText('')
+  }
+
+  const buildFinalAnswers = (
+    resultsMap: Record<string, GameCheckOk>,
+    checkedAnswerMap: Record<string, string>,
+  ): Record<string, string> | null => {
+    const finalAnswers: Record<string, string> = {}
+    for (const item of orderedItems) {
+      const key = String(item.order_index)
+      if (resultsMap[key]) {
+        const answer = checkedAnswerMap[key] ?? answers[key]
+        if (
+          typeof answer !== 'string' ||
+          answer.trim().length === 0 ||
+          !gameAnswerSyntaxValid(game.template, answer)
+        ) {
+          return null
+        }
+        finalAnswers[key] = answer
+      } else {
+        const placeholder = gameWrongPlaceholderAnswer(game.template, item.payload)
+        if (!placeholder) return null
+        finalAnswers[key] = placeholder
+      }
+    }
+    return finalAnswers
+  }
+
+  const runSubmit = async (
+    finalAnswers: Record<string, string>,
+    finishReason: AutoFinishReason | null,
+  ) => {
+    if (submittingRef.current) return
+    if (Object.keys(finalAnswers).length !== total || total === 0) {
+      setError({ scope: 'submit', code: 'generic' })
+      return
+    }
     submittingRef.current = true
     setError(null)
     setPhase('submitting')
     setLiveText(tRaw('submitting'))
     const startedAt = startedAtRef.current
-    const durationMs = startedAt === null ? null : Math.max(0, Date.now() - startedAt)
+    const durationMs = startedAt === null ? null : Math.max(0, nowMs() - startedAt)
+    const runId = runIdRef.current
     try {
       const response = await fetch('/api/games/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           game_key: game.game_key,
-          answers,
-          mode: 'practice',
+          answers: finalAnswers,
+          mode,
           duration_ms: durationMs,
         }),
       })
       const payload: unknown = await response.json().catch(() => null)
+      if (runId !== runIdRef.current) return
       if (response.ok) {
-        if (isGameSubmitOkPayload(payload) && gameFeedbackCoversItems(payload.feedback, items)) {
-          setSubmittedAnswers({ ...answers })
+        if (isGameSubmitOkPayload(payload) && gameFeedbackCoversItems(payload.feedback, orderedItems)) {
+          setSubmittedAnswers({ ...finalAnswers })
           setResult(payload)
+          setAttemptsCount((count) => count + 1)
           setError(null)
           setPhase('result')
           setLiveText(tRaw('resultLive', { score: payload.score, stars: payload.stars }))
+          soundPlay(finishReason === null && payload.passed ? 'win' : 'lose')
           return
         }
         // A 2xx with a malformed/partial result (or feedback that does not
@@ -282,10 +522,236 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           : null
       failSubmit(gameSubmitErrorKey(response.status, detail))
     } catch {
-      failSubmit('network')
+      if (runId === runIdRef.current) failSubmit('network')
     } finally {
       submittingRef.current = false
     }
+  }
+
+  const performAutoFinish = (reason: AutoFinishReason) => {
+    if (phase !== 'round' || autoFinishedRef.current || submittingRef.current) return
+    const finalAnswers = buildFinalAnswers(checkedResults, checkedAnswers)
+    if (!finalAnswers) {
+      setError({ scope: 'submit', code: 'generic' })
+      setLiveText('')
+      return
+    }
+    autoFinishedRef.current = true
+    setAutoFinish(reason)
+    setError(null)
+    setChecking(false)
+    checkingRef.current = false
+    setAnswers(finalAnswers)
+    setLiveText(tRaw(reason === 'hearts' ? 'autoFinishHearts' : 'autoFinishTime'))
+    void runSubmit(finalAnswers, reason)
+  }
+
+  useEffect(() => {
+    triggerAutoFinishRef.current = performAutoFinish
+  })
+
+  // Challenge countdown / practice elapsed timer. Runs while a round is open
+  // and not every mission has been checked; reduced-motion never stops it.
+  useEffect(() => {
+    if (phase !== 'round') return
+    if (total > 0 && checkedCount >= total) return
+    if (autoFinish !== null && autoFinishedRef.current) return
+    const tick = () => {
+      const startedAt = startedAtRef.current
+      if (startedAt === null) return
+      const elapsed = Math.max(0, Math.floor((nowMs() - startedAt) / 1000))
+      setElapsedSec(elapsed)
+      if (mode === 'challenge' && elapsed >= GAME_CHALLENGE_SECONDS) {
+        triggerAutoFinishRef.current('time')
+      }
+    }
+    const intervalId = window.setInterval(tick, 1000)
+    return () => window.clearInterval(intervalId)
+  }, [phase, mode, total, checkedCount, autoFinish])
+
+  const startRound = (nextMode: GameMode) => {
+    runIdRef.current += 1
+    autoFinishedRef.current = false
+    submittingRef.current = false
+    checkingRef.current = false
+    setMode(nextMode)
+    setAnswers({})
+    setCheckedAnswers({})
+    setCheckedResults({})
+    setSubmittedAnswers({})
+    setIndex(0)
+    setResult(null)
+    setError(null)
+    setChecking(false)
+    setHearts(GAME_MAX_HEARTS)
+    setCombo(0)
+    setLongestStreak(0)
+    setCorrectCount(0)
+    setCheckedCount(0)
+    setElapsedSec(0)
+    setAutoFinish(null)
+    setPhase('round')
+    startedAtRef.current = nowMs()
+    setLiveText(tRaw('roundStarted', { current: 1, total }))
+    soundPlay('click')
+  }
+
+  const selectMode = (nextMode: GameMode) => {
+    if (phase !== 'intro' || nextMode === mode) return
+    setMode(nextMode)
+    setLiveText(
+      tRaw('modeSelectedLive', {
+        mode: t(nextMode === 'practice' ? 'modePractice' : 'modeChallenge') as string,
+      }),
+    )
+    soundPlay('click')
+  }
+
+  const setAnswer = (orderIndex: number, answer: string) => {
+    if (phase !== 'round' || checking || currentFeedback) return
+    setAnswers((previous) => ({ ...previous, [String(orderIndex)]: answer }))
+  }
+
+  const applyCheckSuccess = (checked: GameCheckOk, submittedAnswer: string) => {
+    if (!currentItem) return
+    const key = String(currentItem.order_index)
+    const nextCorrect = correctCount + (checked.correct ? 1 : 0)
+    const nextCombo = checked.correct ? combo + 1 : 0
+    const nextLongest = Math.max(longestStreak, nextCombo)
+    const nextHearts = checked.correct ? hearts : Math.max(0, hearts - 1)
+    const nextCheckedCount = checkedCount + 1
+    const nextAnswers = { ...answers, [key]: submittedAnswer }
+    const nextCheckedAnswers = { ...checkedAnswers, [key]: submittedAnswer }
+    const nextCheckedResults = { ...checkedResults, [key]: checked }
+    setAnswers(nextAnswers)
+    setCheckedAnswers(nextCheckedAnswers)
+    setCheckedResults(nextCheckedResults)
+    setCorrectCount(nextCorrect)
+    setCombo(nextCombo)
+    setLongestStreak(nextLongest)
+    setHearts(nextHearts)
+    setCheckedCount(nextCheckedCount)
+    setError(null)
+    setLiveText(
+      tRaw(checked.correct ? 'checkLiveCorrect' : 'checkLiveWrong', {
+        current: index + 1,
+        total,
+        combo: nextCombo,
+        hearts: nextHearts,
+      }),
+    )
+    soundPlay(checked.correct ? 'correct' : 'wrong')
+    if (mode === 'challenge' && nextHearts === 0) {
+      // Hearts ran out: fill remaining unchecked missions with wrong
+      // placeholders (checked answers kept) and submit immediately.
+      const finalAnswers = buildFinalAnswers(nextCheckedResults, nextCheckedAnswers)
+      if (!finalAnswers) {
+        setError({ scope: 'submit', code: 'generic' })
+        return
+      }
+      autoFinishedRef.current = true
+      setAutoFinish('hearts')
+      setAnswers(finalAnswers)
+      setLiveText(tRaw('autoFinishHearts'))
+      void runSubmit(finalAnswers, 'hearts')
+    }
+  }
+
+  const handleCheck = async () => {
+    if (!currentItem || phase !== 'round' || checkingRef.current) return
+    if (checkedResults[String(currentItem.order_index)]) return
+    const answer = answers[String(currentItem.order_index)]
+    if (
+      typeof answer !== 'string' ||
+      !isGameAnswerComplete(currentItem, answer) ||
+      !gameAnswerSyntaxValid(game.template, answer)
+    ) {
+      return
+    }
+    const runId = runIdRef.current
+    checkingRef.current = true
+    setChecking(true)
+    setError(null)
+    try {
+      const response = await fetch('/api/games/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          game_key: game.game_key,
+          order_index: currentItem.order_index,
+          answer,
+        }),
+      })
+      const payload: unknown = await response.json().catch(() => null)
+      if (runId !== runIdRef.current || autoFinishedRef.current) return
+      if (response.ok) {
+        if (isGameCheckOkPayload(payload)) {
+          applyCheckSuccess(payload, answer)
+          return
+        }
+        failCheck('generic')
+        return
+      }
+      const detail =
+        payload && typeof payload === 'object' && 'detail' in payload
+          ? (payload as { detail?: unknown }).detail
+          : null
+      failCheck(gameSubmitErrorKey(response.status, detail))
+    } catch {
+      if (runId === runIdRef.current && !autoFinishedRef.current) failCheck('network')
+    } finally {
+      checkingRef.current = false
+      if (runId === runIdRef.current) setChecking(false)
+    }
+  }
+
+  const handleNextFeedback = () => {
+    if (phase !== 'round' || !currentFeedback || autoFinish !== null) return
+    setError(null)
+    if (index >= total - 1) {
+      if (checkedCount < total || Object.keys(checkedAnswers).length !== total) return
+      void runSubmit({ ...checkedAnswers }, null)
+      return
+    }
+    const next = index + 1
+    soundPlay('click')
+    setIndex(next)
+    setLiveText(tRaw('progress', { current: next + 1, total }))
+  }
+
+  const handleRetry = () => {
+    if (!error) return
+    const scope = error.scope
+    setError(null)
+    if (scope === 'check') {
+      void handleCheck()
+      return
+    }
+    if (autoFinish !== null) {
+      void runSubmit({ ...answers }, autoFinish)
+      return
+    }
+    void runSubmit({ ...checkedAnswers }, null)
+  }
+
+  const handleStartClick = () => {
+    startRound(mode)
+  }
+
+  const handleReplayClick = () => {
+    startRound(mode)
+  }
+
+  const handlePracticeClick = () => {
+    selectMode('practice')
+  }
+
+  const handleChallengeClick = () => {
+    selectMode('challenge')
+  }
+
+  const handleCheckClick = () => {
+    void handleCheck()
   }
 
   const header = (
@@ -343,7 +809,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       item,
       value: answers[String(item.order_index)],
       onChange: (answer: string) => setAnswer(item.order_index, answer),
-      disabled: phase === 'submitting',
+      disabled: phase === 'submitting' || checking || Boolean(currentFeedback) || autoFinish !== null,
       idPrefix: `ppg-game-${game.game_key}-${item.order_index}`,
     }
     if (game.template === 'slide_clinic') return <SlideClinicItem key={item.order_index} {...common} />
@@ -352,24 +818,159 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     return null
   }
 
+  const renderHud = () => (
+    <div className="ppg-game-hud" data-ppg-game-hud="true" data-ppg-game-hud-mode={mode}>
+      <div className="ppg-game-hud-mission">
+        <p className="ppg-game-hud-mission-text" data-ppg-game-progress="true">
+          {tRaw('missionProgress', { current: index + 1, total })}
+        </p>
+        <div className="ppg-game-dots" role="group" aria-label={t('dotsLabel')}>
+          {orderedItems.map((item, position) => {
+            const entry = checkedResults[String(item.order_index)]
+            const dotState = entry
+              ? entry.correct
+                ? 'correct'
+                : 'wrong'
+              : position === index
+                ? 'current'
+                : 'upcoming'
+            const dotLabel = tRaw(
+              dotState === 'correct'
+                ? 'dotCorrect'
+                : dotState === 'wrong'
+                  ? 'dotWrong'
+                  : dotState === 'current'
+                    ? 'dotCurrent'
+                    : 'dotUpcoming',
+              { current: position + 1 },
+            )
+            return (
+              <span
+                key={item.order_index}
+                className="ppg-game-dot"
+                role="img"
+                aria-label={dotLabel}
+                data-ppg-game-dot={position + 1}
+                data-ppg-game-dot-state={dotState}
+              >
+                <span className="ppg-game-dot-mark" aria-hidden="true">
+                  {dotState === 'correct' ? (
+                    <Icon name="check" size={12} />
+                  ) : dotState === 'wrong' ? (
+                    <Icon name="close" size={12} />
+                  ) : (
+                    position + 1
+                  )}
+                </span>
+              </span>
+            )
+          })}
+        </div>
+      </div>
+      <p
+        className="ppg-game-hud-score"
+        data-ppg-game-score-projection={projection}
+      >
+        <span className="ppg-game-hud-label">{t('scoreProjection')}</span>{' '}
+        <strong className="ppg-game-hud-value">{projection}</strong>
+      </p>
+      <div
+        className="ppg-game-combo"
+        role="img"
+        aria-label={tRaw('comboAria', { count: combo })}
+        data-ppg-game-combo={combo}
+        data-active={combo > 0 ? 'true' : 'false'}
+      >
+        <span className="ppg-game-flame" aria-hidden="true">
+          <FlameIcon />
+        </span>
+        <span className="ppg-game-combo-text" aria-hidden="true">
+          {tRaw('comboLabel', { count: combo })}
+        </span>
+      </div>
+      <HeartsMeter hearts={hearts} label={tRaw('heartsLabel', { count: hearts })} />
+      <span
+        className="ppg-game-timer"
+        role="timer"
+        aria-label={timerLabel}
+        data-ppg-game-timer={timerSeconds}
+        data-ppg-game-timer-kind={mode}
+        data-ppg-game-timer-low={
+          mode === 'challenge' && timerSeconds <= 10 ? 'true' : undefined
+        }
+      >
+        <span className="ppg-game-timer-icon" aria-hidden="true">
+          <Icon name="clock" size={16} />
+        </span>
+        <span className="ppg-game-timer-text">{timerText}</span>
+      </span>
+      <SoundToggleButton
+        muted={sound.muted}
+        onToggle={sound.toggleMute}
+        label={sound.muted ? t('soundOffLabel') : t('soundOnLabel')}
+        visible={sound.muted ? t('soundOffShort') : t('soundOnShort')}
+      />
+    </div>
+  )
+
   const renderResult = (data: GameSubmitOk) => {
     const band = gameResultBand(data.score)
-    const itemsByOrder = new Map(items.map((item) => [item.order_index, item]))
+    const grade = gameGradeForScore(data.score)
+    const mood: MascotMood = data.passed && autoFinish === null ? 'win' : 'lose'
+    const showConfetti = data.passed || data.best.is_personal_best
+    const modeLabel = mode === 'challenge' ? t('modeChallenge') : t('modePractice')
+    const itemsByOrder = new Map(orderedItems.map((item) => [item.order_index, item]))
     const feedback = data.feedback.slice().sort((a, b) => a.order_index - b.order_index)
     const rewardKey = rewardCopyKey(data.reward.reason)
     const unknownLabel = t('unknownAnswer')
     return (
-      <section className="ppg-game-result" data-ppg-game-result="true">
-        <h2 ref={resultRef} tabIndex={-1} className="ppg-heading ppg-heading-text">
-          {t('resultTitle')}
-        </h2>
-        <p className="ppg-game-band" data-ppg-game-band={band}>
-          {tRaw(`resultBands.${band}`)}
-        </p>
+      <section
+        className="ppg-game-result"
+        data-ppg-game-result="true"
+        data-ppg-game-result-mode={mode}
+        data-ppg-game-passed={data.passed ? 'true' : 'false'}
+        data-ppg-game-auto-finish={autoFinish ?? undefined}
+      >
+        {showConfetti ? <GameConfetti /> : null}
+        <div className="ppg-game-result-head">
+          <div className="ppg-game-result-headline">
+            <h2 ref={resultRef} tabIndex={-1} className="ppg-heading ppg-heading-text">
+              {t('resultTitle')}
+            </h2>
+            <p className="ppg-game-band" data-ppg-game-band={band}>
+              {tRaw(`resultBands.${band}`)}
+            </p>
+            <p
+              className="ppg-game-grade"
+              data-ppg-game-grade={grade}
+              role="img"
+              aria-label={tRaw('gradeLabel', { grade })}
+            >
+              <span className="ppg-game-grade-letter" aria-hidden="true">{grade}</span>
+              <span className="ppg-game-grade-caption" aria-hidden="true">
+                {tRaw('gradeLabel', { grade })}
+              </span>
+            </p>
+            <p className="ppg-game-result-mode" data-ppg-game-result-mode-label="true">
+              {t('resultModeLabel')}: {modeLabel}
+            </p>
+            {autoFinish ? (
+              <p className="ppg-game-auto-note" data-ppg-game-auto-note={autoFinish}>
+                {t(autoFinish === 'hearts' ? 'resultAutoFinishHearts' : 'resultAutoFinishTime')}
+              </p>
+            ) : null}
+          </div>
+          <MascotReaction
+            mood={mood}
+            message={mood === 'win' ? t('mascotResultWin') : t('mascotResultLose')}
+            className="ppg-game-result-mascot"
+          />
+        </div>
         <div className="ppg-game-score-row">
           <p className="ppg-game-score" data-ppg-game-score={data.score}>
             <span className="ppg-game-score-label">{t('scoreLabel')}</span>{' '}
-            <strong>{data.score}</strong> / 1000
+            <ScoreCountUp value={data.score} />
+            {' '}/ 1000
           </p>
           <GameStars stars={data.stars} label={tRaw('starsLabel', { count: data.stars })} />
         </div>
@@ -387,6 +988,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             </>
           ) : null}
         </p>
+        <p className="ppg-card-text" data-ppg-game-attempts="true">
+          {tRaw('attemptsLabel', { count: attemptsCount })}
+        </p>
         <div className="ppg-game-reward" data-ppg-game-reward={data.reward.reason}>
           <p>{tRaw(rewardKey, { xp: data.reward.xp_awarded, cap: data.reward.daily_cap })}</p>
           <p>{tRaw('dailyProgress', { daily: data.reward.daily_xp, cap: data.reward.daily_cap })}</p>
@@ -397,7 +1001,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             type="button"
             className="ppg-game-btn ppg-game-btn-primary"
             data-ppg-game-replay="true"
-            onClick={startRound}
+            onClick={handleStartClick}
           >
             {t('replay')}
           </button>
@@ -493,13 +1097,63 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       data-ppg-game-player={game.game_key}
       data-ppg-game-phase={phase}
       data-ppg-game-template={game.template}
+      data-ppg-game-mode={mode}
+      data-ppg-game-auto-finish={autoFinish ?? undefined}
     >
       {header}
       {phase === 'intro' && (
         <section className="ppg-game-intro" data-ppg-game-intro="true">
-          <h2 className="ppg-heading ppg-heading-text">{game.title_th}</h2>
-          <p className="ppg-card-text">{game.description_th}</p>
-          <p className="ppg-card-text">{t('intro')}</p>
+          <div className="ppg-game-intro-hero">
+            <MascotReaction mood="idle" message={t('mascotIntro')} />
+            <div className="ppg-game-intro-copy">
+              <h2 className="ppg-heading ppg-heading-text">{game.title_th}</h2>
+              <p className="ppg-card-text">{game.description_th}</p>
+              <p className="ppg-card-text">{t('intro')}</p>
+            </div>
+          </div>
+          <div className="ppg-game-mode-section">
+            <p className="ppg-game-section-label" id="ppg-game-mode-label">
+              {t('modeLabel')}
+            </p>
+            <div
+              className="ppg-game-modes"
+              role="radiogroup"
+              aria-labelledby="ppg-game-mode-label"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === 'practice'}
+                className="ppg-game-mode-card"
+                data-ppg-game-mode-option="practice"
+                onClick={handlePracticeClick}
+              >
+                <span className="ppg-game-mode-title">{t('modePractice')}</span>
+                <span className="ppg-game-mode-desc">{t('modePracticeDesc')}</span>
+                <span className="ppg-game-mode-meta">{t('modePracticeMeta')}</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === 'challenge'}
+                className="ppg-game-mode-card"
+                data-ppg-game-mode-option="challenge"
+                onClick={handleChallengeClick}
+              >
+                <span className="ppg-game-mode-title">{t('modeChallenge')}</span>
+                <span className="ppg-game-mode-desc">{t('modeChallengeDesc')}</span>
+                <span className="ppg-game-mode-meta">{t('modeChallengeMeta')}</span>
+              </button>
+            </div>
+          </div>
+          <div className="ppg-game-intro-tools">
+            <SoundToggleButton
+              muted={sound.muted}
+              onToggle={sound.toggleMute}
+              label={sound.muted ? t('soundOffLabel') : t('soundOnLabel')}
+              visible={sound.muted ? t('soundOffShort') : t('soundOnShort')}
+            />
+          </div>
           <p className="ppg-card-text ppg-game-practice">{t('practiceNote')}</p>
           <div className="ppg-game-stats">
             {start.attempts > 0 ? (
@@ -526,7 +1180,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
               type="button"
               className="ppg-game-btn ppg-game-btn-primary"
               data-ppg-game-start="true"
-              onClick={startRound}
+              onClick={handleReplayClick}
             >
               {t('start')}
             </button>
@@ -535,73 +1189,164 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       )}
 
       {(phase === 'round' || phase === 'submitting') && (
-        <section className="ppg-game-round" data-ppg-game-round="true">
-          <p className="ppg-game-progress" data-ppg-game-progress="true">
-            {tRaw('progress', { current: index + 1, total })}
-          </p>
+        <section
+          className="ppg-game-round"
+          data-ppg-game-round="true"
+          aria-busy={phase === 'submitting' ? 'true' : undefined}
+        >
+          {renderHud()}
           <div
-            ref={questionRef}
-            tabIndex={-1}
-            role="group"
-            aria-label={`${tRaw('questionOf', { current: index + 1, total })}: ${currentItem.prompt_th}`}
-            className="ppg-game-question"
-            data-ppg-game-question={currentItem.order_index}
+            key={currentItem.order_index}
+            className="ppg-game-mission"
+            data-ppg-game-mission={currentItem.order_index}
           >
-            {renderItem(currentItem)}
-          </div>
-          {error ? (
             <div
-              ref={errorRef}
+              ref={questionRef}
               tabIndex={-1}
-              role="alert"
-              className="ppg-game-error"
-              data-ppg-game-error={error}
+              role="group"
+              aria-label={`${tRaw('questionOf', { current: index + 1, total })}: ${currentItem.prompt_th}`}
+              className="ppg-game-question"
+              data-ppg-game-question={currentItem.order_index}
             >
-              <p>{tRaw(`errors.${error}`)}</p>
-              <button
-                type="button"
-                className="ppg-game-btn"
-                data-ppg-game-retry="true"
-                onClick={() => {
-                  setError(null)
-                  void handleSubmit()
-                }}
-                disabled={phase === 'submitting'}
-              >
-                {t('retry')}
-              </button>
+              {renderItem(currentItem)}
             </div>
-          ) : null}
-          {!allAnswered ? <p className="ppg-game-hint">{t('submitHint')}</p> : null}
-          <div className="ppg-game-actions">
-            <button
-              type="button"
-              className="ppg-game-btn"
-              data-ppg-game-prev="true"
-              onClick={() => goTo(index - 1)}
-              disabled={index === 0 || phase === 'submitting'}
-            >
-              {t('previous')}
-            </button>
-            <button
-              type="button"
-              className="ppg-game-btn"
-              data-ppg-game-next="true"
-              onClick={() => goTo(index + 1)}
-              disabled={index >= total - 1 || phase === 'submitting'}
-            >
-              {t('next')}
-            </button>
-            <button
-              type="button"
-              className="ppg-game-btn ppg-game-btn-primary"
-              data-ppg-game-submit="true"
-              onClick={() => void handleSubmit()}
-              disabled={!allAnswered || phase === 'submitting'}
-              aria-busy={phase === 'submitting' ? 'true' : undefined}
-            >
-              {phase === 'submitting' ? t('submitting') : t('submit')}
-            </button>
+
+            {error ? (
+              <div
+                ref={errorRef}
+                tabIndex={-1}
+                role="alert"
+                className="ppg-game-error"
+                data-ppg-game-error={error.code}
+                data-ppg-game-error-scope={error.scope}
+              >
+                <p>
+                  {tRaw(
+                    `${error.scope === 'check' ? 'checkErrors' : 'errors'}.${error.code}`,
+                  )}
+                </p>
+                <button
+                  type="button"
+                  className="ppg-game-btn"
+                  data-ppg-game-retry="true"
+                  onClick={handleRetry}
+                  disabled={phase === 'submitting' || checking}
+                >
+                  {error.scope === 'check' ? t('checkRetry') : t('retry')}
+                </button>
+              </div>
+            ) : null}
+
+            {!currentFeedback && autoFinish === null ? (
+              <>
+                {!isCurrentComplete && phase !== 'submitting' ? (
+                  <p className="ppg-game-hint">{t('checkHint')}</p>
+                ) : null}
+                <div className="ppg-game-actions">
+                  <button
+                    type="button"
+                    className="ppg-game-btn ppg-game-btn-primary"
+                    data-ppg-game-check="true"
+                    onClick={handleCheckClick}
+                    disabled={!isCurrentComplete || checking || phase === 'submitting'}
+                    aria-busy={checking ? 'true' : undefined}
+                  >
+                    {checking ? t('checking') : t('check')}
+                  </button>
+                </div>
+              </>
+            ) : null}
+
+            {phase === 'submitting' && !currentFeedback ? (
+              <p className="ppg-game-submitting" data-ppg-game-submitting="true" role="status">
+                {t('submitting')}
+              </p>
+            ) : null}
+
+            {currentFeedback ? (
+              <section
+                className="ppg-game-feedback"
+                data-ppg-game-feedback="true"
+                data-ppg-game-feedback-correct={currentFeedback.correct ? 'true' : 'false'}
+                aria-label={t('feedbackLabel')}
+              >
+                <div className="ppg-game-feedback-head">
+                  <MascotReaction
+                    mood={currentFeedback.correct ? 'happy' : 'oops'}
+                    message={
+                      currentFeedback.correct
+                        ? t('mascotCheckCorrect')
+                        : t('mascotCheckWrong')
+                    }
+                    className="ppg-game-feedback-mascot"
+                  />
+                  <div className="ppg-game-feedback-copy">
+                    <h3
+                      ref={feedbackRef}
+                      tabIndex={-1}
+                      className="ppg-game-feedback-heading"
+                    >
+                      {t(
+                        currentFeedback.correct
+                          ? 'feedbackCorrectTitle'
+                          : 'feedbackWrongTitle',
+                      )}
+                    </h3>
+                    <p className="ppg-card-text">
+                      {t(
+                        currentFeedback.correct
+                          ? 'feedbackCorrectBody'
+                          : 'feedbackWrongBody',
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <dl className="ppg-game-feedback-answers">
+                  <div>
+                    <dt>{t('correctAnswer')}</dt>
+                    <dd>
+                      <ReviewAnswer
+                        item={currentItem}
+                        template={game.template}
+                        answer={currentFeedback.correct_answer}
+                        emptyLabel={t('noAnswer')}
+                        unknownLabel={t('unknownAnswer')}
+                      />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t('explanation')}</dt>
+                    <dd className="ppg-game-feedback-explanation">
+                      {currentFeedback.explanation_th}
+                    </dd>
+                  </div>
+                </dl>
+                {phase === 'submitting' ? (
+                  <p className="ppg-game-submitting" data-ppg-game-submitting="true" role="status">
+                    {t('submitting')}
+                  </p>
+                ) : null}
+                {autoFinish === null ? (
+                  <div className="ppg-game-actions">
+                    <button
+                      type="button"
+                      className="ppg-game-btn ppg-game-btn-primary"
+                      data-ppg-game-feedback-next="true"
+                      data-ppg-game-submit={index >= total - 1 ? 'true' : undefined}
+                      onClick={handleNextFeedback}
+                      disabled={phase === 'submitting'}
+                      aria-busy={phase === 'submitting' ? 'true' : undefined}
+                    >
+                      {phase === 'submitting'
+                        ? t('submitting')
+                        : index >= total - 1
+                          ? t('feedbackFinish')
+                          : t('feedbackNext')}
+                    </button>
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
           </div>
         </section>
       )}

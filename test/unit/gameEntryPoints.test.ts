@@ -253,6 +253,54 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'backToMap',
     'breadcrumbCourse',
     'breadcrumbChapter',
+    'modeLabel',
+    'modePractice',
+    'modePracticeDesc',
+    'modePracticeMeta',
+    'modeChallenge',
+    'modeChallengeDesc',
+    'modeChallengeMeta',
+    'modeSelectedLive',
+    'missionProgress',
+    'dotsLabel',
+    'dotCorrect',
+    'dotWrong',
+    'dotCurrent',
+    'dotUpcoming',
+    'scoreProjection',
+    'comboLabel',
+    'comboAria',
+    'heartsLabel',
+    'timerLabelPractice',
+    'timerLabelChallenge',
+    'soundOnShort',
+    'soundOffShort',
+    'soundOnLabel',
+    'soundOffLabel',
+    'mascotIntro',
+    'mascotCheckCorrect',
+    'mascotCheckWrong',
+    'mascotResultWin',
+    'mascotResultLose',
+    'check',
+    'checking',
+    'checkHint',
+    'checkRetry',
+    'checkLiveCorrect',
+    'checkLiveWrong',
+    'autoFinishHearts',
+    'autoFinishTime',
+    'feedbackLabel',
+    'feedbackCorrectTitle',
+    'feedbackWrongTitle',
+    'feedbackCorrectBody',
+    'feedbackWrongBody',
+    'feedbackNext',
+    'feedbackFinish',
+    'gradeLabel',
+    'resultModeLabel',
+    'resultAutoFinishHearts',
+    'resultAutoFinishTime',
   ]
   for (const key of required) {
     const value = games[key]
@@ -290,6 +338,21 @@ test('the games namespace is in the client message subset and carries Thai copy 
   for (const band of ['not_cleared', 'cleared', 'two_stars', 'three_stars']) {
     expect(typeof bands[band], `resultBands.${band}`).toBe('string')
     expect(hasThai(bands[band])).toBe(true)
+  }
+  const checkErrors = games.checkErrors as Record<string, string>
+  for (const key of [
+    'unauthorized',
+    'gateClosed',
+    'denied',
+    'invalid',
+    'notFound',
+    'notConfigured',
+    'network',
+    'generic',
+  ]) {
+    expect(typeof checkErrors[key], `checkErrors.${key}`).toBe('string')
+    expect(hasThai(checkErrors[key]), `checkErrors.${key} is Thai`).toBe(true)
+    expect(checkErrors[key]).not.toContain('gate_closed')
   }
   const errors = games.errors as Record<string, string>
   for (const key of [
@@ -338,6 +401,9 @@ test('game components are client-safe, token-only and never compute a score; val
       'components/games/gameReview.ts',
       'components/games/gameValidation.ts',
       'components/games/ArcadeHubSection.tsx',
+      'components/games/MascotReaction.tsx',
+      'components/games/GameConfetti.tsx',
+      'components/games/useGameSound.ts',
     ]),
   )
   for (const oldFile of ['SlideDoctorItem.tsx', 'QuickMatchItem.tsx', 'OrderUpItem.tsx']) {
@@ -352,6 +418,9 @@ test('game components are client-safe, token-only and never compute a score; val
     'SlideClinicItem.tsx',
     'ChartLabItem.tsx',
     'StageCueItem.tsx',
+    'MascotReaction.tsx',
+    'GameConfetti.tsx',
+    'useGameSound.ts',
   ]) {
     const src = read(`components/games/${clientFile}`)
     expect(src, clientFile).toMatch(/^\s*['"]use client['"]/)
@@ -385,7 +454,15 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(review).toContain('parseStageCueAnswer')
   const player = read('components/games/GamePlayer.tsx')
   expect(player).toContain("fetch('/api/games/submit'")
-  expect(player).toContain("mode: 'practice'")
+  expect(player).toContain("fetch('/api/games/check'")
+  expect(player).toContain('mode,')
+  expect(player).toContain('gameScoreForProgress')
+  expect(player).toContain('gameWrongPlaceholderAnswer')
+  expect(player).toContain('isGameCheckOkPayload')
+  expect(player).toContain('gameGradeForScore')
+  expect(player).toContain('useGameSound')
+  expect(player).toContain('MascotReaction')
+  expect(player).toContain('GameConfetti')
   expect(player).toContain('duration_ms')
   expect(player).toContain('gameAnswerSyntaxValid')
   expect(player).toContain('isGameAnswerComplete')
@@ -449,6 +526,13 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
     '.ppg-game-stage-cue',
     '.ppg-game-error',
     '.ppg-game-review-item',
+    '.ppg-game-hud',
+    '.ppg-game-mode-card',
+    '.ppg-game-mascot',
+    '.ppg-game-feedback',
+    '.ppg-game-grade',
+    '.ppg-game-sound-toggle',
+    '.ppg-game-confetti',
   ]) {
     expect(block, selector).toContain(selector)
   }
@@ -471,6 +555,9 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   ]) {
     expect(block).toMatch(new RegExp(`${target.replace('.', '\\.')}\\s*\\{[^}]*min-height:\\s*44px`))
   }
+  for (const target of ['.ppg-game-mode-card', '.ppg-game-sound-toggle']) {
+    expect(block).toMatch(new RegExp(`${target.replace('.', '\\.')}\\s*\\{[^}]*min-height:\\s*44px`))
+  }
   expect(block).toMatch(
     /\.ppg-game-player \.ppg-link,\s*\.ppg-page-wrap\[data-ppg-game-unavailable\] \.ppg-link\s*\{[^}]*min-height:\s*44px/,
   )
@@ -481,6 +568,10 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toContain(".ppg-game-stage-cue[aria-pressed='true']")
   expect(block).toContain('@keyframes ppg-game-chart-bar-grow')
   expect(block).toContain('@keyframes ppg-game-effect-exit')
+  expect(block).toContain('@keyframes ppg-game-mission-in')
+  expect(block).toContain('@keyframes ppg-game-flame-pulse')
+  expect(block).toContain('@keyframes ppg-game-mascot-jump')
+  expect(block).toContain('@keyframes ppg-game-confetti-fall')
   expect(block).toContain('var(--ppg-')
   expect(block).toMatch(/@media \(min-width: 700px\)/)
   expect(block).toMatch(/@media \(max-width: 480px\)/)
@@ -515,6 +606,9 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   const reducedStart = block.indexOf('@media (prefers-reduced-motion: reduce)')
   const printStart = block.indexOf('@media print')
   const reducedBlock = block.slice(reducedStart, printStart)
+  expect(forcedBlock).toContain('.ppg-game-hud')
+  expect(forcedBlock).toContain('.ppg-game-confetti')
+  expect(reducedBlock).toContain('.ppg-game-confetti')
   expect(reducedBlock).toContain('.ppg-game-stage-object[data-ppg-stage-effect]')
   expect(reducedBlock).toMatch(/\.ppg-game-chart-line\s*\{[^}]*stroke-dashoffset:\s*0/)
 
