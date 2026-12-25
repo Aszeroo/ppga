@@ -542,7 +542,13 @@ export function ChartLabItem({ item, value, onChange, disabled, idPrefix }: Game
             </div>
           </div>
 
-          <div className="ppg-game-chart-preview" data-ppg-chart-preview-wrap="true">
+          <div
+            className="ppg-game-chart-preview"
+            data-ppg-chart-preview-wrap="true"
+            role="region"
+            aria-label={t('chartPreviewRegionLabel')}
+            tabIndex={0}
+          >
             {renderPreview()}
           </div>
         </div>

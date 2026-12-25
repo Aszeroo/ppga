@@ -13,7 +13,7 @@ import {
   useGameSound,
   type GameSoundName,
 } from '../../components/games/useGameSound'
-import { gameGradeForScore } from '../../components/games/gameValidation'
+import { GAME_GRADE_CONTRACT, gameGradeForScore } from '../../lib/games'
 
 interface FakeOscillator {
   type: string
@@ -94,7 +94,8 @@ afterEach(() => {
 })
 
 describe('gameGradeForScore', () => {
-  test('maps score thresholds to S/A/B/C with defensive fallbacks', () => {
+  test('uses the shared grade contract and maps exact 700/800/900 boundaries with defensive fallbacks', () => {
+    expect(GAME_GRADE_CONTRACT).toEqual({ sMinScore: 900, aMinScore: 800, bMinScore: 700 })
     expect(gameGradeForScore(1000)).toBe('S')
     expect(gameGradeForScore(900)).toBe('S')
     expect(gameGradeForScore(899)).toBe('A')
@@ -215,7 +216,7 @@ describe('useGameSound', () => {
     expect(FakeAudioContext.instances).toHaveLength(0)
   })
 
-  test('closes the AudioContext on unmount', () => {
+  test('closes the AudioContext on unmount and ignores later play calls', () => {
     installAudioContext()
     const { result, unmount } = renderHook(() => useGameSound())
     act(() => {
@@ -223,8 +224,24 @@ describe('useGameSound', () => {
     })
     const context = FakeAudioContext.instances[0]
     expect(context.closed).toBe(false)
+    const oscillatorCount = context.oscillators.length
     unmount()
     expect(context.closed).toBe(true)
+    act(() => {
+      result.current.play('win')
+    })
+    expect(FakeAudioContext.instances).toHaveLength(1)
+    expect(context.oscillators.length).toBe(oscillatorCount)
+  })
+
+  test('a play call after unmount never lazily creates an AudioContext', () => {
+    installAudioContext()
+    const { result, unmount } = renderHook(() => useGameSound())
+    unmount()
+    act(() => {
+      result.current.play('correct')
+    })
+    expect(FakeAudioContext.instances).toHaveLength(0)
   })
 
   test('plays every sound name without throwing and survives missing or broken audio', () => {

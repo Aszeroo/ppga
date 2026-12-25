@@ -24,24 +24,41 @@ function hasThai(value: unknown): boolean {
   })
 }
 
-test('resolveArcadeLobbyAccess: staff/closed profiles get the staff surface; learners follow the gate', () => {
+test('resolveArcadeLobbyAccess: staff/closed profiles, expired sessions and upstream errors are split', () => {
   const openGate = { status: 'ok', consent: true, submitted: true, override: false }
   for (const role of ['teacher', 'admin', undefined, null]) {
     expect(resolveArcadeLobbyAccess({ profileStatus: 'ok', role, gate: openGate }), String(role)).toBe('staff')
   }
-  for (const profileStatus of ['error', 'empty', 'unauthorized', 'not-configured']) {
+  // A missing/empty profile row is still a non-learner staff/unavailable surface.
+  expect(
+    resolveArcadeLobbyAccess({ profileStatus: 'empty', role: 'learner', gate: openGate }),
+  ).toBe('staff')
+  // Expired/missing session goes to login; upstream read failures use the
+  // Thai error/retry surface instead of misleading staff copy.
+  expect(
+    resolveArcadeLobbyAccess({ profileStatus: 'unauthorized', role: 'learner', gate: openGate }),
+  ).toBe('unauthorized')
+  for (const profileStatus of ['error', 'not-configured']) {
     expect(
       resolveArcadeLobbyAccess({ profileStatus, role: 'learner', gate: openGate }),
       profileStatus,
-    ).toBe('staff')
+    ).toBe('gate-error')
   }
 
-  // A learner with an unreadable gate read gets the honest error surface.
-  for (const gate of [null, undefined, { status: 'error' }, { status: 'denied' }, { status: 'unauthorized' }]) {
+  // A learner with an unreadable gate read gets the honest error surface,
+  // while an expired gate session goes to login.
+  for (const gate of [null, undefined, { status: 'error' }, { status: 'denied' }, { status: 'not-configured' }]) {
     expect(
       resolveArcadeLobbyAccess({ profileStatus: 'ok', role: 'learner', gate: gate as never }),
     ).toBe('gate-error')
   }
+  expect(
+    resolveArcadeLobbyAccess({
+      profileStatus: 'ok',
+      role: 'learner',
+      gate: { status: 'unauthorized' },
+    }),
+  ).toBe('unauthorized')
 
   // Consent is required even with a submitted Pre-Test or an audited override.
   expect(
@@ -133,6 +150,7 @@ test('the /arcade page is a dynamic server page with gate redirects, staff/empty
   expect(page).toContain('resolveArcadeLobbyAccess(')
   expect(page).toContain('arcadeLobbyCatalogState(')
   expect(page).toContain('summarizeArcadeLobby(')
+  expect(page).toContain("redirect('/login')")
   expect(page).toContain("redirect('/')")
   expect(page).toContain("redirect('/pre-test')")
 
@@ -162,6 +180,12 @@ test('the /arcade page is a dynamic server page with gate redirects, staff/empty
   expect(page).toContain("t('arcadeTitle')")
   expect(page).toContain("t('arcadeIntro')")
   expect(page).toContain("t('arcadePracticeNote')")
+  // Lobby cabinets sit under an h2 section heading (page h1 -> h2 -> cabinet h3).
+  expect(page).toContain('data-ppg-arcade-cabinets="true"')
+  expect(page).toContain('aria-labelledby="ppg-arcade-cabinets-title"')
+  expect(page).toContain('<h2')
+  expect(page).toContain('id="ppg-arcade-cabinets-title"')
+  expect(page).toContain("t('arcadeCabinetsHeading')")
   expect(page).toContain("t('arcadeSummaryLabel')")
   expect(page).toContain("t('arcadeSummaryPlayed'")
   expect(page).toContain("t('arcadeSummaryCleared'")
@@ -221,6 +245,7 @@ test('new Thai arcade lobby copy and metadata exist and the retired dashboard co
     'arcadeSummaryCleared',
     'arcadeSummaryStars',
     'arcadeBackLabel',
+    'arcadeCabinetsHeading',
   ]
   for (const key of required) {
     expect(hasThai(games[key]), `games.${key}`).toBe(true)
@@ -254,6 +279,8 @@ test('cabinet CSS covers marquee, screen, deck, compact variant, hero/grid, redu
     '.ppg-arcade-grid',
     '.ppg-arcade-enter',
     '.ppg-arcade-preview-head',
+    '.ppg-arcade-cabinets',
+    '.ppg-arcade-cabinets-title',
   ]) {
     expect(block, selector).toContain(selector)
   }

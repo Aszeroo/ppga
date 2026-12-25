@@ -26,6 +26,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   delete (window as unknown as { matchMedia?: unknown }).matchMedia
+  delete (window as unknown as { AudioContext?: unknown }).AudioContext
+  FakeAudioContext.instances = []
   window.localStorage.clear()
 })
 
@@ -542,8 +544,12 @@ test('challenge countdown (still running with reduced motion) auto-finishes at 0
   expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(1)
   expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
   expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe('time')
-  expect(container.querySelector('[data-ppg-mascot-mood="lose"]')).toBeTruthy()
-  expect(container.querySelector('[data-ppg-game-auto-note]')?.textContent).toBe(text('resultAutoFinishTime'))
+  // Hearts/time ran out, but the server marked the run passed: celebrate it.
+  expect(container.querySelector('[data-ppg-mascot-mood="win"]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-game-confetti]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-game-auto-note]')?.textContent).toBe(
+    text('resultAutoFinishTimePassed'),
+  )
   const review2 = container.querySelector('[data-ppg-review-item="2"]')!
   expect(review2.textContent).toContain(text('unknownAnswer'))
   expect(review2.textContent).not.toContain('__wrong')
@@ -640,6 +646,71 @@ test('challenge mode auto-finishes immediately when hearts reach zero, filling o
   expect(review4.textContent).not.toContain('__wrong')
 })
 
+test('hearts-zero auto-finish that still passes celebrates with win sound, confetti and the passed auto note', async () => {
+  FakeAudioContext.instances = []
+  ;(window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext
+  const fetchMock = apiMock({
+    check: (body) =>
+      checkOk('type=pie|elements=legend', false, `Explanation ${Number(body.order_index)}`),
+    submit: () =>
+      jsonResponse({
+        ok: true,
+        score: 600,
+        accuracy: 0.5,
+        stars: 1,
+        correct_count: 2,
+        total_items: 4,
+        longest_streak: 1,
+        passed: true,
+        feedback: [1, 2, 3, 4].map((order) => ({
+          order_index: order,
+          correct: order <= 2,
+          correct_answer: 'type=pie|elements=legend',
+          explanation_th: `Explanation ${order}`,
+        })),
+        best: { score: 600, stars: 1, is_personal_best: true },
+        reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+      }),
+  })
+  const { container } = renderPlayer(
+    chartStart({
+      items: [chartItem(1), chartItem(2), chartItem(3), chartItem(4)],
+    }),
+  )
+  clickStart(container, 'challenge')
+  for (let order = 1; order <= 2; order += 1) {
+    chartAnswer(container, 'line')
+    clickCheck(container)
+    await waitForFeedback(container)
+    fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+    await waitFor(() => {
+      expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe(
+        String(order + 1),
+      )
+    })
+  }
+  // Third wrong answer empties hearts and auto-finishes immediately.
+  chartAnswer(container, 'line')
+  clickCheck(container)
+  await waitForPhase(container, 'result')
+  expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(3)
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
+  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe(
+    'hearts',
+  )
+  expect(container.querySelector('[data-ppg-game-auto-note]')?.textContent).toBe(
+    text('resultAutoFinishHeartsPassed'),
+  )
+  expect(container.querySelector('[data-ppg-mascot-mood="win"]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-mascot-mood="win"] [data-ppg-mascot-bubble]')?.textContent).toBe(
+    text('mascotResultWin'),
+  )
+  expect(container.querySelector('[data-ppg-game-confetti]')).toBeTruthy()
+  const oscillators = FakeAudioContext.instances[0].oscillators
+  // Win sound ends on the high 1046.5Hz tone (lose would end on 246.94Hz).
+  expect(oscillators[oscillators.length - 1]?.frequency.value).toBe(1046.5)
+})
+
 test('sound toggle persists in localStorage, suppresses audio while muted and resumes after unmuting', async () => {
   FakeAudioContext.instances = []
   window.localStorage.setItem(GAME_SOUND_STORAGE_KEY, '1')
@@ -672,8 +743,9 @@ test('sound toggle persists in localStorage, suppresses audio while muted and re
     expect(container.querySelector('[data-ppg-game-sound-toggle]')?.getAttribute('data-ppg-game-sound-muted')).toBe('true')
   })
   const toggle = () => container.querySelector<HTMLButtonElement>('[data-ppg-game-sound-toggle]')!
-  expect(toggle().getAttribute('aria-pressed')).toBe('true')
-  expect(toggle().getAttribute('aria-label')).toBe(text('soundOffLabel'))
+  // Static accessible label + aria-pressed = sound enabled; muted means false.
+  expect(toggle().getAttribute('aria-pressed')).toBe('false')
+  expect(toggle().getAttribute('aria-label')).toBe(text('soundLabel'))
   expect(toggle().textContent).toContain(text('soundOffShort'))
 
   clickStart(container)
@@ -685,9 +757,10 @@ test('sound toggle persists in localStorage, suppresses audio while muted and re
   expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(1)
 
   fireEvent.click(toggle())
-  expect(toggle().getAttribute('aria-pressed')).toBe('false')
+  expect(toggle().getAttribute('aria-pressed')).toBe('true')
   expect(toggle().getAttribute('data-ppg-game-sound-muted')).toBe('false')
-  expect(toggle().getAttribute('aria-label')).toBe(text('soundOnLabel'))
+  expect(toggle().getAttribute('aria-label')).toBe(text('soundLabel'))
+  expect(toggle().textContent).toContain(text('soundOnShort'))
   expect(window.localStorage.getItem(GAME_SOUND_STORAGE_KEY)).toBe('0')
 
   fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
@@ -806,7 +879,7 @@ test('result renders grade badge, stars, band, reward copy, mascot and confetti 
       daily: 10,
       personalBest: true,
       passed: false,
-      confetti: true,
+      confetti: false,
       mood: 'lose',
       bestScore: 550,
       bestStars: 1,
@@ -1315,6 +1388,478 @@ test('double submit is blocked while the request is in flight', async () => {
   })
   await waitForPhase(container, 'result')
   expect(container.querySelector('[data-ppg-game-score]')?.getAttribute('data-ppg-game-score')).toBe('1000')
+})
+
+test('mode radiogroup has roving tabIndex and Arrow/Home/End keyboard selection', () => {
+  const { container } = renderPlayer(chartStart())
+  const practice = container.querySelector<HTMLButtonElement>(
+    '[data-ppg-game-mode-option="practice"]',
+  )!
+  const challenge = container.querySelector<HTMLButtonElement>(
+    '[data-ppg-game-mode-option="challenge"]',
+  )!
+  const group = container.querySelector<HTMLElement>('[role="radiogroup"]')!
+  expect(group.getAttribute('aria-labelledby')).toBe('ppg-game-mode-label')
+  expect(group.querySelectorAll('[role="radio"]')).toHaveLength(2)
+  expect(practice.getAttribute('aria-checked')).toBe('true')
+  expect(practice.tabIndex).toBe(0)
+  expect(challenge.tabIndex).toBe(-1)
+
+  practice.focus()
+  fireEvent.keyDown(practice, { key: 'ArrowRight' })
+  expect(challenge.getAttribute('aria-checked')).toBe('true')
+  expect(practice.getAttribute('aria-checked')).toBe('false')
+  expect(challenge.tabIndex).toBe(0)
+  expect(practice.tabIndex).toBe(-1)
+  expect(document.activeElement).toBe(challenge)
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
+    fill(text('modeSelectedLive'), { mode: text('modeChallenge') }),
+  )
+
+  fireEvent.keyDown(challenge, { key: 'ArrowLeft' })
+  expect(practice.getAttribute('aria-checked')).toBe('true')
+  expect(document.activeElement).toBe(practice)
+
+  fireEvent.keyDown(practice, { key: 'ArrowDown' })
+  expect(challenge.getAttribute('aria-checked')).toBe('true')
+  fireEvent.keyDown(challenge, { key: 'ArrowUp' })
+  expect(practice.getAttribute('aria-checked')).toBe('true')
+
+  fireEvent.keyDown(practice, { key: 'End' })
+  expect(challenge.getAttribute('aria-checked')).toBe('true')
+  expect(document.activeElement).toBe(challenge)
+  fireEvent.keyDown(challenge, { key: 'Home' })
+  expect(practice.getAttribute('aria-checked')).toBe('true')
+  expect(document.activeElement).toBe(practice)
+
+  // Non-navigation keys do not change the selection.
+  fireEvent.keyDown(practice, { key: 'a' })
+  expect(practice.getAttribute('aria-checked')).toBe('true')
+})
+
+test('result replay mode picker defaults to the played mode and replays in the chosen mode', async () => {
+  const passedResult: GameSubmitOk = {
+    ok: true,
+    score: 1000,
+    accuracy: 1,
+    stars: 3,
+    correct_count: 1,
+    total_items: 1,
+    longest_streak: 1,
+    passed: true,
+    feedback: [
+      {
+        order_index: 1,
+        correct: true,
+        correct_answer: 'type=column|elements=',
+        explanation_th: 'Explanation for item 1',
+      },
+    ],
+    best: { score: 1000, stars: 3, is_personal_best: true },
+    reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+  }
+  const fetchMock = apiMock({
+    check: () => checkOk('type=column|elements=', true),
+    submit: () => jsonResponse(passedResult),
+  })
+  const { container } = renderPlayer(chartStart())
+  clickStart(container, 'challenge')
+  chartAnswer(container, 'column')
+  clickCheck(container)
+  await waitForFeedback(container)
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+  await waitForPhase(container, 'result')
+
+  const group = container.querySelector<HTMLElement>('[data-ppg-game-mode-group="replay"]')!
+  expect(group).toBeTruthy()
+  expect(group.getAttribute('aria-labelledby')).toBe('ppg-game-replay-mode-label')
+  expect(container.querySelector('#ppg-game-replay-mode-label')?.textContent).toBe(
+    text('replayModeLabel'),
+  )
+  const practice = group.querySelector<HTMLButtonElement>(
+    '[data-ppg-game-replay-mode-option="practice"]',
+  )!
+  const challenge = group.querySelector<HTMLButtonElement>(
+    '[data-ppg-game-replay-mode-option="challenge"]',
+  )!
+  expect(challenge.getAttribute('aria-checked')).toBe('true')
+  expect(practice.getAttribute('aria-checked')).toBe('false')
+  expect(challenge.tabIndex).toBe(0)
+  expect(practice.tabIndex).toBe(-1)
+  expect(container.querySelector('[data-ppg-game-replay]')?.getAttribute('data-ppg-game-replay-mode')).toBe(
+    'challenge',
+  )
+  // The result label keeps describing the mode that was actually played.
+  expect(container.querySelector('[data-ppg-game-result-mode]')?.getAttribute('data-ppg-game-result-mode')).toBe(
+    'challenge',
+  )
+  expect(container.querySelector('[data-ppg-game-result-mode-label]')?.textContent).toContain(
+    text('modeChallenge'),
+  )
+
+  // Selecting Practice for the replay does not rewrite the played result.
+  fireEvent.click(practice)
+  expect(practice.getAttribute('aria-checked')).toBe('true')
+  expect(challenge.getAttribute('aria-checked')).toBe('false')
+  expect(practice.tabIndex).toBe(0)
+  expect(container.querySelector('[data-ppg-game-replay]')?.getAttribute('data-ppg-game-replay-mode')).toBe(
+    'practice',
+  )
+  expect(container.querySelector('[data-ppg-game-result-mode]')?.getAttribute('data-ppg-game-result-mode')).toBe(
+    'challenge',
+  )
+  expect(container.querySelector('[data-ppg-game-result-mode-label]')?.textContent).toContain(
+    text('modeChallenge'),
+  )
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
+    fill(text('modeSelectedLive'), { mode: text('modePractice') }),
+  )
+
+  // Keyboard on the compact replay radiogroup works the same way.
+  practice.focus()
+  fireEvent.keyDown(practice, { key: 'ArrowRight' })
+  expect(challenge.getAttribute('aria-checked')).toBe('true')
+  expect(document.activeElement).toBe(challenge)
+  fireEvent.keyDown(challenge, { key: 'Home' })
+  expect(practice.getAttribute('aria-checked')).toBe('true')
+  expect(document.activeElement).toBe(practice)
+
+  // Replay starts immediately in the chosen practice mode.
+  fireEvent.click(container.querySelector('[data-ppg-game-replay]')!)
+  expect(container.querySelector('[data-ppg-game-player]')?.getAttribute('data-ppg-game-mode')).toBe(
+    'practice',
+  )
+  expect(container.querySelector('[data-ppg-game-timer]')?.getAttribute('data-ppg-game-timer-kind')).toBe(
+    'practice',
+  )
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe(
+    'round',
+  )
+
+  chartAnswer(container, 'column')
+  clickCheck(container)
+  await waitForFeedback(container)
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+  await waitForPhase(container, 'result')
+  const bodies = callsFor(fetchMock, '/api/games/submit').map(callBody)
+  expect(bodies).toHaveLength(2)
+  expect(bodies[0].mode).toBe('challenge')
+  expect(bodies[1].mode).toBe('practice')
+})
+
+test('auto-finish announces auto-finish + submitting once, and a failed auto-finish submit retries with the same checked answers', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(3_000_000)
+  let resolveFirst: (value: unknown) => void = () => undefined
+  let resolveSecond: (value: unknown) => void = () => undefined
+  const firstPending = new Promise((resolve) => {
+    resolveFirst = resolve
+  })
+  const secondPending = new Promise((resolve) => {
+    resolveSecond = resolve
+  })
+  const failedSlideResult: GameSubmitOk = {
+    ok: true,
+    score: 550,
+    accuracy: 0,
+    stars: 1,
+    correct_count: 0,
+    total_items: 2,
+    longest_streak: 0,
+    passed: false,
+    feedback: [
+      { order_index: 1, correct: false, correct_answer: 'z1=b|z2=a', explanation_th: 'Explanation 1' },
+      { order_index: 2, correct: false, correct_answer: 'z1=e|z2=d', explanation_th: 'Explanation 2' },
+    ],
+    best: { score: 550, stars: 1, is_personal_best: true },
+    reward: { xp_awarded: 0, daily_xp: 10, daily_cap: 50, reason: 'not_cleared' },
+  }
+  let submitCount = 0
+  const fetchMock = apiMock({
+    check: () => checkOk('z1=b|z2=a', true, 'Because B and A are right'),
+    submit: () => {
+      submitCount += 1
+      return submitCount === 1 ? firstPending : secondPending
+    },
+  })
+  const { container } = renderPlayer(slideStart())
+  clickStart(container, 'challenge')
+  slideAssign(container, 'b', 'z1')
+  slideAssign(container, 'a', 'z2')
+  clickCheck(container)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-feedback]')?.getAttribute('data-ppg-game-feedback-correct')).toBe(
+    'true',
+  )
+
+  act(() => {
+    vi.advanceTimersByTime(120_000)
+  })
+  await settleMicrotasks()
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
+  const expectedLive = `${text('autoFinishTime')} ${text('submitting')}`
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(expectedLive)
+  const expectedAnswers = { '1': 'z1=b|z2=a', '2': 'z1=__wrong|z2=__wrong' }
+  expect(callBody(callsFor(fetchMock, '/api/games/submit')[0])).toEqual({
+    game_key: 'chapter-04-text-doctor',
+    answers: expectedAnswers,
+    mode: 'challenge',
+    duration_ms: 120_000,
+  })
+
+  // First submit fails with a Thai not-configured error; retry keeps the run.
+  resolveFirst({
+    ok: false,
+    status: 503,
+    json: async () => ({ ok: false, detail: 'not-configured' }),
+  })
+  await settleMicrotasks()
+  const alert = container.querySelector('[data-ppg-game-error]')
+  expect(alert?.getAttribute('data-ppg-game-error')).toBe('notConfigured')
+  expect(alert?.getAttribute('data-ppg-game-error-scope')).toBe('submit')
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe('')
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
+
+  fireEvent.click(container.querySelector('[data-ppg-game-retry]')!)
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(expectedLive)
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(2)
+  expect(callBody(callsFor(fetchMock, '/api/games/submit')[1])).toEqual({
+    game_key: 'chapter-04-text-doctor',
+    answers: expectedAnswers,
+    mode: 'challenge',
+    duration_ms: 120_000,
+  })
+
+  resolveSecond({ ok: true, status: 200, json: async () => failedSlideResult })
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe('time')
+  expect(container.querySelector('[data-ppg-game-auto-note]')?.textContent).toBe(text('resultAutoFinishTime'))
+  expect(container.querySelector('[data-ppg-mascot-mood="lose"]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-game-confetti]')).toBeNull()
+})
+
+test('timeout while a check is in flight defers auto-finish until the check resolves and keeps the checked answer', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(5_000_000)
+  let resolveCheck: (value: unknown) => void = () => undefined
+  const pendingCheck = new Promise((resolve) => {
+    resolveCheck = resolve
+  })
+  let submitBody: JsonBody | null = null
+  const fetchMock = apiMock({
+    check: () => pendingCheck,
+    submit: (body) => {
+      submitBody = body
+      return jsonResponse({
+        ok: true,
+        score: 600,
+        accuracy: 0.5,
+        stars: 1,
+        correct_count: 1,
+        total_items: 2,
+        longest_streak: 1,
+        passed: true,
+        feedback: [
+          { order_index: 1, correct: true, correct_answer: 'z1=b|z2=a', explanation_th: 'Because B and A are right' },
+          { order_index: 2, correct: false, correct_answer: 'z1=e|z2=d', explanation_th: 'Because E and D are right' },
+        ],
+        best: { score: 600, stars: 1, is_personal_best: true },
+        reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+      })
+    },
+  })
+  const { container } = renderPlayer(slideStart())
+  clickStart(container, 'challenge')
+  slideAssign(container, 'b', 'z1')
+  slideAssign(container, 'a', 'z2')
+  clickCheck(container)
+  expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(1)
+
+  // The 120s tick fires while the check is still pending: no premature submit.
+  act(() => {
+    vi.advanceTimersByTime(120_000)
+  })
+  await settleMicrotasks()
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
+
+  resolveCheck({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ok: true,
+      correct: true,
+      correct_answer: 'z1=b|z2=a',
+      explanation_th: 'Because B and A are right',
+    }),
+  })
+  await settleMicrotasks()
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
+  expect(submitBody).toEqual({
+    game_key: 'chapter-04-text-doctor',
+    answers: { '1': 'z1=b|z2=a', '2': 'z1=__wrong|z2=__wrong' },
+    mode: 'challenge',
+    duration_ms: 120_000,
+  })
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe('time')
+  expect(container.querySelector('[data-ppg-game-auto-note]')?.textContent).toBe(
+    text('resultAutoFinishTimePassed'),
+  )
+  expect(container.querySelector('[data-ppg-mascot-mood="win"]')).toBeTruthy()
+  const review1 = container.querySelector('[data-ppg-review-item="1"]')!
+  expect(review1.textContent).toContain('Tool B')
+})
+
+test('a check resolving on the expiry tick is kept before auto-finish submits placeholders', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(6_000_000)
+  let resolveCheck: (value: unknown) => void = () => undefined
+  const pendingCheck = new Promise((resolve) => {
+    resolveCheck = resolve
+  })
+  const fetchMock = apiMock({
+    check: () => pendingCheck,
+    submit: () =>
+      jsonResponse({
+        ok: true,
+        score: 200,
+        accuracy: 0,
+        stars: 1,
+        correct_count: 0,
+        total_items: 2,
+        longest_streak: 0,
+        passed: false,
+        feedback: [
+          { order_index: 1, correct: false, correct_answer: 'z1=b|z2=a', explanation_th: 'Explanation 1' },
+          { order_index: 2, correct: false, correct_answer: 'z1=e|z2=d', explanation_th: 'Explanation 2' },
+        ],
+        best: { score: 200, stars: 1, is_personal_best: true },
+        reward: { xp_awarded: 0, daily_xp: 10, daily_cap: 50, reason: 'not_cleared' },
+      }),
+  })
+  const { container } = renderPlayer(slideStart())
+  clickStart(container, 'challenge')
+  slideAssign(container, 'b', 'z1')
+  slideAssign(container, 'a', 'z2')
+  clickCheck(container)
+  act(() => {
+    vi.advanceTimersByTime(119_000)
+  })
+  await settleMicrotasks()
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
+
+  // Resolve the check and fire the 120s tick together: the answer must survive.
+  act(() => {
+    resolveCheck({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        correct: false,
+        correct_answer: 'z1=e|z2=d',
+        explanation_th: 'Because E and D are right',
+      }),
+    })
+    vi.advanceTimersByTime(1_000)
+  })
+  await settleMicrotasks()
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
+  expect(callBody(callsFor(fetchMock, '/api/games/submit')[0]).answers).toEqual({
+    '1': 'z1=b|z2=a',
+    '2': 'z1=__wrong|z2=__wrong',
+  })
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe('time')
+})
+
+test('a check response resolving after unmount is ignored and creates no audio', async () => {
+  FakeAudioContext.instances = []
+  ;(window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext
+  let resolveCheck: (value: unknown) => void = () => undefined
+  const pendingCheck = new Promise((resolve) => {
+    resolveCheck = resolve
+  })
+  const fetchMock = apiMock({
+    check: () => pendingCheck,
+    submit: () => ({} as never),
+  })
+  const { container, unmount } = renderPlayer(chartStart())
+  clickStart(container)
+  chartAnswer(container, 'column')
+  clickCheck(container)
+  const checkCall = callsFor(fetchMock, '/api/games/check')[0]
+  const signal = (checkCall[1] as RequestInit | undefined)?.signal
+  expect(signal).toBeTruthy()
+  const baseline = FakeAudioContext.instances[0].oscillators.length
+
+  unmount()
+  expect(signal?.aborted).toBe(true)
+  expect(FakeAudioContext.instances[0].close).toHaveBeenCalled()
+  resolveCheck({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ok: true,
+      correct: true,
+      correct_answer: 'type=column|elements=',
+      explanation_th: 'ok',
+    }),
+  })
+  await settleMicrotasks()
+  expect(FakeAudioContext.instances).toHaveLength(1)
+  expect(FakeAudioContext.instances[0].oscillators.length).toBe(baseline)
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
+})
+
+test('a submit response resolving after unmount is ignored and creates no audio', async () => {
+  FakeAudioContext.instances = []
+  ;(window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext
+  let resolveSubmit: (value: unknown) => void = () => undefined
+  const pendingSubmit = new Promise((resolve) => {
+    resolveSubmit = resolve
+  })
+  const fetchMock = apiMock({
+    check: () => checkOk('type=column|elements=', true),
+    submit: () => pendingSubmit,
+  })
+  const { container, unmount } = renderPlayer(chartStart())
+  clickStart(container)
+  chartAnswer(container, 'column')
+  clickCheck(container)
+  await waitForFeedback(container)
+  const baseline = FakeAudioContext.instances[0].oscillators.length
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+  const submitCall = callsFor(fetchMock, '/api/games/submit')[0]
+  const signal = (submitCall[1] as RequestInit | undefined)?.signal
+  expect(signal).toBeTruthy()
+
+  unmount()
+  expect(signal?.aborted).toBe(true)
+  expect(FakeAudioContext.instances[0].close).toHaveBeenCalled()
+  resolveSubmit({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ok: true,
+      score: 1000,
+      accuracy: 1,
+      stars: 3,
+      correct_count: 1,
+      total_items: 1,
+      longest_streak: 1,
+      passed: true,
+      feedback: [
+        { order_index: 1, correct: true, correct_answer: 'type=column|elements=', explanation_th: 'ok' },
+      ],
+      best: { score: 1000, stars: 3, is_personal_best: true },
+      reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+    }),
+  })
+  await settleMicrotasks()
+  expect(FakeAudioContext.instances).toHaveLength(1)
+  expect(FakeAudioContext.instances[0].oscillators.length).toBe(baseline)
 })
 
 test('error copy keys stay present for submit errors', () => {

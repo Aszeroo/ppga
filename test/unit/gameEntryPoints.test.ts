@@ -195,6 +195,7 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'chartValueCol',
     'chartPreviewAria',
     'chartPreviewEmpty',
+    'chartPreviewRegionLabel',
     'chartTypeSelected',
     'chartTypeCleared',
     'chartElementOn',
@@ -283,6 +284,7 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'arcadeSummaryCleared',
     'arcadeSummaryStars',
     'arcadeBackLabel',
+    'arcadeCabinetsHeading',
     'unavailableTitle',
     'unavailableBody',
     'unavailableGateBody',
@@ -318,6 +320,7 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'soundOffShort',
     'soundOnLabel',
     'soundOffLabel',
+    'soundLabel',
     'mascotIntro',
     'mascotCheckCorrect',
     'mascotCheckWrong',
@@ -340,8 +343,11 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'feedbackFinish',
     'gradeLabel',
     'resultModeLabel',
+    'replayModeLabel',
     'resultAutoFinishHearts',
+    'resultAutoFinishHeartsPassed',
     'resultAutoFinishTime',
+    'resultAutoFinishTimePassed',
   ]
   for (const key of required) {
     const value = games[key]
@@ -486,6 +492,11 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(chart).toContain('formatChartLabAnswer')
   expect(chart).toContain('gameChartLabPayload')
   expect(chart).toContain('role="img"')
+  // The horizontal-scroll preview wrapper is a focusable, named region.
+  expect(chart).toContain('data-ppg-chart-preview-wrap="true"')
+  expect(chart).toContain('role="region"')
+  expect(chart).toContain("aria-label={t('chartPreviewRegionLabel')}")
+  expect(chart).toContain('tabIndex={0}')
   const stage = read('components/games/StageCueItem.tsx')
   expect(stage).toContain('formatStageCueAnswer')
   expect(stage).toContain('gameStageCuePayload')
@@ -510,6 +521,10 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(player).toContain('gameWrongPlaceholderAnswer')
   expect(player).toContain('isGameCheckOkPayload')
   expect(player).toContain('gameGradeForScore')
+  // Grade thresholds live in the shared lib/games contract, never in the UI.
+  expect(player).not.toMatch(/score\s*>=\s*(?:900|800|700)/)
+  expect(player).not.toMatch(/<h3\s+ref=\{feedbackRef\}/)
+  expect(player).toMatch(/<h2\s+ref=\{feedbackRef\}/)
   expect(player).toContain('useGameSound')
   expect(player).toContain('MascotReaction')
   expect(player).toContain('GameConfetti')
@@ -538,6 +553,8 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(player).not.toContain('0.7 *')
   expect(player).not.toContain('0.1 *')
   const guard = read('components/games/gameValidation.ts')
+  expect(guard).toContain("export { gameGradeForScore, type GameGrade } from '../../lib/games'")
+  expect(guard).not.toMatch(/score\s*>=\s*(?:900|800|700)/)
   expect(guard).toContain('isGameSubmitOkPayload')
   expect(guard).toContain('validateGameStart')
   expect(guard).toContain('gameAnswerSyntaxValid')
@@ -640,9 +657,24 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toMatch(/@media \(max-width: 480px\)/)
 
   // Chart SVG keeps readable labels on 320/390 phones via a min-width inside
-  // a horizontal-scroll preview wrapper, with larger viewBox font sizes.
+  // a horizontal-scroll preview wrapper, with larger viewBox font sizes. The
+  // scroll wrapper is keyboard-focusable (axe scrollable-region-focusable).
   expect(block).toMatch(/\.ppg-game-chart-preview\s*\{[^}]*overflow-x:\s*auto/)
+  expect(block).toMatch(/\.ppg-game-chart-preview:focus-visible\s*\{[^}]*outline:/)
   expect(block).toMatch(/\.ppg-game-chart-svg\s*\{[^}]*min-width:\s*380px/)
+  // Sticky HUD sits below the sticky topbar on desktop and mobile.
+  expect(block).toMatch(/\.ppg-game-hud\s*\{[^}]*--ppg-game-hud-top:\s*74px/)
+  expect(block).toMatch(/\.ppg-game-hud\s*\{[^}]*top:\s*var\(--ppg-game-hud-top\)/)
+  expect(block).toMatch(
+    /@media \(max-width: 1023px\)\s*\{\s*\.ppg-game-hud\s*\{\s*--ppg-game-hud-top:\s*116px;/,
+  )
+  // Sound toggle pressed = sound enabled; muted draws the dashed face.
+  expect(block).toContain(".ppg-game-sound-toggle[aria-pressed='false']")
+  expect(block).not.toContain(".ppg-game-sound-toggle[aria-pressed='true']")
+  // Compact replay mode selector reuses the radio-card vocabulary.
+  expect(block).toContain('.ppg-game-replay-mode')
+  expect(block).toContain('.ppg-game-modes--compact')
+  expect(block).toContain('.ppg-game-mode-card--compact')
   expect(block).toMatch(/\.ppg-game-chart-title\s*\{[^}]*font-size:\s*16px/)
   expect(block).toMatch(/\.ppg-game-chart-axis-title\s*\{[^}]*font-size:\s*13px/)
   expect(block).toMatch(/\.ppg-game-chart-datalabel\s*\{[^}]*font-size:\s*13px/)
@@ -676,6 +708,9 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(forcedBlock).toContain('.ppg-cabinet-play')
   expect(forcedBlock).toContain('.ppg-arcade-enter')
   expect(reducedBlock).toContain('.ppg-game-confetti')
+  expect(reducedBlock).toMatch(/\.ppg-game-confetti\s*\{[^}]*display:\s*none/)
+  expect(reducedBlock).toContain('.ppg-game-mascot .ppg-game-mascot-img')
+  expect(reducedBlock).toContain('.ppg-game-sound-toggle')
   expect(reducedBlock).toContain('.ppg-game-stage-object[data-ppg-stage-effect]')
   expect(reducedBlock).toMatch(/\.ppg-game-chart-line\s*\{[^}]*stroke-dashoffset:\s*0/)
   expect(reducedBlock).toContain('.ppg-cabinet-screen::before')

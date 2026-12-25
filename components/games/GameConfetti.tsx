@@ -5,10 +5,10 @@ import type { CSSProperties } from 'react'
 /**
  * Token-only CSS confetti/sparkle burst for the result screen.
  *
- * Purely decorative (`aria-hidden`) and rendered only when the result passed
- * or set a new personal best. Pieces are deterministic so SSR/CSR markup is
- * stable; colours come from `--ppg-*` tokens via piece classes and the
- * reduced-motion media query hides the burst entirely.
+ * Purely decorative (`aria-hidden`) and rendered only when the server result
+ * passed. Pieces are deterministic so SSR/CSR markup is stable; colours come
+ * from `--ppg-*` tokens via piece classes and the reduced-motion media query
+ * hides the burst entirely.
  */
 const PIECE_COUNT = 28
 

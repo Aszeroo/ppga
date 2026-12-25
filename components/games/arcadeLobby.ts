@@ -15,20 +15,34 @@ export interface ArcadeLobbyGateLike {
   submitted?: boolean
 }
 
-export type ArcadeLobbyAccess = 'staff' | 'home' | 'pretest' | 'gate-error' | 'ok'
+export type ArcadeLobbyAccess =
+  | 'staff'
+  | 'home'
+  | 'pretest'
+  | 'unauthorized'
+  | 'gate-error'
+  | 'ok'
 
 /** Decide the page access state from the caller's profile + gate reads.
- * Non-learners (and a missing/closed profile) get the Thai staff/unavailable
- * surface; a learner must have an open gate (consent AND submitted|override)
- * or is sent to the same dashboard/pre-test targets the middleware enforces. */
+ * An expired/missing session is sent to login; an upstream profile/gate read
+ * failure (error / not-configured) gets the Thai error/retry surface instead
+ * of misleading staff copy. Non-learners with a readable profile (including a
+ * missing/empty profile row) get the Thai staff/unavailable surface; a learner
+ * must have an open gate (consent AND submitted|override) or is sent to the
+ * same dashboard/pre-test targets the middleware enforces. */
 export function resolveArcadeLobbyAccess(input: {
   profileStatus: string
   role: string | null | undefined
   gate: ArcadeLobbyGateLike | null | undefined
 }): ArcadeLobbyAccess {
   const { profileStatus, role, gate } = input
+  if (profileStatus === 'unauthorized') return 'unauthorized'
+  if (profileStatus === 'error' || profileStatus === 'not-configured') return 'gate-error'
   if (profileStatus !== 'ok' || role !== 'learner') return 'staff'
-  if (!gate || gate.status !== 'ok') return 'gate-error'
+  if (!gate || gate.status === 'unauthorized') {
+    return gate?.status === 'unauthorized' ? 'unauthorized' : 'gate-error'
+  }
+  if (gate.status !== 'ok') return 'gate-error'
   if (!gate.consent) return 'home'
   if (!gate.submitted && !gate.override) return 'pretest'
   return 'ok'

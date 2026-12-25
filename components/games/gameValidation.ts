@@ -41,19 +41,12 @@ export type GameStartValidity = 'ok' | 'unsupported' | 'empty' | 'invalid'
 export const GAME_CHALLENGE_SECONDS = 120
 export const GAME_MAX_HEARTS = 3
 
-export type GameGrade = 'S' | 'A' | 'B' | 'C'
-
 /**
- * Result-screen letter grade derived from the server score (0..1000):
- * S >= 900, A >= 800, B >= 700, otherwise C. Presentation only, never
- * submitted or used for rewards.
+ * Re-export the shared grade helper/contract from `lib/games.ts` so existing
+ * client-boundary imports keep one source of truth (no duplicated thresholds
+ * in the UI layer).
  */
-export function gameGradeForScore(score: number): GameGrade {
-  if (Number.isFinite(score) && score >= 900) return 'S'
-  if (Number.isFinite(score) && score >= 800) return 'A'
-  if (Number.isFinite(score) && score >= 700) return 'B'
-  return 'C'
-}
+export { gameGradeForScore, type GameGrade } from '../../lib/games'
 
 const SUPPORTED_TEMPLATES = new Set(['slide_clinic', 'chart_lab', 'stage_cue'])
 const REWARD_REASONS: readonly GameRewardReason[] = [

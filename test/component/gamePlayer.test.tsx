@@ -15,8 +15,7 @@ import { NextIntlClientProvider } from 'next-intl'
 import { afterEach, test, expect } from 'vitest'
 
 import { GamePlayer, gameSubmitErrorKey } from '../../components/games/GamePlayer'
-import { gameGradeForScore } from '../../components/games/gameValidation'
-import { gameScoreForProgress } from '../../lib/games'
+import { gameGradeForScore, gameScoreForProgress } from '../../lib/games'
 import type { GameItem, GameStartOk, GameSubmitOk } from '../../lib/games'
 import thMessages from '../../messages/th.json'
 
@@ -62,8 +61,11 @@ const tGames = thMessages.games as unknown as Record<string, unknown> & {
   comboAria: string
   heartsLabel: string
   timerLabelPractice: string
+  soundLabel: string
   soundOnLabel: string
   soundOnShort: string
+  soundOffShort: string
+  replayModeLabel: string
   mascotIntro: string
   mascotCheckCorrect: string
   mascotCheckWrong: string
@@ -436,9 +438,10 @@ test('intro shows mascot, mode selector, best state and starts the round in prac
   expect(container.querySelector('[data-ppg-game-mode-option="practice"]')?.getAttribute('aria-checked')).toBe('true')
   expect(container.querySelector('[data-ppg-game-mode-option="challenge"]')?.getAttribute('aria-checked')).toBe('false')
   const sound = container.querySelector<HTMLButtonElement>('[data-ppg-game-sound-toggle]')!
-  expect(sound.getAttribute('aria-pressed')).toBe('false')
+  expect(sound.getAttribute('aria-pressed')).toBe('true')
   expect(sound.getAttribute('data-ppg-game-sound-muted')).toBe('false')
-  expect(sound.getAttribute('aria-label')).toBe(tGames.soundOnLabel)
+  expect(sound.getAttribute('aria-label')).toBe(tGames.soundLabel)
+  expect(sound.textContent).toContain(tGames.soundOnShort)
   expect(container.querySelector('[data-ppg-game-hud]')).toBeNull()
 
   fireEvent.click(container.querySelector('[data-ppg-game-mode-option="challenge"]')!)
@@ -565,7 +568,7 @@ test('Slide Clinic linear flow: immediate check per mission, HUD hearts/combo/pr
   expect(feedback?.getAttribute('data-ppg-game-feedback-correct')).toBe('true')
   expect(feedback?.querySelector('[data-ppg-mascot-mood="happy"]')).toBeTruthy()
   expect(feedback?.querySelector('[data-ppg-mascot-bubble]')?.textContent).toBe(tGames.mascotCheckCorrect)
-  const heading = feedback?.querySelector('h3')
+  const heading = feedback?.querySelector('h2')
   expect(heading?.textContent).toBe(tGames.feedbackCorrectTitle)
   expect(feedback?.textContent).toContain(tGames.feedbackCorrectBody)
   expect(feedback?.textContent).toContain('Zone 1-1')
@@ -605,7 +608,7 @@ test('Slide Clinic linear flow: immediate check per mission, HUD hearts/combo/pr
     fill(tGames.dotCorrect, { current: 1 }),
   )
   await waitFor(() => {
-    expect(document.activeElement?.tagName.toLowerCase()).toBe('h3')
+    expect(document.activeElement?.tagName.toLowerCase()).toBe('h2')
     expect(document.activeElement?.textContent).toBe(tGames.feedbackCorrectTitle)
   })
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
@@ -1390,8 +1393,10 @@ test('gameSubmitErrorKey maps every HTTP status/token without exposing detail', 
 })
 
 test('grade helper thresholds are reflected in the rendered result badge', () => {
-  expect(gameGradeForScore(950)).toBe('S')
-  expect(gameGradeForScore(850)).toBe('A')
-  expect(gameGradeForScore(750)).toBe('B')
-  expect(gameGradeForScore(650)).toBe('C')
+  expect(gameGradeForScore(900)).toBe('S')
+  expect(gameGradeForScore(899)).toBe('A')
+  expect(gameGradeForScore(800)).toBe('A')
+  expect(gameGradeForScore(799)).toBe('B')
+  expect(gameGradeForScore(700)).toBe('B')
+  expect(gameGradeForScore(699)).toBe('C')
 })

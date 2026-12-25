@@ -23,14 +23,15 @@ import {
  * A gated learner gets the cabinet room: hero with the mascot, practice-only
  * note, the caller's own summary counts and one full `ArcadeCabinet` per
  * published game (best score, stars, attempts, cleared state from
- * `ppg_game_catalog`). The page is defensive about its gate: an unconsented
- * learner goes home, a consented learner with the Pre-Test pending goes to
- * `/pre-test`, and a non-learner (or a closed/error profile read) gets the
- * Thai staff/unavailable surface instead of the learner lobby. The middleware
- * enforces the same gates before render; the database RLS/RPC remains the
- * authority for the catalog rows. Catalog error and empty states are Thai
- * surfaces with retry and back links. `force-dynamic` because every read
- * carries the session JWT.
+ * `ppg_game_catalog`). The page is defensive about its gate: an expired or
+ * missing session goes to `/login`, an unconsented learner goes home, a
+ * consented learner with the Pre-Test pending goes to `/pre-test`, a profile
+ * or gate read failure gets the Thai error/retry surface, and a readable
+ * non-learner gets the Thai staff/unavailable surface instead of the learner
+ * lobby. The middleware enforces the same gates before render; the database
+ * RLS/RPC remains the authority for the catalog rows. Catalog error and empty
+ * states are Thai surfaces with retry and back links. `force-dynamic` because
+ * every read carries the session JWT.
  */
 export const dynamic = 'force-dynamic'
 
@@ -99,6 +100,7 @@ async function ArcadeLobby() {
     backLabel: t('arcadeBackLabel'),
   }
 
+  if (access === 'unauthorized') redirect('/login')
   if (access === 'home') redirect('/')
   if (access === 'pretest') redirect('/pre-test')
   if (access === 'staff') {
@@ -231,23 +233,35 @@ async function ArcadeLobby() {
         </div>
       </section>
 
-      <ul
-        className="ppg-arcade-grid"
-        role="list"
-        aria-label={t('arcadeTitle')}
-        data-ppg-arcade-grid="true"
+      <section
+        className="ppg-arcade-cabinets"
+        aria-labelledby="ppg-arcade-cabinets-title"
+        data-ppg-arcade-cabinets="true"
       >
-        {games.map((game, index) => (
-          <li key={game.game_key} className="ppg-arcade-grid-item">
-            <ArcadeCabinet
-              game={game}
-              machineNumber={index + 1}
-              variant="full"
-              copy={cabinetCopy}
-            />
-          </li>
-        ))}
-      </ul>
+        <h2
+          id="ppg-arcade-cabinets-title"
+          className="ppg-heading ppg-heading-text ppg-arcade-cabinets-title"
+        >
+          {t('arcadeCabinetsHeading')}
+        </h2>
+        <ul
+          className="ppg-arcade-grid"
+          role="list"
+          aria-label={t('arcadeCabinetsHeading')}
+          data-ppg-arcade-grid="true"
+        >
+          {games.map((game, index) => (
+            <li key={game.game_key} className="ppg-arcade-grid-item">
+              <ArcadeCabinet
+                game={game}
+                machineNumber={index + 1}
+                variant="full"
+                copy={cabinetCopy}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   )
 }

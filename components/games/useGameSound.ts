@@ -91,9 +91,11 @@ export interface GameSoundControls {
 export function useGameSound(): GameSoundControls {
   const [muted, setMuted] = useState(false)
   const mutedRef = useRef(false)
+  const aliveRef = useRef(false)
   const audioRef = useRef<AudioContext | null>(null)
 
   useEffect(() => {
+    aliveRef.current = true
     const stored = readGameSoundMuted()
     mutedRef.current = stored
     // Storage is only readable after mount so SSR and the first client render
@@ -101,6 +103,7 @@ export function useGameSound(): GameSoundControls {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- post-mount preference restore keeps hydration deterministic
     setMuted(stored)
     return () => {
+      aliveRef.current = false
       const context = audioRef.current
       audioRef.current = null
       if (!context) return
@@ -113,6 +116,7 @@ export function useGameSound(): GameSoundControls {
   }, [])
 
   const ensureContext = useCallback((): AudioContext | null => {
+    if (!aliveRef.current) return null
     if (audioRef.current) return audioRef.current
     const Ctor = audioContextCtor()
     if (!Ctor) return null
@@ -126,7 +130,7 @@ export function useGameSound(): GameSoundControls {
   }, [])
 
   const play = useCallback((name: GameSoundName) => {
-    if (mutedRef.current) return
+    if (!aliveRef.current || mutedRef.current) return
     const tones = SOUND_TONES[name]
     if (!tones) return
     try {

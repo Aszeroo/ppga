@@ -2892,6 +2892,11 @@
   box-shadow: var(--ppg-shadow-pixel-1);
 }
 
+.ppg-game-chart-preview:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
 /* Keep chart labels readable on 320-390px phones: the SVG keeps a readable
  * minimum width and the preview wrapper scrolls horizontally instead of
  * shrinking text below legibility or overflowing the page. */
@@ -3816,8 +3821,9 @@
  * colours; 44px targets; forced-colors, reduced-motion and print overrides
  * live in the blocks at the end of this section. */
 .ppg-game-hud {
+  --ppg-game-hud-top: 74px;
   position: sticky;
-  top: var(--ppg-space-2);
+  top: var(--ppg-game-hud-top);
   z-index: 4;
   display: flex;
   flex-wrap: wrap;
@@ -3834,6 +3840,12 @@
   box-shadow: var(--ppg-shadow-pixel-2);
   font-family: var(--font-ppg-body);
   color: var(--ppg-fg-heading);
+}
+
+@media (max-width: 1023px) {
+  .ppg-game-hud {
+    --ppg-game-hud-top: 116px;
+  }
 }
 
 .ppg-game-hud-mission {
@@ -4047,7 +4059,7 @@
   border-color: var(--ppg-blue-300);
 }
 
-.ppg-game-sound-toggle[aria-pressed='true'] {
+.ppg-game-sound-toggle[aria-pressed='false'] {
   background-color: var(--ppg-gray-100);
   border-style: dashed;
   color: var(--ppg-muted);
@@ -4177,6 +4189,27 @@
 
 .ppg-game-mode-card[aria-checked='true'] .ppg-game-mode-meta {
   color: var(--ppg-pink-ink);
+}
+
+.ppg-game-replay-mode {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+}
+
+.ppg-game-modes--compact {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ppg-space-2);
+}
+
+.ppg-game-mode-card--compact {
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  gap: 2px;
+}
+
+.ppg-game-mode-card--compact .ppg-game-mode-meta {
+  margin-top: 0;
 }
 
 /* Mascot reaction: shared illustration + speech bubble + mood transforms. */
@@ -4734,6 +4767,20 @@
     padding: var(--ppg-space-5);
     padding-bottom: calc(var(--ppg-space-5) + 8px);
   }
+}
+
+.ppg-arcade-cabinets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-3);
+  min-width: 0;
+}
+
+.ppg-arcade-cabinets-title {
+  margin: 0;
+  font-size: clamp(1.15rem, 2.4vw, 1.4rem);
+  line-height: 1.35;
+  overflow-wrap: break-word;
 }
 
 .ppg-arcade-grid {

@@ -46,6 +46,7 @@ const tGames = thMessages.games as unknown as Record<string, unknown> & {
   chartValueCol: string
   chartPreviewAria: string
   chartPreviewEmpty: string
+  chartPreviewRegionLabel: string
   chartTypeSelected: string
   chartTypeCleared: string
   chartElementOn: string
@@ -461,7 +462,13 @@ test('ChartLabItem renders the story, data table and empty preview, then emits c
     true,
   )
 
-  // Empty preview is an accessible img with the placeholder copy.
+  // Empty preview is an accessible img with the placeholder copy inside a
+  // focusable, named scroll region (the horizontal-scroll wrapper must be
+  // keyboard reachable on narrow phones).
+  const previewRegion = getByRole('region', { name: tGames.chartPreviewRegionLabel })
+  expect(previewRegion.getAttribute('data-ppg-chart-preview-wrap')).toBe('true')
+  expect(previewRegion.getAttribute('tabindex')).toBe('0')
+  expect(previewRegion.querySelector('[data-ppg-chart-preview]')).toBeTruthy()
   const emptyPreview = getByRole('img', { name: tGames.chartPreviewEmpty })
   expect(emptyPreview.getAttribute('data-ppg-chart-preview-type')).toBe('none')
   expect(container.querySelector('[data-ppg-chart-bar]')).toBeNull()

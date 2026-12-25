@@ -1,12 +1,19 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 
 import { useTranslations } from 'next-intl'
 
 import { Link } from '../../lib/i18n/routing'
 import {
   gameAnswerSyntaxValid,
+  gameGradeForScore,
   gameResultBand,
   gameScoreForProgress,
   gameWrongPlaceholderAnswer,
@@ -30,7 +37,6 @@ import {
   GAME_CHALLENGE_SECONDS,
   GAME_MAX_HEARTS,
   gameFeedbackCoversItems,
-  gameGradeForScore,
   isGameAnswerComplete,
   isGameSubmitOkPayload,
   validateGameStart,
@@ -216,7 +222,7 @@ function SoundToggleButton({
       className="ppg-game-sound-toggle"
       data-ppg-game-sound-toggle="true"
       data-ppg-game-sound-muted={muted ? 'true' : 'false'}
-      aria-pressed={muted}
+      aria-pressed={!muted}
       aria-label={label}
       onClick={onToggle}
     >
@@ -314,6 +320,107 @@ function rewardCopyKey(reason: string): string {
   return 'rewardNotCleared'
 }
 
+const MODE_OPTIONS: readonly GameMode[] = ['practice', 'challenge']
+
+/**
+ * Accessible practice/challenge radiogroup: roving tabIndex (only the checked
+ * radio is a tab stop), Arrow keys move selection + focus (wrapping), and
+ * Home/End jump to the first/last option. Reused by the intro picker and the
+ * compact replay-mode picker on the result screen.
+ */
+function GameModeGroup({
+  mode,
+  onSelect,
+  variant = 'full',
+  labelId,
+}: {
+  mode: GameMode
+  onSelect: (mode: GameMode) => void
+  variant?: 'full' | 'compact'
+  labelId: string
+}) {
+  const t = useTranslations('games')
+  const buttonsRef = useRef<Record<GameMode, HTMLButtonElement | null>>({
+    practice: null,
+    challenge: null,
+  })
+  const compact = variant === 'compact'
+
+  const handleKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    current: GameMode,
+  ) => {
+    if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      return
+    }
+    event.preventDefault()
+    const index = MODE_OPTIONS.indexOf(current)
+    let nextIndex = index
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (index + 1) % MODE_OPTIONS.length
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (index - 1 + MODE_OPTIONS.length) % MODE_OPTIONS.length
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = MODE_OPTIONS.length - 1
+    }
+    const next = MODE_OPTIONS[nextIndex]
+    buttonsRef.current[next]?.focus()
+    if (next !== mode) onSelect(next)
+  }
+
+  return (
+    <div
+      className={compact ? 'ppg-game-modes ppg-game-modes--compact' : 'ppg-game-modes'}
+      role="radiogroup"
+      aria-labelledby={labelId}
+      data-ppg-game-mode-group={compact ? 'replay' : 'intro'}
+    >
+      {MODE_OPTIONS.map((option) => {
+        const selected = mode === option
+        const optionData = compact
+          ? { 'data-ppg-game-replay-mode-option': option }
+          : { 'data-ppg-game-mode-option': option }
+        return (
+          <button
+            key={option}
+            ref={(node) => {
+              buttonsRef.current[option] = node
+            }}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            tabIndex={selected ? 0 : -1}
+            className={
+              compact
+                ? 'ppg-game-mode-card ppg-game-mode-card--compact'
+                : 'ppg-game-mode-card'
+            }
+            {...optionData}
+            onClick={() => {
+              if (!selected) onSelect(option)
+            }}
+            onKeyDown={(event) => handleKeyDown(event, option)}
+          >
+            <span className="ppg-game-mode-title">
+              {t(option === 'practice' ? 'modePractice' : 'modeChallenge')}
+            </span>
+            {compact ? null : (
+              <span className="ppg-game-mode-desc">
+                {t(option === 'practice' ? 'modePracticeDesc' : 'modeChallengeDesc')}
+              </span>
+            )}
+            <span className="ppg-game-mode-meta">
+              {t(option === 'practice' ? 'modePracticeMeta' : 'modeChallengeMeta')}
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export interface GamePlayerProps {
   start: GameStartOk
   /** Chapter route the back link targets (defaults to the game's chapter). */
@@ -344,9 +451,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
 
   const [phase, setPhase] = useState<Phase>('intro')
   const [mode, setMode] = useState<GameMode>('practice')
+  const [replayMode, setReplayMode] = useState<GameMode>('practice')
   const [index, setIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<string, string>>({})
-  const [checkedAnswers, setCheckedAnswers] = useState<Record<string, string>>({})
   const [checkedResults, setCheckedResults] = useState<Record<string, GameCheckOk>>({})
   const [submittedAnswers, setSubmittedAnswers] = useState<Record<string, string>>({})
   const [result, setResult] = useState<GameSubmitOk | null>(null)
@@ -373,6 +480,14 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const autoFinishedRef = useRef(false)
   const runIdRef = useRef(0)
   const mountedRef = useRef(false)
+  const didFocusRef = useRef(false)
+  const phaseRef = useRef<Phase>('intro')
+  const answersRef = useRef<Record<string, string>>({})
+  const checkedAnswersRef = useRef<Record<string, string>>({})
+  const checkedResultsRef = useRef<Record<string, GameCheckOk>>({})
+  const pendingAutoFinishRef = useRef<AutoFinishReason | null>(null)
+  const checkAbortRef = useRef<AbortController | null>(null)
+  const submitAbortRef = useRef<AbortController | null>(null)
   const questionRef = useRef<HTMLDivElement>(null)
   const feedbackRef = useRef<HTMLHeadingElement>(null)
   const resultRef = useRef<HTMLHeadingElement>(null)
@@ -404,11 +519,30 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     time: timerText,
   })
 
+  const updatePhase = (next: Phase) => {
+    phaseRef.current = next
+    setPhase(next)
+  }
+
+  // Mount lifecycle + in-flight request cleanup: after unmount, late check or
+  // submit responses are ignored and any AudioContext/sound work is skipped.
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      runIdRef.current += 1
+      checkAbortRef.current?.abort()
+      submitAbortRef.current?.abort()
+      checkAbortRef.current = null
+      submitAbortRef.current = null
+    }
+  }, [])
+
   // Focus management: errors win, then result, then an open check feedback
   // panel, otherwise the current mission's question surface.
   useEffect(() => {
-    if (!mountedRef.current) {
-      mountedRef.current = true
+    if (!didFocusRef.current) {
+      didFocusRef.current = true
       return
     }
     if (error) {
@@ -427,6 +561,10 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     if (phase === 'round' || phase === 'submitting') questionRef.current?.focus()
   }, [phase, index, error, currentFeedback])
 
+  const safeSoundPlay = (name: Parameters<typeof soundPlay>[0]) => {
+    if (mountedRef.current) soundPlay(name)
+  }
+
   const failSubmit = (errorKey: string) => {
     // Clear the polite live region so it never stays stuck on "submitting";
     // the visible role="alert" error box announces the failure, and a retry
@@ -434,7 +572,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     setResult(null)
     setError({ scope: 'submit', code: errorKey })
     setLiveText('')
-    setPhase('round')
+    updatePhase('round')
   }
 
   const failCheck = (errorKey: string) => {
@@ -452,7 +590,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     for (const item of orderedItems) {
       const key = String(item.order_index)
       if (resultsMap[key]) {
-        const answer = checkedAnswerMap[key] ?? answers[key]
+        const answer = checkedAnswerMap[key] ?? answersRef.current[key]
         if (
           typeof answer !== 'string' ||
           answer.trim().length === 0 ||
@@ -470,6 +608,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     return finalAnswers
   }
 
+  const autoFinishSubmitLive = (reason: AutoFinishReason) =>
+    `${tRaw(reason === 'hearts' ? 'autoFinishHearts' : 'autoFinishTime')} ${tRaw('submitting')}`
+
   const runSubmit = async (
     finalAnswers: Record<string, string>,
     finishReason: AutoFinishReason | null,
@@ -481,33 +622,41 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     }
     submittingRef.current = true
     setError(null)
-    setPhase('submitting')
-    setLiveText(tRaw('submitting'))
+    updatePhase('submitting')
+    setLiveText(
+      finishReason === null ? tRaw('submitting') : autoFinishSubmitLive(finishReason),
+    )
     const startedAt = startedAtRef.current
     const durationMs = startedAt === null ? null : Math.max(0, nowMs() - startedAt)
     const runId = runIdRef.current
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    submitAbortRef.current = controller
+    const requestInit: RequestInit = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        game_key: game.game_key,
+        answers: finalAnswers,
+        mode,
+        duration_ms: durationMs,
+      }),
+    }
+    if (controller) requestInit.signal = controller.signal
     try {
-      const response = await fetch('/api/games/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          game_key: game.game_key,
-          answers: finalAnswers,
-          mode,
-          duration_ms: durationMs,
-        }),
-      })
+      const response = await fetch('/api/games/submit', requestInit)
+      if (!mountedRef.current || runId !== runIdRef.current) return
       const payload: unknown = await response.json().catch(() => null)
-      if (runId !== runIdRef.current) return
+      if (!mountedRef.current || runId !== runIdRef.current) return
       if (response.ok) {
         if (isGameSubmitOkPayload(payload) && gameFeedbackCoversItems(payload.feedback, orderedItems)) {
           setSubmittedAnswers({ ...finalAnswers })
           setResult(payload)
           setAttemptsCount((count) => count + 1)
           setError(null)
-          setPhase('result')
+          setReplayMode(mode)
+          updatePhase('result')
           setLiveText(tRaw('resultLive', { score: payload.score, stars: payload.stars }))
-          soundPlay(finishReason === null && payload.passed ? 'win' : 'lose')
+          safeSoundPlay(payload.passed ? 'win' : 'lose')
           return
         }
         // A 2xx with a malformed/partial result (or feedback that does not
@@ -522,27 +671,35 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           : null
       failSubmit(gameSubmitErrorKey(response.status, detail))
     } catch {
-      if (runId === runIdRef.current) failSubmit('network')
+      if (mountedRef.current && runId === runIdRef.current) failSubmit('network')
     } finally {
       submittingRef.current = false
+      if (submitAbortRef.current === controller) submitAbortRef.current = null
     }
   }
 
   const performAutoFinish = (reason: AutoFinishReason) => {
-    if (phase !== 'round' || autoFinishedRef.current || submittingRef.current) return
-    const finalAnswers = buildFinalAnswers(checkedResults, checkedAnswers)
+    if (!mountedRef.current) return
+    if (phaseRef.current !== 'round' || autoFinishedRef.current || submittingRef.current) return
+    if (checkingRef.current) {
+      // A check is still resolving: keep the checked answer authoritative,
+      // finish the check first, then auto-finish from the synchronous refs.
+      if (pendingAutoFinishRef.current === null) pendingAutoFinishRef.current = reason
+      return
+    }
+    const finalAnswers = buildFinalAnswers(checkedResultsRef.current, checkedAnswersRef.current)
     if (!finalAnswers) {
       setError({ scope: 'submit', code: 'generic' })
       setLiveText('')
       return
     }
     autoFinishedRef.current = true
+    pendingAutoFinishRef.current = null
     setAutoFinish(reason)
     setError(null)
     setChecking(false)
-    checkingRef.current = false
+    answersRef.current = finalAnswers
     setAnswers(finalAnswers)
-    setLiveText(tRaw(reason === 'hearts' ? 'autoFinishHearts' : 'autoFinishTime'))
     void runSubmit(finalAnswers, reason)
   }
 
@@ -571,12 +728,20 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
 
   const startRound = (nextMode: GameMode) => {
     runIdRef.current += 1
+    checkAbortRef.current?.abort()
+    submitAbortRef.current?.abort()
+    checkAbortRef.current = null
+    submitAbortRef.current = null
     autoFinishedRef.current = false
     submittingRef.current = false
     checkingRef.current = false
+    pendingAutoFinishRef.current = null
+    answersRef.current = {}
+    checkedAnswersRef.current = {}
+    checkedResultsRef.current = {}
     setMode(nextMode)
+    setReplayMode(nextMode)
     setAnswers({})
-    setCheckedAnswers({})
     setCheckedResults({})
     setSubmittedAnswers({})
     setIndex(0)
@@ -590,26 +755,33 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     setCheckedCount(0)
     setElapsedSec(0)
     setAutoFinish(null)
-    setPhase('round')
+    updatePhase('round')
     startedAtRef.current = nowMs()
     setLiveText(tRaw('roundStarted', { current: 1, total }))
-    soundPlay('click')
+    safeSoundPlay('click')
   }
 
-  const selectMode = (nextMode: GameMode) => {
-    if (phase !== 'intro' || nextMode === mode) return
-    setMode(nextMode)
+  const selectMode = (nextMode: GameMode, scope: 'intro' | 'replay') => {
+    if (scope === 'intro') {
+      if (phase !== 'intro' || nextMode === mode) return
+      setMode(nextMode)
+    } else {
+      if (phase !== 'result' || nextMode === replayMode) return
+      setReplayMode(nextMode)
+    }
     setLiveText(
       tRaw('modeSelectedLive', {
         mode: t(nextMode === 'practice' ? 'modePractice' : 'modeChallenge') as string,
       }),
     )
-    soundPlay('click')
+    safeSoundPlay('click')
   }
 
   const setAnswer = (orderIndex: number, answer: string) => {
-    if (phase !== 'round' || checking || currentFeedback) return
-    setAnswers((previous) => ({ ...previous, [String(orderIndex)]: answer }))
+    if (phase !== 'round' || checking || checkingRef.current || currentFeedback) return
+    const key = String(orderIndex)
+    answersRef.current = { ...answersRef.current, [key]: answer }
+    setAnswers((previous) => ({ ...previous, [key]: answer }))
   }
 
   const applyCheckSuccess = (checked: GameCheckOk, submittedAnswer: string) => {
@@ -620,11 +792,13 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     const nextLongest = Math.max(longestStreak, nextCombo)
     const nextHearts = checked.correct ? hearts : Math.max(0, hearts - 1)
     const nextCheckedCount = checkedCount + 1
-    const nextAnswers = { ...answers, [key]: submittedAnswer }
-    const nextCheckedAnswers = { ...checkedAnswers, [key]: submittedAnswer }
-    const nextCheckedResults = { ...checkedResults, [key]: checked }
+    const nextAnswers = { ...answersRef.current, [key]: submittedAnswer }
+    const nextCheckedAnswers = { ...checkedAnswersRef.current, [key]: submittedAnswer }
+    const nextCheckedResults = { ...checkedResultsRef.current, [key]: checked }
+    answersRef.current = nextAnswers
+    checkedAnswersRef.current = nextCheckedAnswers
+    checkedResultsRef.current = nextCheckedResults
     setAnswers(nextAnswers)
-    setCheckedAnswers(nextCheckedAnswers)
     setCheckedResults(nextCheckedResults)
     setCorrectCount(nextCorrect)
     setCombo(nextCombo)
@@ -640,27 +814,21 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
         hearts: nextHearts,
       }),
     )
-    soundPlay(checked.correct ? 'correct' : 'wrong')
+    safeSoundPlay(checked.correct ? 'correct' : 'wrong')
     if (mode === 'challenge' && nextHearts === 0) {
-      // Hearts ran out: fill remaining unchecked missions with wrong
-      // placeholders (checked answers kept) and submit immediately.
-      const finalAnswers = buildFinalAnswers(nextCheckedResults, nextCheckedAnswers)
-      if (!finalAnswers) {
-        setError({ scope: 'submit', code: 'generic' })
-        return
-      }
-      autoFinishedRef.current = true
-      setAutoFinish('hearts')
-      setAnswers(finalAnswers)
-      setLiveText(tRaw('autoFinishHearts'))
-      void runSubmit(finalAnswers, 'hearts')
+      // Hearts ran out: defer to handleCheck's finally so checkingRef is
+      // already false, then fill unchecked missions with placeholders from
+      // the synchronous refs (checked answers kept) and submit immediately.
+      if (pendingAutoFinishRef.current === null) pendingAutoFinishRef.current = 'hearts'
     }
   }
 
   const handleCheck = async () => {
     if (!currentItem || phase !== 'round' || checkingRef.current) return
-    if (checkedResults[String(currentItem.order_index)]) return
-    const answer = answers[String(currentItem.order_index)]
+    if (checkedResultsRef.current[String(currentItem.order_index)]) return
+    const answer =
+      answersRef.current[String(currentItem.order_index)] ??
+      answers[String(currentItem.order_index)]
     if (
       typeof answer !== 'string' ||
       !isGameAnswerComplete(currentItem, answer) ||
@@ -672,18 +840,23 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     checkingRef.current = true
     setChecking(true)
     setError(null)
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    checkAbortRef.current = controller
+    const requestInit: RequestInit = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        game_key: game.game_key,
+        order_index: currentItem.order_index,
+        answer,
+      }),
+    }
+    if (controller) requestInit.signal = controller.signal
     try {
-      const response = await fetch('/api/games/check', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          game_key: game.game_key,
-          order_index: currentItem.order_index,
-          answer,
-        }),
-      })
+      const response = await fetch('/api/games/check', requestInit)
+      if (!mountedRef.current || runId !== runIdRef.current || autoFinishedRef.current) return
       const payload: unknown = await response.json().catch(() => null)
-      if (runId !== runIdRef.current || autoFinishedRef.current) return
+      if (!mountedRef.current || runId !== runIdRef.current || autoFinishedRef.current) return
       if (response.ok) {
         if (isGameCheckOkPayload(payload)) {
           applyCheckSuccess(payload, answer)
@@ -698,10 +871,24 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           : null
       failCheck(gameSubmitErrorKey(response.status, detail))
     } catch {
-      if (runId === runIdRef.current && !autoFinishedRef.current) failCheck('network')
+      if (
+        mountedRef.current &&
+        runId === runIdRef.current &&
+        !autoFinishedRef.current
+      ) {
+        failCheck('network')
+      }
     } finally {
       checkingRef.current = false
-      if (runId === runIdRef.current) setChecking(false)
+      if (checkAbortRef.current === controller) checkAbortRef.current = null
+      if (mountedRef.current && runId === runIdRef.current) {
+        setChecking(false)
+        const pendingReason = pendingAutoFinishRef.current
+        if (pendingReason) {
+          pendingAutoFinishRef.current = null
+          performAutoFinish(pendingReason)
+        }
+      }
     }
   }
 
@@ -709,12 +896,12 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     if (phase !== 'round' || !currentFeedback || autoFinish !== null) return
     setError(null)
     if (index >= total - 1) {
-      if (checkedCount < total || Object.keys(checkedAnswers).length !== total) return
-      void runSubmit({ ...checkedAnswers }, null)
+      if (Object.keys(checkedAnswersRef.current).length !== total) return
+      void runSubmit({ ...checkedAnswersRef.current }, null)
       return
     }
     const next = index + 1
-    soundPlay('click')
+    safeSoundPlay('click')
     setIndex(next)
     setLiveText(tRaw('progress', { current: next + 1, total }))
   }
@@ -728,10 +915,10 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       return
     }
     if (autoFinish !== null) {
-      void runSubmit({ ...answers }, autoFinish)
+      void runSubmit({ ...answersRef.current }, autoFinish)
       return
     }
-    void runSubmit({ ...checkedAnswers }, null)
+    void runSubmit({ ...checkedAnswersRef.current }, null)
   }
 
   const handleStartClick = () => {
@@ -739,15 +926,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   }
 
   const handleReplayClick = () => {
-    startRound(mode)
-  }
-
-  const handlePracticeClick = () => {
-    selectMode('practice')
-  }
-
-  const handleChallengeClick = () => {
-    selectMode('challenge')
+    startRound(replayMode)
   }
 
   const handleCheckClick = () => {
@@ -907,7 +1086,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       <SoundToggleButton
         muted={sound.muted}
         onToggle={sound.toggleMute}
-        label={sound.muted ? t('soundOffLabel') : t('soundOnLabel')}
+        label={t('soundLabel')}
         visible={sound.muted ? t('soundOffShort') : t('soundOnShort')}
       />
     </div>
@@ -916,8 +1095,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const renderResult = (data: GameSubmitOk) => {
     const band = gameResultBand(data.score)
     const grade = gameGradeForScore(data.score)
-    const mood: MascotMood = data.passed && autoFinish === null ? 'win' : 'lose'
-    const showConfetti = data.passed || data.best.is_personal_best
+    const mood: MascotMood = data.passed ? 'win' : 'lose'
+    const showConfetti = data.passed
     const modeLabel = mode === 'challenge' ? t('modeChallenge') : t('modePractice')
     const itemsByOrder = new Map(orderedItems.map((item) => [item.order_index, item]))
     const feedback = data.feedback.slice().sort((a, b) => a.order_index - b.order_index)
@@ -956,7 +1135,13 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             </p>
             {autoFinish ? (
               <p className="ppg-game-auto-note" data-ppg-game-auto-note={autoFinish}>
-                {t(autoFinish === 'hearts' ? 'resultAutoFinishHearts' : 'resultAutoFinishTime')}
+                {data.passed
+                  ? t(
+                      autoFinish === 'hearts'
+                        ? 'resultAutoFinishHeartsPassed'
+                        : 'resultAutoFinishTimePassed',
+                    )
+                  : t(autoFinish === 'hearts' ? 'resultAutoFinishHearts' : 'resultAutoFinishTime')}
               </p>
             ) : null}
           </div>
@@ -996,12 +1181,24 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           <p>{tRaw('dailyProgress', { daily: data.reward.daily_xp, cap: data.reward.daily_cap })}</p>
         </div>
         <p className="ppg-game-practice">{t('practiceNote')}</p>
+        <div className="ppg-game-replay-mode" data-ppg-game-replay-mode-picker="true">
+          <p className="ppg-game-section-label" id="ppg-game-replay-mode-label">
+            {t('replayModeLabel')}
+          </p>
+          <GameModeGroup
+            mode={replayMode}
+            onSelect={(nextMode) => selectMode(nextMode, 'replay')}
+            variant="compact"
+            labelId="ppg-game-replay-mode-label"
+          />
+        </div>
         <div className="ppg-game-actions">
           <button
             type="button"
             className="ppg-game-btn ppg-game-btn-primary"
             data-ppg-game-replay="true"
-            onClick={handleStartClick}
+            data-ppg-game-replay-mode={replayMode}
+            onClick={handleReplayClick}
           >
             {t('replay')}
           </button>
@@ -1118,42 +1315,17 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             <p className="ppg-game-section-label" id="ppg-game-mode-label">
               {t('modeLabel')}
             </p>
-            <div
-              className="ppg-game-modes"
-              role="radiogroup"
-              aria-labelledby="ppg-game-mode-label"
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={mode === 'practice'}
-                className="ppg-game-mode-card"
-                data-ppg-game-mode-option="practice"
-                onClick={handlePracticeClick}
-              >
-                <span className="ppg-game-mode-title">{t('modePractice')}</span>
-                <span className="ppg-game-mode-desc">{t('modePracticeDesc')}</span>
-                <span className="ppg-game-mode-meta">{t('modePracticeMeta')}</span>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={mode === 'challenge'}
-                className="ppg-game-mode-card"
-                data-ppg-game-mode-option="challenge"
-                onClick={handleChallengeClick}
-              >
-                <span className="ppg-game-mode-title">{t('modeChallenge')}</span>
-                <span className="ppg-game-mode-desc">{t('modeChallengeDesc')}</span>
-                <span className="ppg-game-mode-meta">{t('modeChallengeMeta')}</span>
-              </button>
-            </div>
+            <GameModeGroup
+              mode={mode}
+              onSelect={(nextMode) => selectMode(nextMode, 'intro')}
+              labelId="ppg-game-mode-label"
+            />
           </div>
           <div className="ppg-game-intro-tools">
             <SoundToggleButton
               muted={sound.muted}
               onToggle={sound.toggleMute}
-              label={sound.muted ? t('soundOffLabel') : t('soundOnLabel')}
+              label={t('soundLabel')}
               visible={sound.muted ? t('soundOffShort') : t('soundOnShort')}
             />
           </div>
@@ -1183,7 +1355,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
               type="button"
               className="ppg-game-btn ppg-game-btn-primary"
               data-ppg-game-start="true"
-              onClick={handleReplayClick}
+              onClick={handleStartClick}
             >
               {t('start')}
             </button>
@@ -1287,7 +1459,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
                     className="ppg-game-feedback-mascot"
                   />
                   <div className="ppg-game-feedback-copy">
-                    <h3
+                    <h2
                       ref={feedbackRef}
                       tabIndex={-1}
                       className="ppg-game-feedback-heading"
@@ -1297,7 +1469,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
                           ? 'feedbackCorrectTitle'
                           : 'feedbackWrongTitle',
                       )}
-                    </h3>
+                    </h2>
                     <p className="ppg-card-text">
                       {t(
                         currentFeedback.correct

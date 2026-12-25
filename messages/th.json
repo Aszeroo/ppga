@@ -1562,6 +1562,7 @@
     "chartValueCol": "ค่า",
     "chartPreviewAria": "ตัวอย่างแผนภูมิ {type}",
     "chartPreviewEmpty": "เลือกชนิดแผนภูมิเพื่อดูตัวอย่าง",
+    "chartPreviewRegionLabel": "พื้นที่แสดงตัวอย่างแผนภูมิ",
     "chartTypeSelected": "เลือก {type} แล้ว",
     "chartElementOn": "แสดง {element} ในตัวอย่างแล้ว",
     "chartElementOff": "ซ่อน {element} จากตัวอย่างแล้ว",
@@ -1627,9 +1628,10 @@
     "soundOffShort": "เสียงปิด",
     "soundOnLabel": "เสียงเปิดอยู่ แตะเพื่อปิดเสียง",
     "soundOffLabel": "เสียงปิดอยู่ แตะเพื่อเปิดเสียง",
+    "soundLabel": "เสียงเอฟเฟกต์",
     "mascotIntro": "พร้อมลุยไหม? เลือกโหมดแล้วเริ่มเล่นได้เลย",
     "mascotCheckCorrect": "สุดยอด! ผ่านด่านนี้แล้ว",
-    "mascotCheckWrong": "ไม่เป็นไร ดูเฌลยแล้วไปต่อกัน",
+    "mascotCheckWrong": "ไม่เป็นไร ดูเฉลยแล้วไปต่อกัน",
     "mascotResultWin": "เยี่ยมมาก! ผ่านเกมนี้แล้ว",
     "mascotResultLose": "เกือบแล้ว! ลองใหม่อีกครั้งนะ",
     "check": "ตรวจภารกิจ",
@@ -1649,10 +1651,13 @@
     "feedbackFinish": "สรุปผล",
     "gradeLabel": "เกรด {grade}",
     "resultModeLabel": "โหมดที่เล่น",
+    "replayModeLabel": "เลือกโหมดสำหรับเล่นอีกครั้ง",
     "resultAutoFinishHearts": "สรุปผลการเล่นเมื่อหัวใจหมด",
+    "resultAutoFinishHeartsPassed": "หัวใจหมดก่อนจบ แต่ยังผ่านเกมนี้ได้",
     "resultAutoFinishTime": "สรุปผลการเล่นเมื่อหมดเวลา",
+    "resultAutoFinishTimePassed": "หมดเวลาก่อนจบ แต่ยังผ่านเกมนี้ได้",
     "checkErrors": {
-      "unauthorized": "เซสันหมดอายุ กรุณาเข้าสู่ระบบใหม่แล้วลองอีกครั้ง",
+      "unauthorized": "เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่แล้วลองอีกครั้ง",
       "gateClosed": "ยังไม่สามารถตรวจภารกิจได้ ต้องผ่านข้อสอบก่อนเรียน",
       "denied": "บัญชีนี้ไม่สามารถตรวจภารกิจได้",
       "invalid": "รูปแบบคำตอบไม่ถูกต้อง กรุณาตรวจสอบแล้วลองอีกครั้ง",
@@ -1688,6 +1693,7 @@
     "arcadeSummaryPlayed": "เคยเล่นแล้ว {played} จาก {total} ตู้",
     "arcadeSummaryCleared": "ผ่านแล้ว {cleared} ตู้",
     "arcadeSummaryStars": "เก็บดาวได้ {stars} จาก {maxStars} ดวง",
-    "arcadeBackLabel": "ลิงก์ไปหน้าอื่น"
+    "arcadeBackLabel": "ลิงก์ไปหน้าอื่น",
+    "arcadeCabinetsHeading": "ตู้เกมทั้งหมด"
   }
 }
