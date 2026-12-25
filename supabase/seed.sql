@@ -7,3 +7,16 @@
 insert into storage.buckets (id, name, public)
 values ('ppg-submissions', 'ppg-submissions', false)
 on conflict (id) do nothing;
+
+-- Learning Arcade local-only D7 bypass: migrations seed the three games as
+-- `draft` so applying migrations never exposes unreviewed content. Local
+-- development and seam/UI tests need playable games after `supabase db reset`;
+-- production publication requires a separate owner-approved migration or
+-- admin step after D7/D8/D9 sign-off.
+update public.ppg_games
+   set publication_state = 'published', updated_at = now()
+ where game_key in (
+   'chapter-04-text-doctor',
+   'chapter-06-chart-match',
+   'chapter-08-timing-director'
+ );

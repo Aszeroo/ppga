@@ -45,7 +45,7 @@ export function tFormat(path: string[], locale: string, values: Record<string, s
  * Shell epic's namespaces (`shell`/`nav`/`challenge`) — the Shell frame + the
  * stage/challenge framing ride EVERY signed-in page, so their keys leak there
  * first. */
-export const RAW_KEY_LEAK = /(?:login|logout|home|course|pretest|posttest|survey|lesson|selfcheck|mission|practical|review|header|leaderboard|badges|badge|gallery|profile|change|changePassword|admin|content|health|shell|nav|challenge|reward|slides|chapterTest|lessonPlayer|teacherProgress|studentAdmin|attendance|glossary|notFound|unauthorized|metadata)\.[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/i
+export const RAW_KEY_LEAK = /(?:login|logout|home|course|pretest|posttest|survey|lesson|selfcheck|mission|practical|review|header|leaderboard|badges|badge|gallery|games|profile|change|changePassword|admin|content|health|shell|nav|challenge|reward|slides|chapterTest|lessonPlayer|teacherProgress|studentAdmin|attendance|glossary|notFound|unauthorized|metadata)\.[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/i
 
 /** Raw debug / backend diagnostics that must never render as visible copy. */
 export const DEBUG_COPY_LEAK: readonly RegExp[] = [

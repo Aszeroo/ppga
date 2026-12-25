@@ -14,7 +14,7 @@
     "verify:production": "bash scripts/verify-production.sh",
     "test": "vitest run",
     "test:watch": "vitest watch",
-    "test:seam": "vitest run test/seam",
+    "test:seam": "vitest run test/seam --maxWorkers=2",
     "backup": "node scripts/backup-production.mjs"
   },
   "dependencies": {

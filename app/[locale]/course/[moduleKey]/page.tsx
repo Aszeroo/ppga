@@ -11,6 +11,9 @@ import { isChapterKey } from '../../../../lib/chapterTest'
 import { isModuleKey } from '../../../../lib/contentKeys'
 import { readChallengeReads } from '../../../../lib/sup/challenge'
 import { readLessonSlidesViaTable } from '../../../../lib/sup/slides'
+import { readPublishedGameForChapter } from '../../../../lib/sup/gameCatalog'
+import { readOwnProfile } from '../../../../lib/sup/profile'
+import { canShowChapterGame } from '../../../../lib/arcadeAccess'
 import { buildChallengeContext, buildUnlockBand, challengeCopyFrom, challengeTrackSteps, rewardChipProps } from '../../../../lib/challengeStages'
 import { Card } from '../../../../components/Card'
 import { ChallengeTrack } from '../../../../components/ChallengeTrack'
@@ -144,23 +147,35 @@ async function LessonsList({
 async function ChapterOverview({
   chapterKey,
   state,
+  role,
 }: {
   chapterKey: string
   state: ChapterTestState
+  role: string | null | undefined
 }) {
   const t = await getTranslations('chapterTest')
   const tL = await getTranslations('lesson')
   const tM = await getTranslations('mission')
+  const tG = await getTranslations('games')
   const locale = await getLocale()
   // #75: the Chapter's CAI lessons are reachable from the overview. The same
   // server-side visibility rule decides the rows (a locked chapter returns
-  // `[]`, never a hidden link).
-  const lessons = await readLessonsViaRpc(chapterKey)
-  const slides = await readLessonSlidesViaTable(chapterKey)
+  // `[]`, never a hidden link). The published arcade game card only renders
+  // for a learner on an accessible chapter (state.status === 'ok'); staff
+  // and locked chapters skip the catalog read entirely.
+  const showGame = canShowChapterGame({ chapterStatus: state.status, role })
+  const [lessons, slides, challengeReads, gameState] = await Promise.all([
+    readLessonsViaRpc(chapterKey),
+    readLessonSlidesViaTable(chapterKey),
+    readChallengeReads(chapterKey),
+    showGame
+      ? readPublishedGameForChapter(chapterKey)
+      : Promise.resolve({ status: 'empty' as const, detail: 'not-visible' }),
+  ])
   // The Knowledge Mission entry: the SAME challenge reads the module page
   // uses decide availability (the server's own lock/gate read) and the
   // learner's OWN `complete` Mission row decides the status label.
-  const challengeCtx = buildChallengeContext(chapterKey, await readChallengeReads(chapterKey))
+  const challengeCtx = buildChallengeContext(chapterKey, challengeReads)
   const missionStep = challengeCtx.steps.find((step) => step.key === 'mission')
   const missionState = challengeCtx.completed
     ? 'done'
@@ -234,6 +249,31 @@ async function ChapterOverview({
                   </li>
                 ))}
             </ul>
+          </section>
+        )
+        : null}
+      {showGame && gameState.status === 'ok' && gameState.game
+        ? (
+          <section className="ppg-chapter-games" aria-labelledby="ppg-chapter-game-title">
+            <article className="ppg-game-card" data-ppg-game-card={gameState.game.game_key}>
+              <div className="ppg-chapter-test-head">
+                <div>
+                  <p className="ppg-game-card-eyebrow">{tG('entryTitle')}</p>
+                  <h2 id="ppg-chapter-game-title" className="ppg-chapter-test-title">
+                    {gameState.game.title_th}
+                  </h2>
+                </div>
+              </div>
+              <p className="ppg-card-text">{gameState.game.description_th}</p>
+              <p className="ppg-game-card-note">{tG('entryPracticeNote')}</p>
+              <Link
+                className="ppg-chapter-test-action"
+                data-ppg-game-link="true"
+                href={{ pathname: '/course/[moduleKey]/game' as const, params: { moduleKey: chapterKey } }}
+              >
+                {tG('entryCta')}
+              </Link>
+            </article>
           </section>
         )
         : null}
@@ -349,10 +389,12 @@ export default async function ModulePage({ params }: { params: Promise<{ moduleK
   if (isChapterKey(moduleKey)) {
     const state = await readChapterTestStateViaRpc(moduleKey)
     if (state.status === 'not-found') notFound()
+    const profile = await readOwnProfile()
+    const role = profile.status === 'ok' ? profile.row?.role : undefined
     const t = await getTranslations('lesson')
     return (
       <Suspense fallback={<PageSkeleton variant="module" label={t('fallbackSuspense')} />}>
-        <ChapterOverview chapterKey={moduleKey} state={state} />
+        <ChapterOverview chapterKey={moduleKey} state={state} role={role} />
       </Suspense>
     )
   }

@@ -364,3 +364,66 @@ test('QA: trailing slash on a signed-in page path gets the canonical 308 with he
   expect(res.headers.get('cache-control')).toBe('private, no-store')
   expect(res.headers.get('content-security-policy')).toContain("default-src 'self'")
 })
+
+test('Learning Arcade lobby /arcade: anon -> /login, learner gates, open gate and staff passes', async () => {
+  // Anonymous callers never reach the lobby.
+  const anon = await middleware(makeRequest('/arcade'))
+  expect(locationPath(anon)).toBe('/login')
+
+  // Unconsented learner: back to the dashboard explanation.
+  mockState(learnerState({ consent: false, submitted: false, override: false }))
+  const noConsent = await middleware(
+    makeRequest('/arcade', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(noConsent)).toBe('/')
+
+  // Consented but Pre-Test still pending: the Pre-Test gate.
+  mockState(learnerState({ consent: true, submitted: false, override: false }))
+  const pretestPending = await middleware(
+    makeRequest('/arcade', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(pretestPending)).toBe('/pre-test')
+
+  // A stale submitted cookie cannot bypass the fresh DB state.
+  mockState(learnerState({ consent: true, submitted: false, override: false }))
+  const staleCookie = await middleware(
+    makeRequest('/arcade', {
+      ppga_session: sessionToken(),
+      ppga_consent: '1',
+      ppga_pretest_submitted: '1',
+    }),
+  )
+  expect(locationPath(staleCookie)).toBe('/pre-test')
+
+  // Submitted Pre-Test opens the lobby.
+  mockState(learnerState({ consent: true, submitted: true }))
+  const submitted = await middleware(
+    makeRequest('/arcade', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(submitted)).toBeNull()
+  expect(rewrittenPath(submitted)).toBe('/th/arcade')
+
+  // Audited override opens the lobby too.
+  mockState(learnerState({ consent: true, override: true, submitted: false }))
+  const override = await middleware(
+    makeRequest('/arcade', { ppga_session: sessionToken() }),
+  )
+  expect(locationPath(override)).toBeNull()
+  expect(rewrittenPath(override)).toBe('/th/arcade')
+
+  // Staff pass the learner gate and reach the page (which renders the Thai
+  // staff surface).
+  mockState(learnerState({ role: 'teacher', consent: false, submitted: false }))
+  const teacher = await middleware(
+    makeRequest('/arcade', { ppga_session: sessionToken('teacher') }),
+  )
+  expect(locationPath(teacher)).toBeNull()
+  expect(rewrittenPath(teacher)).toBe('/th/arcade')
+
+  mockState(learnerState({ role: 'admin', consent: false, submitted: false }))
+  const admin = await middleware(
+    makeRequest('/arcade', { ppga_session: sessionToken('admin') }),
+  )
+  expect(locationPath(admin)).toBeNull()
+  expect(rewrittenPath(admin)).toBe('/th/arcade')
+})

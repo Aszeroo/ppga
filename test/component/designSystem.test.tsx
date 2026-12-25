@@ -20,6 +20,7 @@ import { NextIntlClientProvider } from 'next-intl'
 import { afterEach, test, expect } from 'vitest'
 
 import { readAppCss } from '../helpers/appCss'
+import { findAdHocColors } from '../helpers/adHocColor'
 
 afterEach(() => cleanup())
 
@@ -266,15 +267,30 @@ test('Tokens live once in app/globals.css and the V3 font swap points are two va
   expect(css).toMatch(/\.ppg-xp-fill,[^}]*transition-duration: 0s !important/)
 })
 
-test('No ad-hoc colour anywhere: every component colour resolves a token', async () => {
+test('No ad-hoc colour anywhere: recursive scan of every component (including games) resolves a token', async () => {
   const fs = await import('node:fs')
-  const sources = ['Button', 'Card', 'Badge', 'StatusPill', 'ProgressBar', 'XPBar', 'State', 'StageNode', 'StageMap', 'ChallengeTrack', 'MissionPanel', 'SelfCheckPanel', 'UploadArea', 'RewardCelebration', 'XpRewardChip', 'TokenSheet'].map(
-    (name) => fs.readFileSync(`components/${name}.tsx`, 'utf8'),
+  const path = await import('node:path')
+  const walk = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name)
+      return entry.isDirectory() ? walk(full) : [full.replace(/\\/g, '/')]
+    })
+  const files = walk('components').filter((file) => /\.(tsx|ts)$/.test(file))
+  expect(files).toEqual(
+    expect.arrayContaining([
+      'components/games/GamePlayer.tsx',
+      'components/games/SlideClinicItem.tsx',
+      'components/games/ChartLabItem.tsx',
+      'components/games/StageCueItem.tsx',
+      'components/games/gameReview.ts',
+      'components/games/gameValidation.ts',
+    ]),
   )
-  for (const src of sources as string[]) {
-    // No `#rrggbb` colours anywhere in the components' source — every colour
-    // resolves a `var(--ppg-…)` token from `app/globals.css`.
-    expect(src).not.toMatch(/#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/)
+  for (const file of files) {
+    const src = fs.readFileSync(file, 'utf8')
+    // Every colour form (hex #rgb/#rgba/#rrggbb, rgb()/rgba()/hsl(), named
+    // colours) is rejected; components resolve only `var(--ppg-*)` tokens.
+    expect(findAdHocColors(src, 'ts'), file).toEqual([])
   }
 })
 

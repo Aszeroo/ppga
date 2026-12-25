@@ -1,6 +1,9 @@
 import { test, expect } from 'vitest'
 
-import { execSync } from 'node:child_process'
+import { execFile, execSync } from 'node:child_process'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
 
 /**
  * Ticket #62 content-integrity tests: the seeded content the Learner
@@ -211,18 +214,40 @@ test(
 
 test(
   'No Thai structural findings in the seeded content (the shared validate-thai rules)',
-  { skip: !hasLocalStack, timeout: 30_000 },
-  () => {
+  { skip: !hasLocalStack, timeout: 180_000 },
+  async () => {
+    // Run the live scanner asynchronously: under parallel load it can take
+    // well over 30s, and blocking execSync would also starve sibling tests.
     let status = 0
     let output = ''
     try {
-      output = execSync('python3 scripts/validate-content.py --mode live', {
-        encoding: 'utf8',
-        stdio: 'pipe',
-      })
+      const result = await execFileAsync(
+        'python3',
+        ['scripts/validate-content.py', '--mode', 'live'],
+        {
+          cwd: process.cwd(),
+          encoding: 'utf8',
+          timeout: 150_000,
+          maxBuffer: 10 * 1024 * 1024,
+        },
+      )
+      output = result.stdout
     } catch (error) {
-      status = (error as { status?: number }).status ?? 1
-      output = String((error as { stdout?: string }).stdout ?? '')
+      const failure = error as {
+        code?: number | string | null
+        killed?: boolean
+        signal?: string | null
+        stdout?: string | Buffer
+        stderr?: string | Buffer
+      }
+      status = typeof failure.code === 'number' ? failure.code : 1
+      output = [failure.stdout, failure.stderr]
+        .map((chunk) => (chunk === undefined ? '' : String(chunk)))
+        .filter((chunk) => chunk.length > 0)
+        .join('\n')
+      if (failure.killed || failure.signal) {
+        output = `live validator terminated (signal=${failure.signal ?? 'timeout'})\n${output}`
+      }
     }
     expect(status, output).toBe(0)
     expect(output).toContain('0 finding(s)')

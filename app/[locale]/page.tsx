@@ -14,6 +14,9 @@ import { readChapterProgressData } from '../../lib/sup/chapterProgress'
 import { readOwnProfile } from '../../lib/sup/profile'
 import { readAttendanceOverview } from '../../lib/sup/attendance'
 import { checkDatabaseConnectivity } from '../../lib/sup/health'
+import { listPublishedGames } from '../../lib/sup/gameCatalog'
+import { canShowArcadeHub } from '../../lib/arcadeAccess'
+import { ArcadeHubSection } from '../../components/games/ArcadeHubSection'
 import {
   buildHubView,
   type HubStateLine,
@@ -89,7 +92,7 @@ function HubNextActionView({ tCopy, lines, action, actionLabel, explanation, mis
       <div className="ppg-hero-actions">
         {action && action.href && actionLabel ? (
           <p className="ppg-hero-cta-row">
-            {/** The ONE primary CTA of the CAI loop — the login submit's
+            {/** The ONE primary CTA of the CAI loop: the login submit's
              * `.ppg-cta` face as a link (the class carries the focus ring +
              * reduced-motion rules). */}
             <Link className="ppg-cta" data-ppg-cta="primary" href={action.href as never}>
@@ -278,9 +281,10 @@ function HubStatusView({ copy, xp, badges, progress }: StatusViewProps) {
  * Final Test aggregate - the caller's JWT + RLS throughout). Every decision
  * lives in the pure `buildHubView` / `chapterProgress` functions, the
  * components only render. */
-async function LearnerHub() {
+async function LearnerHub({ role }: { role: string | null | undefined }) {
   const t = await getTranslations('home')
   const tM = await getTranslations('mission')
+  const tG = await getTranslations('games')
   const ht = await getTranslations('header')
   const tR = await getTranslations('reward')
   const locale = await getLocale()
@@ -294,6 +298,12 @@ async function LearnerHub() {
     readChapterProgressData(),
     readFinalTestState(),
   ])
+  // GAME-04: the arcade catalog is read ONLY for a learner whose gate is
+  // open (Pre-Test submitted or audited override) - an unconsented or
+  // pre-test-pending learner never sees game links that would dead-end.
+  const arcadeEligible = canShowArcadeHub(gate, role)
+  const games = arcadeEligible ? await listPublishedGames() : null
+  const publishedGames = games?.status === 'ok' ? (games.games ?? []) : []
   const view = buildHubView({
     gate,
     posttest,
@@ -336,7 +346,7 @@ async function LearnerHub() {
         missionLink={missionLink}
       />
       {/** LEARN-03/LEARN-05: stable secondary access to the close objectives
-       * AND the Pre-Test receipt for a learner past the gate — including a
+       * AND the Pre-Test receipt for a learner past the gate, including a
        * completed learner whose loop has no primary CTA left. The primary CTA
        * stays the single `.ppg-cta` action; these links never replace it and
        * never fake an unlock (the target routes enforce their own gates). */}
@@ -366,6 +376,28 @@ async function LearnerHub() {
           pick={pick}
         />
       ) : null}
+      <ArcadeHubSection
+        gate={gate}
+        role={role}
+        games={publishedGames}
+        copy={{
+          heading: tG('arcadeTitle'),
+          intro: tG('arcadeIntro'),
+          enterLabel: tG('enterArcade'),
+          practiceNote: tG('arcadePracticeNote'),
+          cabinet: {
+            machineLabel: tG('machineLabel'),
+            screenLabel: tG('cabinetScreenLabel'),
+            play: tG('play'),
+            playAria: tG('playAria'),
+            bestScore: tG('bestScore'),
+            notPlayed: tG('notPlayed'),
+            attemptsCount: tG('attemptsCount'),
+            clearedBadge: tG('clearedBadge'),
+            starsEarned: tG('starsEarned'),
+          },
+        }}
+      />
       <HubStatusView
         copy={{ tCopy: (key) => t(key as never), htCopy: (key) => ht(key as never), pick }}
         xp={view.xp}
@@ -646,7 +678,7 @@ export default async function HomePage() {
     <Suspense fallback={<PageSkeleton variant="page" label={t('fallbackSuspense')} />}>
       <>
         {role === 'learner' ? (
-          <LearnerHub />
+          <LearnerHub role={role} />
         ) : (
           <StaffHome role={role === 'admin' ? 'admin' : 'teacher'} />
         )}
