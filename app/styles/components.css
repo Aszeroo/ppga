@@ -3963,6 +3963,10 @@
   color: var(--ppg-pink-ink);
 }
 
+.ppg-game-combo-short {
+  display: none;
+}
+
 .ppg-game-flame {
   display: inline-flex;
   color: var(--ppg-gray-500);
@@ -3996,11 +4000,13 @@
 }
 
 .ppg-game-heart-on {
-  color: var(--ppg-pink-300);
+  /* 4.36:1 on the cream HUD (>=3:1 for graphical objects). */
+  color: var(--ppg-pink-500);
 }
 
 .ppg-game-heart-off {
-  color: var(--ppg-gray-500);
+  /* Dashed/slashed shape + 7.02:1 muted ink on cream. */
+  color: var(--ppg-muted);
 }
 
 .ppg-game-timer {
@@ -4029,7 +4035,13 @@
 .ppg-game-timer[data-ppg-game-timer-low='true'] {
   border-color: var(--ppg-status-error);
   color: var(--ppg-status-error);
-  animation: ppg-game-timer-pulse 700ms ease-in-out infinite;
+}
+
+/* Low time pulses the ring/outline, never the timer element opacity: text
+ * stays full opacity (AA contrast) while the danger state still moves. */
+.ppg-game-timer[data-ppg-game-timer-low='true'] .ppg-game-timer-ring {
+  border-color: var(--ppg-status-error);
+  animation: ppg-game-timer-ring-pulse 700ms ease-in-out infinite;
 }
 
 .ppg-game-sound-toggle {
@@ -4528,12 +4540,12 @@
   }
 }
 
-@keyframes ppg-game-timer-pulse {
+@keyframes ppg-game-timer-ring-pulse {
   0%, 100% {
-    opacity: 1;
+    box-shadow: 0 0 0 0 var(--ppg-pink-100);
   }
   50% {
-    opacity: 0.55;
+    box-shadow: 0 0 0 4px var(--ppg-pink-100);
   }
 }
 
@@ -5548,6 +5560,78 @@
   color: var(--ppg-muted);
 }
 
+/* Intro: compact hero -> modes -> CTA, with long copy/rewards in <details>. */
+.ppg-game-intro-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+}
+
+.ppg-game-intro-bar .ppg-game-highscore {
+  flex: 1 1 200px;
+}
+
+.ppg-game-intro-cta {
+  align-items: center;
+}
+
+.ppg-game-intro-practice {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.ppg-game-intro-more {
+  min-width: 0;
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  background-color: var(--ppg-cream);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-2);
+}
+
+.ppg-game-intro-more-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--ppg-space-1);
+  min-height: 44px;
+  box-sizing: border-box;
+  font-family: var(--font-ppg-body);
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--ppg-fg-heading);
+  cursor: pointer;
+}
+
+.ppg-game-intro-more-summary:focus-visible {
+  outline: var(--ppg-focus-ring);
+  outline-offset: var(--ppg-focus-offset);
+}
+
+.ppg-game-intro-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+  padding-top: var(--ppg-space-2);
+}
+
+.ppg-game-intro-more-body .ppg-game-marquee-desc,
+.ppg-game-intro-more-body .ppg-game-marquee-tagline,
+.ppg-game-intro-more-body .ppg-game-marquee-intro {
+  color: var(--ppg-fg-body);
+}
+
+/* Pause paint-heavy theme loops while READY/GO is up, a check is submitting
+ * or the feedback panel is open (JS mirrors the gate/timer state). */
+.ppg-game-round[data-ppg-game-paused='true'] .ppg-game-theme-fx > span {
+  animation-play-state: paused;
+}
+
 .ppg-game-hud[data-ppg-game-fever='true'] {
   border-color: var(--ppg-pink-500);
   box-shadow: 0 0 0 3px var(--ppg-gold), var(--ppg-shadow-pixel-2);
@@ -5600,7 +5684,9 @@
   font-size: 0.72rem;
   font-weight: 800;
   color: var(--ppg-bg-surface);
-  animation: ppg-game-hurry-blink 480ms steps(2, end) infinite;
+  /* Animate the dark background ring, never element opacity: both faces keep
+   * >=5:1 contrast for the white text. */
+  animation: ppg-game-hurry-pulse 480ms steps(2, end) infinite;
 }
 
 .ppg-game-combo[data-ppg-game-combo-fever='true'] {
@@ -5969,7 +6055,8 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  pointer-events: none;
+  /* Blocks click-through while READY/GO is up (controls are also disabled). */
+  pointer-events: auto;
 }
 
 .ppg-game-ready-word {
@@ -5984,11 +6071,12 @@
 }
 
 .ppg-game-ready-word--ready {
-  animation: ppg-game-ready-ready 420ms ease both;
+  /* READY/GO slam totals 400ms (matches GAME_READY_MS). */
+  animation: ppg-game-ready-ready 160ms ease both;
 }
 
 .ppg-game-ready-word--go {
-  animation: ppg-game-ready-go 520ms 380ms ease both;
+  animation: ppg-game-ready-go 220ms 180ms ease both;
 }
 
 .ppg-game-mission-meta {
@@ -6085,21 +6173,21 @@
 
 @keyframes ppg-game-start-pulse {
   0%, 100% {
-    filter: brightness(1);
     box-shadow: var(--ppg-shadow-pixel-2);
   }
   50% {
-    filter: brightness(1.08);
     box-shadow: var(--ppg-shadow-pixel-2), 0 0 0 4px var(--ppg-gold);
   }
 }
 
-@keyframes ppg-game-hurry-blink {
+@keyframes ppg-game-hurry-pulse {
   0%, 100% {
-    opacity: 1;
+    background-color: var(--ppg-status-error);
+    box-shadow: 0 0 0 0 var(--ppg-pink-100);
   }
   50% {
-    opacity: 0.35;
+    background-color: var(--ppg-pink-ink);
+    box-shadow: 0 0 0 3px var(--ppg-pink-100);
   }
 }
 
@@ -6288,28 +6376,268 @@
     letter-spacing: 0.02em;
   }
 
-  .ppg-game-hud {
-    gap: var(--ppg-space-1) var(--ppg-space-2);
-    padding: var(--ppg-space-2);
+  /* Empty Chart Lab prompt: let the placeholder SVG shrink with its wrapper
+   * and enlarge the label so the full Thai sentence fits at 320px. */
+  .ppg-game-chart-preview .ppg-game-chart-svg[data-ppg-chart-preview-type='none'] {
+    min-width: 0;
   }
 
-  .ppg-game-timer {
-    min-height: 36px;
-    padding: 2px;
-  }
-
-  .ppg-game-timer-ring {
-    width: 28px;
-    height: 28px;
-  }
-
-  .ppg-game-timer-ring-inner {
-    width: 14px;
-    height: 14px;
+  .ppg-game-chart-preview .ppg-game-chart-placeholder {
+    font-size: 26px;
   }
 
   .ppg-game-fever-mascot {
     width: 100%;
+  }
+}
+
+/* Compact mobile intro + HUD (<=640px): the START button sits right under the
+ * mode cards and stays visible in the first viewport; the HUD keeps mission
+ * count, score number, short combo, hearts, timer ring/seconds and the sound
+ * icon in <=~110px while aria labels carry the full wording. */
+@media (max-width: 640px) {
+  .ppg-game-intro {
+    gap: var(--ppg-space-2);
+  }
+
+  .ppg-game-marquee {
+    gap: var(--ppg-space-2);
+    padding: var(--ppg-space-2) var(--ppg-space-3);
+    padding-top: calc(var(--ppg-space-2) + 8px);
+  }
+
+  .ppg-game-marquee-kicker {
+    font-size: 0.64rem;
+    letter-spacing: 0.12em;
+  }
+
+  .ppg-game-marquee-title {
+    font-size: clamp(1.05rem, 6vw, 1.7rem);
+  }
+
+  .ppg-game-intro-hero {
+    gap: var(--ppg-space-2);
+    align-items: center;
+  }
+
+  .ppg-game-intro-hero .ppg-game-mascot {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--ppg-space-2);
+    width: auto;
+    flex: 0 1 auto;
+  }
+
+  .ppg-game-intro-hero .ppg-game-mascot-bubble {
+    width: auto;
+    flex: 1 1 auto;
+    padding: 4px 8px;
+    font-size: 0.72rem;
+    line-height: 1.4;
+    text-align: start;
+  }
+
+  .ppg-game-intro-hero .ppg-game-mascot-img {
+    width: 48px;
+  }
+
+  .ppg-game-intro-copy {
+    flex: 1 1 100%;
+    gap: 0;
+  }
+
+  .ppg-game-marquee-game {
+    font-size: 1.02rem;
+  }
+
+  .ppg-game-highscore {
+    padding: 4px var(--ppg-space-2);
+  }
+
+  .ppg-game-highscore-label {
+    font-size: 0.64rem;
+    letter-spacing: 0.1em;
+  }
+
+  .ppg-game-highscore .ppg-game-stats {
+    gap: 2px var(--ppg-space-2);
+    font-size: 0.8rem;
+  }
+
+  .ppg-game-intro-tools {
+    flex: 0 0 auto;
+  }
+
+  .ppg-game-mode-section {
+    gap: var(--ppg-space-1);
+  }
+
+  .ppg-game-mode-section .ppg-game-modes:not(.ppg-game-modes--compact) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ppg-space-2);
+  }
+
+  .ppg-game-mode-card {
+    padding: var(--ppg-space-2);
+    gap: 2px;
+  }
+
+  .ppg-game-mode-title {
+    font-size: 0.9rem;
+    line-height: 1.35;
+  }
+
+  /* Descriptions stay in the DOM for aria-describedby but collapse visually
+   * so the two mode cards + START fit above the fold. */
+  .ppg-game-mode-section .ppg-game-mode-desc {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .ppg-game-mode-meta {
+    font-size: 0.72rem;
+    line-height: 1.35;
+  }
+
+  .ppg-game-training-note {
+    font-size: 0.76rem;
+    line-height: 1.45;
+  }
+
+  .ppg-game-intro-cta {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    flex-wrap: nowrap;
+    gap: var(--ppg-space-2);
+    margin: 0 calc(-1 * var(--ppg-space-3));
+    padding: var(--ppg-space-2) var(--ppg-space-3);
+    background-color: var(--ppg-bg-surface);
+    border-top: var(--ppg-border-2) solid var(--ppg-line);
+  }
+
+  .ppg-game-intro-cta .ppg-game-btn-start {
+    flex: 1 1 auto;
+    min-height: 48px;
+  }
+
+  .ppg-game-start-hint {
+    display: none;
+  }
+
+  .ppg-game-intro-practice {
+    font-size: 0.72rem;
+    line-height: 1.4;
+  }
+
+  .ppg-game-intro-more {
+    padding: var(--ppg-space-1) var(--ppg-space-2);
+  }
+
+  .ppg-game-hud {
+    gap: 4px 6px;
+    padding: 4px 6px;
+  }
+
+  .ppg-game-hud-mission-text {
+    font-size: 0.78rem;
+  }
+
+  .ppg-game-dots {
+    display: none;
+  }
+
+  .ppg-game-hud-score {
+    font-size: 0.72rem;
+    gap: 2px;
+  }
+
+  .ppg-game-hud-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .ppg-game-hud-value {
+    font-size: 1rem;
+  }
+
+  .ppg-game-combo {
+    min-height: 28px;
+    padding: 1px 6px;
+    font-size: 0.72rem;
+  }
+
+  .ppg-game-flame-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .ppg-game-combo-full {
+    display: none;
+  }
+
+  .ppg-game-combo-short {
+    display: inline;
+  }
+
+  .ppg-game-hearts {
+    gap: 1px;
+  }
+
+  .ppg-game-heart-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .ppg-game-timer {
+    min-height: 32px;
+    padding: 1px 6px;
+    gap: 4px;
+    font-size: 0.76rem;
+  }
+
+  .ppg-game-timer-ring {
+    width: 24px;
+    height: 24px;
+  }
+
+  .ppg-game-timer-ring-inner {
+    width: 12px;
+    height: 12px;
+  }
+
+  .ppg-game-hurry {
+    display: none;
+  }
+
+  .ppg-game-sound-toggle {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 2px;
+  }
+
+  .ppg-game-sound-text {
+    display: none;
+  }
+
+  .ppg-game-fever-badge {
+    min-height: 24px;
+    padding: 0 6px;
+    font-size: 0.62rem;
   }
 }
 
@@ -6460,11 +6788,13 @@
   .ppg-game-hud,
   .ppg-game-feedback,
   .ppg-game-mode-card,
+  .ppg-game-mode-card--rush,
   .ppg-game-mascot-bubble,
   .ppg-game-grade,
   .ppg-game-sound-toggle,
   .ppg-game-timer {
     background-color: ButtonFace;
+    background-image: none;
     border-color: ButtonText;
     color: ButtonText;
   }
@@ -6709,7 +7039,8 @@
   .ppg-game-mission,
   .ppg-game-mascot .ppg-game-mascot-img,
   .ppg-game-combo[data-active='true'] .ppg-game-flame,
-  .ppg-game-timer[data-ppg-game-timer-low='true'] {
+  .ppg-game-timer[data-ppg-game-timer-low='true'] .ppg-game-timer-ring,
+  .ppg-game-hurry {
     animation: none;
   }
 

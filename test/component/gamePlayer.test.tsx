@@ -365,9 +365,24 @@ function renderPlayer(start: GameStartOk) {
   )
 }
 
-function clickStart(container: HTMLElement, mode: 'practice' | 'challenge' = 'practice') {
+function releaseReady(container: HTMLElement) {
+  const go = container.querySelector('.ppg-game-ready-word--go')
+  if (go) fireEvent.animationEnd(go)
+}
+
+function clickStart(
+  container: HTMLElement,
+  mode: 'practice' | 'challenge' = 'practice',
+  options: { keepReady?: boolean } = {},
+) {
   fireEvent.click(container.querySelector(`[data-ppg-game-mode-option="${mode}"]`)!)
   fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
+  if (!options.keepReady) releaseReady(container)
+}
+
+function clickNext(container: HTMLElement) {
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  releaseReady(container)
 }
 
 function slideAssign(container: HTMLElement, toolKey: string, zoneKey: string) {
@@ -440,7 +455,19 @@ test('intro shows the Arcade Rush marquee, rules, default mode selector, best st
   expect(container.textContent).toContain(fill(tGames.rewardNote as string, { xp: '10', cap: '50' }))
   expect(container.textContent).toContain(fill(tGames.dailyProgress, { daily: '0', cap: '50' }))
   expect(container.textContent).toContain(tGames.notPlayedYet as string)
-  expect(container.textContent).toContain(String(games.trainingCardNote))
+  // Training note appears only while Training is the selected mode.
+  expect(container.querySelector('[data-ppg-game-training-note="true"]')).toBeNull()
+  // Fold order: compact hero -> modes -> CTA (START) -> details.
+  const marquee = container.querySelector('[data-ppg-game-marquee="true"]')!
+  const modeSection = container.querySelector('.ppg-game-mode-section')!
+  const cta = container.querySelector('[data-ppg-game-intro-cta="true"]')!
+  const details = container.querySelector('details[data-ppg-game-intro-more="true"]')!
+  expect(marquee.compareDocumentPosition(modeSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(modeSection.compareDocumentPosition(cta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(cta.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(cta.querySelector('[data-ppg-game-start="true"]')).toBeTruthy()
+  expect(details.textContent).toContain(String(games.ruleHearts))
+  expect(details.textContent).toContain(tGames.intro as string)
   expect(container.querySelector('[data-ppg-game-back-arcade="true"]')?.getAttribute('href')).toBe('/arcade')
   expect(container.querySelector('[data-ppg-game-back-arcade="true"]')?.textContent).toBe(
     String(tGames.backToArcade),
@@ -467,20 +494,36 @@ test('intro shows the Arcade Rush marquee, rules, default mode selector, best st
   fireEvent.click(container.querySelector('[data-ppg-game-mode-option="practice"]')!)
   expect(container.querySelector('[data-ppg-game-mode-option="challenge"]')?.getAttribute('aria-checked')).toBe('false')
   expect(container.querySelector('[data-ppg-game-mode-option="practice"]')?.getAttribute('aria-checked')).toBe('true')
+  expect(container.querySelector('[data-ppg-game-training-note="true"]')?.textContent).toBe(
+    String(games.trainingCardNote),
+  )
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
     fill(tGames.modeSelectedLive, { mode: tGames.modePractice }),
   )
+  // No duplicated mode prefix in live/result copy.
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).not.toMatch(/\u0e42\u0e2b\u0e21\u0e14 \u0e42\u0e2b\u0e21\u0e14/)
   fireEvent.click(container.querySelector('[data-ppg-game-mode-option="challenge"]')!)
   expect(container.querySelector('[data-ppg-game-mode-option="challenge"]')?.getAttribute('aria-checked')).toBe('true')
+  expect(container.querySelector('[data-ppg-game-training-note="true"]')).toBeNull()
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
     fill(tGames.modeSelectedLive, { mode: tGames.modeChallenge }),
   )
   fireEvent.click(container.querySelector('[data-ppg-game-mode-option="practice"]')!)
+  // Mode radios: short aria-label title + aria-describedby desc/meta.
+  const radios = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+  for (const radio of radios) {
+    const title = radio.querySelector('.ppg-game-mode-title')?.textContent ?? ''
+    expect(radio.getAttribute('aria-label')).toBe(title)
+    const describedBy = (radio.getAttribute('aria-describedby') ?? '').split(' ')
+    expect(describedBy.length).toBeGreaterThanOrEqual(2)
+    for (const id of describedBy) expect(container.querySelector(`#${id}`)).toBeTruthy()
+  }
 
   const startButton = container.querySelector<HTMLButtonElement>('[data-ppg-game-start]')
   expect(startButton?.textContent).toBe(tGames.start as string)
   expect(startButton?.getAttribute('data-ppg-game-start-mode')).toBe('practice')
   fireEvent.click(startButton!)
+  releaseReady(container)
 
   expect(container.querySelector('[data-ppg-game-player]')?.getAttribute('data-ppg-game-phase')).toBe('round')
   expect(container.querySelector('[data-ppg-game-player]')?.getAttribute('data-ppg-game-mode')).toBe('practice')
@@ -498,10 +541,19 @@ test('intro shows the Arcade Rush marquee, rules, default mode selector, best st
   expect(dots[1].getAttribute('aria-label')).toBe(fill(tGames.dotUpcoming, { current: 2 }))
   expect(container.querySelector('[data-ppg-game-score-projection]')?.getAttribute('data-ppg-game-score-projection')).toBe('0')
   expect(container.querySelector('[data-ppg-game-score-projection]')?.textContent).toContain(tGames.scoreProjection as string)
+  // The score label stays in the DOM for assistive tech (compact CSS makes it
+  // visually hidden); the combo renders full + short text for the mobile HUD.
+  expect(container.querySelector('.ppg-game-hud-label')?.textContent).toBe(tGames.scoreProjection as string)
   expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-ppg-game-combo')).toBe('0')
   expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-active')).toBe('false')
   expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('aria-label')).toBe(
     fill(tGames.comboAria, { count: 0 }),
+  )
+  expect(container.querySelector('.ppg-game-combo-full')?.textContent).toBe(
+    fill(tGames.comboLabel as string, { count: 0 }),
+  )
+  expect(container.querySelector('.ppg-game-combo-short')?.textContent).toBe(
+    fill(String(games.comboShort), { count: 0 }),
   )
   expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('3')
   expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('aria-label')).toBe(
@@ -642,7 +694,7 @@ test('Slide Clinic linear flow: immediate check per mission, HUD hearts/combo/pr
   )
 
   // Advance to mission 2 (linear, keyed mission wrapper).
-  fireEvent.click(next!)
+  clickNext(container)
   await waitFor(() => {
     expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('2')
   })
@@ -854,7 +906,7 @@ test('Chart Lab: immediate check, correct feedback, summary submit, empty-elemen
   expect(second.container.querySelectorAll('[data-ppg-chart-bar]')).toHaveLength(3)
   clickCheck(second.container)
   await waitForFeedback(second.container)
-  fireEvent.click(second.container.querySelector('[data-ppg-game-feedback-next]')!)
+  clickNext(second.container)
   await waitForPhase(second.container, 'result')
   expect(callsFor(fetchMock2, '/api/games/submit')).toHaveLength(1)
   const review2 = second.container.querySelector('[data-ppg-review-item="1"]')!
@@ -907,7 +959,7 @@ test('Stage Cue: places cues, checks the canonical answer and decodes the review
   })
   expect(container.querySelector('[data-ppg-game-feedback]')?.textContent).toContain('Fade entrance')
   expect(container.querySelector('[data-ppg-game-feedback]')?.textContent).toContain('Pulse emphasis')
-  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  clickNext(container)
   await waitForPhase(container, 'result')
   const body = callBody(callsFor(fetchMock, '/api/games/submit')[0])
   expect(body.answers).toEqual({ '1': 's1=fade_in|s2=pulse|s3=exit_zoom' })

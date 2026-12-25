@@ -19,7 +19,6 @@ export type GameSoundName =
   | 'click'
   | 'win'
   | 'lose'
-  | 'coin'
   | 'timeout'
   | 'hurt'
   | 'fever'
@@ -56,10 +55,6 @@ const SOUND_TONES: Record<GameSoundName, Tone[]> = {
     { freq: 392, start: 0, duration: 0.2, type: 'sawtooth', gain: 0.06 },
     { freq: 329.63, start: 0.18, duration: 0.2, type: 'sawtooth', gain: 0.06 },
     { freq: 246.94, start: 0.36, duration: 0.34, type: 'sawtooth', gain: 0.06 },
-  ],
-  coin: [
-    { freq: 987.77, start: 0, duration: 0.06, type: 'square', gain: 0.05 },
-    { freq: 1318.51, start: 0.07, duration: 0.14, type: 'square', gain: 0.05 },
   ],
   timeout: [
     { freq: 440, start: 0, duration: 0.12, type: 'square', gain: 0.07 },

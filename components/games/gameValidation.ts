@@ -46,6 +46,12 @@ export const GAME_MISSION_SECONDS = 15
 export const GAME_MAX_HEARTS = 3
 export const GAME_FEVER_MIN_COMBO = 3
 export const GAME_LOW_TIME_SECONDS = 5
+/** READY/GO gate (JS fallback matches the 160ms + 180ms delay + 220ms CSS slam). */
+export const GAME_READY_MS = 400
+/** Hard ceiling for a single `/api/games/check` request so a hung request surfaces. */
+export const GAME_CHECK_TIMEOUT_MS = 9000
+/** Grace after the mission clock expires before an in-flight check is aborted. */
+export const GAME_CHECK_EXPIRY_GRACE_MS = 1500
 
 /**
  * Re-export the shared grade helper/contract from `lib/games.ts` so existing

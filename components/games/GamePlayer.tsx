@@ -36,10 +36,13 @@ import { StageCueItem } from './StageCueItem'
 import { describeGameAnswer } from './gameReview'
 import { useGameSound } from './useGameSound'
 import {
+  GAME_CHECK_EXPIRY_GRACE_MS,
+  GAME_CHECK_TIMEOUT_MS,
   GAME_FEVER_MIN_COMBO,
   GAME_LOW_TIME_SECONDS,
   GAME_MAX_HEARTS,
   GAME_MISSION_SECONDS,
+  GAME_READY_MS,
   gameFeedbackCoversItems,
   isGameAnswerComplete,
   isGameSubmitOkPayload,
@@ -62,14 +65,17 @@ import {
  * on a check keep the answer editable, leave hearts/combo untouched, and
  * offer retry.
  *
- * Arcade Rush (API mode `'challenge'`, the default): each mission has its own
- * 15-second countdown. If the clock hits zero before a check resolves, the
- * mission is marked as timed out: its submitted answer becomes the template's
- * `gameWrongPlaceholderAnswer`, one heart is lost, the combo resets and the
- * timeout feedback panel appears before Next (or an immediate auto-finish
- * when that was the last heart). A check that is already in flight when the
- * clock expires stays authoritative: its server result is kept (a timeout is
- * only applied if the check fails without resolving a result). Three hearts
+ * Arcade Rush (API mode `'challenge'`, the default): each mission opens with a
+ * short READY/GO gate (<=400ms) that locks inputs; the 15-second countdown
+ * starts when GO ends so the first mission gets its full window. If the clock
+ * hits zero before a check resolves, the mission is marked as timed out: its
+ * submitted answer becomes the template's `gameWrongPlaceholderAnswer`, one
+ * heart is lost, the combo resets and the timeout feedback panel appears
+ * before Next (or an immediate auto-finish when that was the last heart). A
+ * check that is already in flight when the clock expires stays authoritative
+ * within a short grace window; after that it is aborted and the timeout is
+ * applied (a check also has a hard request ceiling so a hung request surfaces
+ * as a retryable network error instead of stalling the round). Three hearts
  * per run; at zero hearts the run auto-finishes with every unchecked mission
  * filled with a placeholder (checked answers are never overwritten). A combo
  * of 3+ correct missions enters Combo Fever (purely celebratory). Training
@@ -77,15 +83,16 @@ import {
  * continues at zero hearts.
  *
  * Accessibility: the HUD carries hearts/combo/timer as text + aria labels
- * (never colour alone), check feedback moves focus to its heading and
- * announces through a polite live region, the result heading receives focus,
- * doubled submits/checks are ignored, and reduced-motion disables CSS
- * animation (the count-up snaps to the final score; the mission timer keeps
- * running).
+ * (never colour alone; compact mobile labels stay in aria/describedby), low
+ * time is announced once per mission through the polite live region in
+ * addition to audio, check feedback moves focus to its heading and announces
+ * through a polite live region, the result heading receives focus, doubled
+ * submits/checks are ignored, and reduced-motion disables CSS animation (the
+ * count-up snaps to the final score; the mission timer keeps running).
  */
 type Phase = 'intro' | 'round' | 'submitting' | 'result'
 type ErrorScope = 'check' | 'submit'
-type AutoFinishReason = 'hearts' | 'time'
+type AutoFinishReason = 'hearts'
 type FxKind = 'correct' | 'wrong' | 'timeout'
 
 interface TimeoutCheckResult {
@@ -457,6 +464,9 @@ function GameModeGroup({
         const optionData = compact
           ? { 'data-ppg-game-replay-mode-option': option }
           : { 'data-ppg-game-mode-option': option }
+        const title = t(option === 'practice' ? 'modePractice' : 'modeChallenge') as string
+        const descId = `${labelId}-${option}-desc`
+        const metaId = `${labelId}-${option}-meta`
         return (
           <button
             key={option}
@@ -466,6 +476,8 @@ function GameModeGroup({
             type="button"
             role="radio"
             aria-checked={selected}
+            aria-label={title}
+            aria-describedby={compact ? metaId : `${descId} ${metaId}`}
             tabIndex={selected ? 0 : -1}
             className={
               compact
@@ -481,15 +493,13 @@ function GameModeGroup({
             }}
             onKeyDown={(event) => handleKeyDown(event, option)}
           >
-            <span className="ppg-game-mode-title">
-              {t(option === 'practice' ? 'modePractice' : 'modeChallenge')}
-            </span>
+            <span className="ppg-game-mode-title">{title}</span>
             {compact ? null : (
-              <span className="ppg-game-mode-desc">
+              <span className="ppg-game-mode-desc" id={descId}>
                 {t(option === 'practice' ? 'modePracticeDesc' : 'modeChallengeDesc')}
               </span>
             )}
-            <span className="ppg-game-mode-meta">
+            <span className="ppg-game-mode-meta" id={metaId}>
               {t(option === 'practice' ? 'modePracticeMeta' : 'modeChallengeMeta')}
             </span>
           </button>
@@ -548,6 +558,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const [missionRemaining, setMissionRemaining] = useState(GAME_MISSION_SECONDS)
   const [fx, setFx] = useState<{ kind: FxKind; id: number } | null>(null)
   const [autoFinish, setAutoFinish] = useState<AutoFinishReason | null>(null)
+  const [missionReady, setMissionReady] = useState(false)
+  const [timedOutOrders, setTimedOutOrders] = useState<Record<string, boolean>>({})
   const [attemptsCount, setAttemptsCount] = useState(
     typeof start?.attempts === 'number' ? start.attempts : 0,
   )
@@ -574,21 +586,29 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const answersRef = useRef<Record<string, string>>({})
   const checkedAnswersRef = useRef<Record<string, string>>({})
   const checkedResultsRef = useRef<Record<string, CheckEntry>>({})
+  const timedOutOrdersRef = useRef<Record<string, boolean>>({})
   const pendingAutoFinishRef = useRef<AutoFinishReason | null>(null)
   const pendingTimeoutRef = useRef(false)
   const missionDeadlineRef = useRef<number | null>(null)
+  const readyRef = useRef(false)
+  const readyTimerRef = useRef<number | null>(null)
+  const readyOverlayRef = useRef<HTMLDivElement>(null)
   const hurryPlayedRef = useRef(false)
   const fxTimerRef = useRef<number | null>(null)
   const fxSeqRef = useRef(0)
   const itemsRef = useRef<GameItem[]>(orderedItems)
   const checkAbortRef = useRef<AbortController | null>(null)
+  const checkSeqRef = useRef(0)
+  const checkFetchTimerRef = useRef<number | null>(null)
+  const checkGraceTimerRef = useRef<number | null>(null)
   const submitAbortRef = useRef<AbortController | null>(null)
   const questionRef = useRef<HTMLDivElement>(null)
   const feedbackRef = useRef<HTMLHeadingElement>(null)
   const resultRef = useRef<HTMLHeadingElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
-  const triggerAutoFinishRef = useRef<(reason: AutoFinishReason) => void>(() => undefined)
   const triggerMissionTimeoutRef = useRef<() => void>(() => undefined)
+  const expireCheckAfterGraceRef = useRef<() => void>(() => undefined)
+  const armExpiryGraceRef = useRef<() => void>(() => undefined)
 
   const currentItem =
     validation === 'ok' && total > 0
@@ -634,10 +654,28 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   )}deg`
   const showHurry = timerLow && phase === 'round'
   const themeLabelKey = THEME_LABEL_KEYS[game.template as GameTemplate] ?? ''
+  const feedbackMascotMessage = currentFeedback
+    ? currentTimedOut
+      ? t(currentFeedback.heartLost ? 'mascotCheckTimeout' : 'mascotCheckTimeoutNoHeart')
+      : currentFeedback.correct
+        ? t('mascotCheckCorrect')
+        : t(currentFeedback.heartLost ? 'mascotCheckWrong' : 'mascotCheckWrongNoHeart')
+    : ''
 
   const updatePhase = (next: Phase) => {
     phaseRef.current = next
     setPhase(next)
+  }
+
+  const clearCheckTimers = () => {
+    if (checkFetchTimerRef.current !== null) {
+      window.clearTimeout(checkFetchTimerRef.current)
+      checkFetchTimerRef.current = null
+    }
+    if (checkGraceTimerRef.current !== null) {
+      window.clearTimeout(checkGraceTimerRef.current)
+      checkGraceTimerRef.current = null
+    }
   }
 
   // Mount lifecycle + in-flight request cleanup: after unmount, late check or
@@ -647,10 +685,23 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     return () => {
       mountedRef.current = false
       runIdRef.current += 1
+      checkSeqRef.current += 1
       checkAbortRef.current?.abort()
       submitAbortRef.current?.abort()
       checkAbortRef.current = null
       submitAbortRef.current = null
+      if (checkFetchTimerRef.current !== null) {
+        window.clearTimeout(checkFetchTimerRef.current)
+        checkFetchTimerRef.current = null
+      }
+      if (checkGraceTimerRef.current !== null) {
+        window.clearTimeout(checkGraceTimerRef.current)
+        checkGraceTimerRef.current = null
+      }
+      if (readyTimerRef.current !== null) {
+        window.clearTimeout(readyTimerRef.current)
+        readyTimerRef.current = null
+      }
       if (fxTimerRef.current !== null) {
         window.clearTimeout(fxTimerRef.current)
         fxTimerRef.current = null
@@ -687,6 +738,23 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     },
     [soundPlay],
   )
+
+  const releaseReady = useCallback(() => {
+    if (readyTimerRef.current !== null) {
+      window.clearTimeout(readyTimerRef.current)
+      readyTimerRef.current = null
+    }
+    if (!mountedRef.current) return
+    if (phaseRef.current !== 'round' || readyRef.current) return
+    readyRef.current = true
+    setMissionReady(true)
+    if (modeRef.current === 'challenge') {
+      // The mission clock starts after READY/GO so the first mission gets the
+      // full 15 seconds and the HUD shows 15 until GO ends.
+      missionDeadlineRef.current = nowMs() + GAME_MISSION_SECONDS * 1000
+      setMissionRemaining(GAME_MISSION_SECONDS)
+    }
+  }, [])
 
   const clearFxTimer = () => {
     if (fxTimerRef.current !== null) {
@@ -751,8 +819,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     return finalAnswers
   }
 
-  const autoFinishSubmitLive = (reason: AutoFinishReason) =>
-    `${tRaw(reason === 'hearts' ? 'autoFinishHearts' : 'autoFinishTime')} ${tRaw('submitting')}`
+  const autoFinishSubmitLive = () =>
+    `${tRaw('autoFinishHearts')} ${tRaw('submitting')}`
 
   const runSubmit = async (
     finalAnswers: Record<string, string>,
@@ -767,7 +835,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     setError(null)
     updatePhase('submitting')
     setLiveText(
-      finishReason === null ? tRaw('submitting') : autoFinishSubmitLive(finishReason),
+      finishReason === null ? tRaw('submitting') : autoFinishSubmitLive(),
     )
     const startedAt = startedAtRef.current
     const durationMs = startedAt === null ? null : Math.max(0, nowMs() - startedAt)
@@ -848,13 +916,41 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
 
   useEffect(() => {
     itemsRef.current = orderedItems
-    triggerAutoFinishRef.current = performAutoFinish
   })
+
+  // READY/GO gate: inputs stay locked and the mission clock waits until the
+  // overlay ends (animationend) or the <=400ms fallback timer fires.
+  useEffect(() => {
+    if (phase !== 'round' || missionReady) return
+    if (autoFinish !== null && autoFinishedRef.current) return
+    const runId = runIdRef.current
+    const overlay = readyOverlayRef.current
+    const handleAnimationEnd = (event: Event) => {
+      const target = event.target as HTMLElement | null
+      if (target?.classList?.contains('ppg-game-ready-word--go')) {
+        if (runId === runIdRef.current) releaseReady()
+      }
+    }
+    overlay?.addEventListener('animationend', handleAnimationEnd)
+    if (readyTimerRef.current === null) {
+      readyTimerRef.current = window.setTimeout(() => {
+        readyTimerRef.current = null
+        if (runId === runIdRef.current) releaseReady()
+      }, GAME_READY_MS)
+    }
+    return () => {
+      overlay?.removeEventListener('animationend', handleAnimationEnd)
+      if (readyTimerRef.current !== null) {
+        window.clearTimeout(readyTimerRef.current)
+        readyTimerRef.current = null
+      }
+    }
+  }, [phase, missionReady, index, mode, autoFinish, releaseReady])
 
   // Training elapsed timer: counts up forever (no mission limit, no
   // auto-finish). Reduced-motion never stops it.
   useEffect(() => {
-    if (phase !== 'round' || mode !== 'practice') return
+    if (phase !== 'round' || mode !== 'practice' || !missionReady) return
     if (total > 0 && checkedCount >= total) return
     if (autoFinish !== null && autoFinishedRef.current) return
     const tick = () => {
@@ -864,13 +960,13 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     }
     const intervalId = window.setInterval(tick, 1000)
     return () => window.clearInterval(intervalId)
-  }, [phase, mode, total, checkedCount, autoFinish])
+  }, [phase, mode, missionReady, total, checkedCount, autoFinish])
 
-  // Arcade Rush per-mission countdown. Runs only while the current mission is
-  // unanswered and a round is open; the deadline is reset whenever a mission
-  // starts. Reduced-motion never stops it.
+  // Arcade Rush per-mission countdown. Runs only after READY/GO while the
+  // current mission is unanswered and a round is open; the deadline is reset
+  // whenever a mission starts. Reduced-motion never stops it.
   useEffect(() => {
-    if (phase !== 'round' || mode !== 'challenge') return
+    if (phase !== 'round' || mode !== 'challenge' || !missionReady) return
     if (autoFinish !== null && autoFinishedRef.current) return
     if (currentFeedback) return
     const tick = () => {
@@ -882,28 +978,39 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       const remaining = Math.max(0, Math.ceil((deadline - nowMs()) / 1000))
       setMissionRemaining(remaining)
       if (remaining > 0 && remaining <= GAME_LOW_TIME_SECONDS && !hurryPlayedRef.current) {
+        // Entering low time once per mission: one hurry cue + one polite live
+        // announcement (the visible hurry badge is decorative/redundant).
         hurryPlayedRef.current = true
         safeSoundPlay('hurry')
+        setLiveText(tRaw('timerLowLive', { time: remaining }))
       }
       if (remaining > 0) return
       if (checkingRef.current) {
-        // A check is already in flight: let its server result stay
-        // authoritative and only apply a timeout if the check fails cleanly.
+        // A check is already in flight: give its server result a short grace
+        // window to stay authoritative, then abort and apply the timeout.
         pendingTimeoutRef.current = true
+        armExpiryGraceRef.current()
         return
       }
       triggerMissionTimeoutRef.current()
     }
     const intervalId = window.setInterval(tick, 1000)
     return () => window.clearInterval(intervalId)
-  }, [phase, mode, currentFeedback, autoFinish, safeSoundPlay])
+  }, [phase, mode, missionReady, currentFeedback, autoFinish, safeSoundPlay, tRaw])
 
   const startRound = (nextMode: GameMode) => {
     runIdRef.current += 1
+    checkSeqRef.current += 1
     checkAbortRef.current?.abort()
     submitAbortRef.current?.abort()
     checkAbortRef.current = null
     submitAbortRef.current = null
+    clearCheckTimers()
+    if (readyTimerRef.current !== null) {
+      window.clearTimeout(readyTimerRef.current)
+      readyTimerRef.current = null
+    }
+    readyRef.current = false
     autoFinishedRef.current = false
     submittingRef.current = false
     checkingRef.current = false
@@ -913,6 +1020,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     answersRef.current = {}
     checkedAnswersRef.current = {}
     checkedResultsRef.current = {}
+    timedOutOrdersRef.current = {}
     modeRef.current = nextMode
     indexRef.current = 0
     heartsRef.current = GAME_MAX_HEARTS
@@ -928,6 +1036,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     setAnswers({})
     setCheckedResults({})
     setSubmittedAnswers({})
+    setTimedOutOrders({})
+    setMissionReady(false)
     setIndex(0)
     setResult(null)
     setError(null)
@@ -943,7 +1053,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     updatePhase('round')
     const startedAt = nowMs()
     startedAtRef.current = startedAt
-    missionDeadlineRef.current = startedAt + GAME_MISSION_SECONDS * 1000
+    // Challenge deadline starts when READY/GO ends (releaseReady).
+    missionDeadlineRef.current = null
     setLiveText(tRaw('roundStarted', { current: 1, total }))
     safeSoundPlay('click')
   }
@@ -966,7 +1077,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   }
 
   const setAnswer = (orderIndex: number, answer: string) => {
-    if (phase !== 'round' || checking || checkingRef.current || currentFeedback) return
+    if (phase !== 'round' || !readyRef.current || checking || checkingRef.current || currentFeedback) {
+      return
+    }
     const key = String(orderIndex)
     answersRef.current = { ...answersRef.current, [key]: answer }
     setAnswers((previous) => ({ ...previous, [key]: answer }))
@@ -1041,6 +1154,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     if (autoFinishedRef.current || submittingRef.current) return
     if (checkingRef.current) {
       pendingTimeoutRef.current = true
+      armExpiryGraceRef.current()
       return
     }
     const item = itemsRef.current[indexRef.current]
@@ -1052,6 +1166,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     }
     const placeholder = gameWrongPlaceholderAnswer(game.template, item.payload)
     if (!placeholder) {
+      pendingTimeoutRef.current = false
       setError({ scope: 'submit', code: 'generic' })
       setLiveText('')
       return
@@ -1073,15 +1188,18 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     const nextAnswers = { ...answersRef.current, [key]: placeholder }
     const nextCheckedAnswers = { ...checkedAnswersRef.current, [key]: placeholder }
     const nextCheckedResults = { ...checkedResultsRef.current, [key]: timeoutEntry }
+    const nextTimedOutOrders = { ...timedOutOrdersRef.current, [key]: true }
     answersRef.current = nextAnswers
     checkedAnswersRef.current = nextCheckedAnswers
     checkedResultsRef.current = nextCheckedResults
+    timedOutOrdersRef.current = nextTimedOutOrders
     heartsRef.current = nextHearts
     comboRef.current = 0
     feverRef.current = false
     checkedCountRef.current = nextCheckedCount
     setAnswers(nextAnswers)
     setCheckedResults(nextCheckedResults)
+    setTimedOutOrders(nextTimedOutOrders)
     setHearts(nextHearts)
     setCombo(0)
     setCheckedCount(nextCheckedCount)
@@ -1103,13 +1221,44 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     }
   }
 
+  const expireCheckAfterGrace = () => {
+    if (!mountedRef.current) return
+    if (!checkingRef.current || !pendingTimeoutRef.current) return
+    // The mission expired and the grace window elapsed without a result:
+    // invalidate this check, abort it, and apply the timeout immediately so a
+    // hung request can never leave the round stuck on "checking".
+    checkSeqRef.current += 1
+    checkingRef.current = false
+    const controller = checkAbortRef.current
+    checkAbortRef.current = null
+    clearCheckTimers()
+    pendingTimeoutRef.current = false
+    setChecking(false)
+    try {
+      controller?.abort()
+    } catch {
+      // AbortController/abort unavailable: seq invalidation already ignores it.
+    }
+    triggerMissionTimeoutRef.current()
+  }
+
+  const armExpiryGrace = () => {
+    if (checkGraceTimerRef.current !== null) return
+    checkGraceTimerRef.current = window.setTimeout(() => {
+      checkGraceTimerRef.current = null
+      expireCheckAfterGraceRef.current()
+    }, GAME_CHECK_EXPIRY_GRACE_MS)
+  }
+
   useEffect(() => {
     triggerMissionTimeoutRef.current = handleMissionTimeout
+    expireCheckAfterGraceRef.current = expireCheckAfterGrace
+    armExpiryGraceRef.current = armExpiryGrace
   })
 
   const handleCheck = async () => {
     const item = itemsRef.current[indexRef.current]
-    if (!item || phaseRef.current !== 'round' || checkingRef.current) return
+    if (!item || phaseRef.current !== 'round' || !readyRef.current || checkingRef.current) return
     const key = String(item.order_index)
     if (checkedResultsRef.current[key]) return
     const answer = answersRef.current[key] ?? answers[key]
@@ -1121,11 +1270,43 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       return
     }
     const runId = runIdRef.current
+    const checkId = checkSeqRef.current + 1
+    checkSeqRef.current = checkId
     checkingRef.current = true
     setChecking(true)
     setError(null)
+    clearCheckTimers()
     const controller = typeof AbortController === 'function' ? new AbortController() : null
     checkAbortRef.current = controller
+    const isCurrent = () =>
+      mountedRef.current &&
+      runId === runIdRef.current &&
+      checkId === checkSeqRef.current &&
+      !autoFinishedRef.current
+
+    // Hard request ceiling: a check that never settles aborts and surfaces a
+    // retryable network error (or the deferred timeout if the clock already
+    // expired) instead of stalling the round on "checking".
+    checkFetchTimerRef.current = window.setTimeout(() => {
+      checkFetchTimerRef.current = null
+      if (!isCurrent() || !checkingRef.current) return
+      checkSeqRef.current += 1
+      checkingRef.current = false
+      const pendingExpiry = pendingTimeoutRef.current
+      pendingTimeoutRef.current = false
+      const pendingController = checkAbortRef.current
+      checkAbortRef.current = null
+      clearCheckTimers()
+      setChecking(false)
+      try {
+        pendingController?.abort()
+      } catch {
+        // Ignore abort failures; the seq increment already ignores the result.
+      }
+      if (pendingExpiry) triggerMissionTimeoutRef.current()
+      else failCheck('network')
+    }, GAME_CHECK_TIMEOUT_MS)
+
     const requestInit: RequestInit = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1138,9 +1319,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     if (controller) requestInit.signal = controller.signal
     try {
       const response = await fetch('/api/games/check', requestInit)
-      if (!mountedRef.current || runId !== runIdRef.current || autoFinishedRef.current) return
+      if (!isCurrent()) return
       const payload: unknown = await response.json().catch(() => null)
-      if (!mountedRef.current || runId !== runIdRef.current || autoFinishedRef.current) return
+      if (!isCurrent()) return
       if (response.ok) {
         if (isGameCheckOkPayload(payload)) {
           applyCheckSuccess(payload, answer)
@@ -1155,28 +1336,25 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           : null
       failCheck(gameSubmitErrorKey(response.status, detail))
     } catch {
-      if (
-        mountedRef.current &&
-        runId === runIdRef.current &&
-        !autoFinishedRef.current
-      ) {
-        failCheck('network')
-      }
+      if (isCurrent()) failCheck('network')
     } finally {
-      checkingRef.current = false
-      if (checkAbortRef.current === controller) checkAbortRef.current = null
-      if (mountedRef.current && runId === runIdRef.current) {
-        setChecking(false)
-        const pendingReason = pendingAutoFinishRef.current
-        if (pendingReason) {
-          pendingAutoFinishRef.current = null
-          pendingTimeoutRef.current = false
-          performAutoFinish(pendingReason)
-        } else if (pendingTimeoutRef.current) {
-          // The mission clock expired while the check was in flight and the
-          // check failed without resolving a result: apply the timeout now.
-          pendingTimeoutRef.current = false
-          triggerMissionTimeoutRef.current()
+      if (checkSeqRef.current === checkId) {
+        clearCheckTimers()
+        if (checkAbortRef.current === controller) checkAbortRef.current = null
+        checkingRef.current = false
+        if (mountedRef.current && runId === runIdRef.current) {
+          setChecking(false)
+          const pendingReason = pendingAutoFinishRef.current
+          if (pendingReason) {
+            pendingAutoFinishRef.current = null
+            pendingTimeoutRef.current = false
+            performAutoFinish(pendingReason)
+          } else if (pendingTimeoutRef.current) {
+            // The mission clock expired while the check was in flight and the
+            // check failed without resolving a result: apply the timeout now.
+            pendingTimeoutRef.current = false
+            triggerMissionTimeoutRef.current()
+          }
         }
       }
     }
@@ -1194,11 +1372,19 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     const next = currentIndex + 1
     indexRef.current = next
     pendingTimeoutRef.current = false
+    clearCheckTimers()
+    if (readyTimerRef.current !== null) {
+      window.clearTimeout(readyTimerRef.current)
+      readyTimerRef.current = null
+    }
+    readyRef.current = false
+    setMissionReady(false)
     clearFxTimer()
     setFx(null)
     if (modeRef.current === 'challenge') {
       hurryPlayedRef.current = false
-      missionDeadlineRef.current = nowMs() + GAME_MISSION_SECONDS * 1000
+      // The next mission's clock starts when its READY/GO gate ends.
+      missionDeadlineRef.current = null
       setMissionRemaining(GAME_MISSION_SECONDS)
     }
     safeSoundPlay('click')
@@ -1288,7 +1474,12 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       item,
       value: answers[String(item.order_index)],
       onChange: (answer: string) => setAnswer(item.order_index, answer),
-      disabled: phase === 'submitting' || checking || Boolean(currentFeedback) || autoFinish !== null,
+      disabled:
+        phase === 'submitting' ||
+        checking ||
+        Boolean(currentFeedback) ||
+        autoFinish !== null ||
+        !missionReady,
       idPrefix: `ppg-game-${game.game_key}-${item.order_index}`,
     }
     if (game.template === 'slide_clinic') return <SlideClinicItem key={item.order_index} {...common} />
@@ -1369,8 +1560,11 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
         <span className="ppg-game-flame" aria-hidden="true">
           <FlameIcon />
         </span>
-        <span className="ppg-game-combo-text" aria-hidden="true">
+        <span className="ppg-game-combo-text ppg-game-combo-full" aria-hidden="true">
           {tRaw('comboLabel', { count: combo })}
+        </span>
+        <span className="ppg-game-combo-text ppg-game-combo-short" aria-hidden="true">
+          {tRaw('comboShort', { count: combo })}
         </span>
       </div>
       {fever ? (
@@ -1466,13 +1660,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             </p>
             {autoFinish ? (
               <p className="ppg-game-auto-note" data-ppg-game-auto-note={autoFinish}>
-                {data.passed
-                  ? t(
-                      autoFinish === 'hearts'
-                        ? 'resultAutoFinishHeartsPassed'
-                        : 'resultAutoFinishTimePassed',
-                    )
-                  : t(autoFinish === 'hearts' ? 'resultAutoFinishHearts' : 'resultAutoFinishTime')}
+                {data.passed ? t('resultAutoFinishHeartsPassed') : t('resultAutoFinishHearts')}
               </p>
             ) : null}
           </div>
@@ -1558,12 +1746,14 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           {feedback.map((entry, position) => {
             const item = itemsByOrder.get(entry.order_index)
             const submittedAnswer = submittedAnswers[String(entry.order_index)]
+            const timedOut = timedOutOrders[String(entry.order_index)] === true
             return (
               <li
                 key={`${entry.order_index}-${position}`}
                 className="ppg-game-review-item"
                 data-ppg-review-item={entry.order_index}
                 data-ppg-review-correct={entry.correct ? 'true' : 'false'}
+                data-ppg-review-timed-out={timedOut ? 'true' : undefined}
               >
                 <div className="ppg-game-review-head">
                   <p className="ppg-game-review-prompt">
@@ -1583,7 +1773,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
                   <div>
                     <dt>{t('yourAnswer')}</dt>
                     <dd>
-                      {item ? (
+                      {timedOut ? (
+                        <span>{t('timeoutAnswer')}</span>
+                      ) : item ? (
                         <ReviewAnswer
                           item={item}
                           template={game.template}
@@ -1656,52 +1848,35 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
               <MascotReaction mood="idle" message={t('mascotIntro')} />
               <div className="ppg-game-intro-copy">
                 <h2 className="ppg-game-marquee-game ppg-heading ppg-heading-text">{game.title_th}</h2>
-                <p className="ppg-game-marquee-desc">{game.description_th}</p>
-                <p className="ppg-game-marquee-tagline">{t('arcadeRushTagline')}</p>
-                <p className="ppg-game-marquee-intro">{t('intro')}</p>
               </div>
             </div>
-            <div className="ppg-game-highscore" data-ppg-game-highscore="true">
-              <p className="ppg-game-highscore-label">{t('highScoreTag')}</p>
-              <div className="ppg-game-stats">
-                {start.attempts > 0 ? (
-                  <>
-                    <p>
-                      {t('bestLabel')}: <strong>{start.best.score} / 1000</strong>
-                    </p>
-                    <GameStars stars={start.best.stars} label={tRaw('starsLabel', { count: start.best.stars })} />
-                    <p>{tRaw('attemptsLabel', { count: start.attempts })}</p>
-                  </>
-                ) : (
-                  <p>{t('notPlayedYet')}</p>
-                )}
+            <div className="ppg-game-intro-bar">
+              <div className="ppg-game-highscore" data-ppg-game-highscore="true">
+                <p className="ppg-game-highscore-label">{t('highScoreTag')}</p>
+                <div className="ppg-game-stats">
+                  {start.attempts > 0 ? (
+                    <>
+                      <p>
+                        {t('bestLabel')}: <strong>{start.best.score} / 1000</strong>
+                      </p>
+                      <GameStars stars={start.best.stars} label={tRaw('starsLabel', { count: start.best.stars })} />
+                      <p>{tRaw('attemptsLabel', { count: start.attempts })}</p>
+                    </>
+                  ) : (
+                    <p>{t('notPlayedYet')}</p>
+                  )}
+                </div>
               </div>
-            </div>
-            <div className="ppg-game-intro-tools">
-              <SoundToggleButton
-                muted={sound.muted}
-                onToggle={sound.toggleMute}
-                label={t('soundLabel')}
-                visible={sound.muted ? t('soundOffShort') : t('soundOnShort')}
-              />
+              <div className="ppg-game-intro-tools">
+                <SoundToggleButton
+                  muted={sound.muted}
+                  onToggle={sound.toggleMute}
+                  label={t('soundLabel')}
+                  visible={sound.muted ? t('soundOffShort') : t('soundOnShort')}
+                />
+              </div>
             </div>
           </div>
-          <ul
-            className="ppg-game-rule-chips"
-            data-ppg-game-rules="true"
-            aria-label={t('rulesLabel')}
-            role="list"
-          >
-            <li className="ppg-game-rule-chip" data-ppg-game-rule="hearts">
-              {t('ruleHearts')}
-            </li>
-            <li className="ppg-game-rule-chip" data-ppg-game-rule="timer">
-              {t('ruleTimer')}
-            </li>
-            <li className="ppg-game-rule-chip" data-ppg-game-rule="fever">
-              {t('ruleFever')}
-            </li>
-          </ul>
           <div className="ppg-game-mode-section">
             <p className="ppg-game-section-label" id="ppg-game-mode-label">
               {t('modeLabel')}
@@ -1711,19 +1886,13 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
               onSelect={(nextMode) => selectMode(nextMode, 'intro')}
               labelId="ppg-game-mode-label"
             />
-            <p className="ppg-game-training-note" data-ppg-game-training-note="true">
-              {t('trainingCardNote')}
-            </p>
+            {mode === 'practice' ? (
+              <p className="ppg-game-training-note" data-ppg-game-training-note="true">
+                {t('trainingCardNote')}
+              </p>
+            ) : null}
           </div>
-          <p className="ppg-card-text ppg-game-practice">{t('practiceNote')}</p>
-          <p className="ppg-game-reward" data-ppg-game-reward-note="true">
-            {tRaw('rewardNote', { xp: start.reward.xp_per_clear, cap: start.reward.daily_cap })}
-          </p>
-          <p className="ppg-card-text">
-            {tRaw('dailyProgress', { daily: start.reward.daily_xp, cap: start.reward.daily_cap })}
-          </p>
-          {start.reward.cleared ? <p className="ppg-card-text">{t('alreadyCleared')}</p> : null}
-          <div className="ppg-game-actions">
+          <div className="ppg-game-actions ppg-game-intro-cta" data-ppg-game-intro-cta="true">
             <button
               type="button"
               className="ppg-game-btn ppg-game-btn-primary ppg-game-btn-start"
@@ -1738,6 +1907,42 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
               {t('backToArcade')}
             </Link>
           </div>
+          <p className="ppg-card-text ppg-game-practice ppg-game-intro-practice" data-ppg-game-practice-note="true">
+            {t('practiceNote')}
+          </p>
+          <details className="ppg-game-intro-more" data-ppg-game-intro-more="true">
+            <summary className="ppg-game-intro-more-summary">
+              {t('introMore')}
+            </summary>
+            <div className="ppg-game-intro-more-body">
+              <p className="ppg-game-marquee-desc">{game.description_th}</p>
+              <p className="ppg-game-marquee-tagline">{t('arcadeRushTagline')}</p>
+              <p className="ppg-game-marquee-intro">{t('intro')}</p>
+              <ul
+                className="ppg-game-rule-chips"
+                data-ppg-game-rules="true"
+                aria-label={t('rulesLabel')}
+                role="list"
+              >
+                <li className="ppg-game-rule-chip" data-ppg-game-rule="hearts">
+                  {t('ruleHearts')}
+                </li>
+                <li className="ppg-game-rule-chip" data-ppg-game-rule="timer">
+                  {t('ruleTimer')}
+                </li>
+                <li className="ppg-game-rule-chip" data-ppg-game-rule="fever">
+                  {t('ruleFever')}
+                </li>
+              </ul>
+              <p className="ppg-game-reward" data-ppg-game-reward-note="true">
+                {tRaw('rewardNote', { xp: start.reward.xp_per_clear, cap: start.reward.daily_cap })}
+              </p>
+              <p className="ppg-card-text">
+                {tRaw('dailyProgress', { daily: start.reward.daily_xp, cap: start.reward.daily_cap })}
+              </p>
+              {start.reward.cleared ? <p className="ppg-card-text">{t('alreadyCleared')}</p> : null}
+            </div>
+          </details>
         </section>
       )}
 
@@ -1750,6 +1955,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           data-ppg-game-fx={fx?.kind}
           data-ppg-game-shake={fx && fx.kind !== 'correct' ? 'true' : undefined}
           data-ppg-game-hurry={showHurry ? 'true' : undefined}
+          data-ppg-game-paused={
+            Boolean(currentFeedback) || phase === 'submitting' || !missionReady ? 'true' : undefined
+          }
           aria-busy={phase === 'submitting' ? 'true' : undefined}
         >
           {renderHud()}
@@ -1796,18 +2004,21 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             data-ppg-game-mission={currentItem.order_index}
             data-ppg-game-wave={index + 1}
           >
-            <div
-              key={`${currentItem.order_index}-ready`}
-              className="ppg-game-ready"
-              data-ppg-game-ready="true"
-              aria-hidden="true"
-            >
-              <span className="ppg-game-ready-word ppg-game-ready-word--ready">{t('ready')}</span>
-              <span className="ppg-game-ready-word ppg-game-ready-word--go">{t('go')}</span>
-            </div>
+            {!missionReady ? (
+              <div
+                key={`${currentItem.order_index}-ready`}
+                ref={readyOverlayRef}
+                className="ppg-game-ready"
+                data-ppg-game-ready="true"
+                aria-hidden="true"
+              >
+                <span className="ppg-game-ready-word ppg-game-ready-word--ready">{t('ready')}</span>
+                <span className="ppg-game-ready-word ppg-game-ready-word--go">{t('go')}</span>
+              </div>
+            ) : null}
             <div className="ppg-game-mission-meta">
               <span className="ppg-game-wave-tag" data-ppg-game-wave-tag={index + 1}>
-                {tRaw('waveLabel', { current: index + 1 })}
+                {tRaw('missionTag', { current: index + 1 })}
               </span>
               {themeLabelKey ? (
                 <span className="ppg-game-theme-tag" data-ppg-game-theme-tag={game.template}>
@@ -1863,7 +2074,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
                     className="ppg-game-btn ppg-game-btn-primary"
                     data-ppg-game-check="true"
                     onClick={handleCheckClick}
-                    disabled={!isCurrentComplete || checking || phase === 'submitting'}
+                    disabled={
+                      !isCurrentComplete || checking || phase === 'submitting' || !missionReady
+                    }
                     aria-busy={checking ? 'true' : undefined}
                   >
                     {checking ? t('checking') : t('check')}
@@ -1890,13 +2103,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
                 <div className="ppg-game-feedback-head">
                   <MascotReaction
                     mood={currentFeedback.correct ? 'happy' : 'oops'}
-                    message={
-                      currentTimedOut
-                        ? t('mascotCheckTimeout')
-                        : currentFeedback.correct
-                          ? t('mascotCheckCorrect')
-                          : t('mascotCheckWrong')
-                    }
+                    message={feedbackMascotMessage}
                     className="ppg-game-feedback-mascot"
                   />
                   <div className="ppg-game-feedback-copy">

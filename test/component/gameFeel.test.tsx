@@ -199,7 +199,7 @@ describe('useGameSound', () => {
     expect(result.current.muted).toBe(false)
     expect(window.localStorage.getItem(GAME_SOUND_STORAGE_KEY)).toBe('0')
     act(() => {
-      result.current.play('coin')
+      result.current.play('hurry')
     })
     expect(context.oscillators.length).toBeGreaterThan(mutedCount)
   })
@@ -251,7 +251,6 @@ describe('useGameSound', () => {
       'click',
       'win',
       'lose',
-      'coin',
       'timeout',
       'hurt',
       'fever',

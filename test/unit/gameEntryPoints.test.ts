@@ -324,6 +324,7 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'mascotIntro',
     'mascotCheckCorrect',
     'mascotCheckWrong',
+    'mascotCheckWrongNoHeart',
     'mascotResultWin',
     'mascotResultLose',
     'check',
@@ -333,7 +334,6 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'checkLiveCorrect',
     'checkLiveWrong',
     'autoFinishHearts',
-    'autoFinishTime',
     'feedbackLabel',
     'feedbackCorrectTitle',
     'feedbackWrongTitle',
@@ -346,11 +346,10 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'replayModeLabel',
     'resultAutoFinishHearts',
     'resultAutoFinishHeartsPassed',
-    'resultAutoFinishTime',
-    'resultAutoFinishTimePassed',
     'arcadeRushKicker',
     'arcadeRushTitle',
     'arcadeRushTagline',
+    'introMore',
     'rulesLabel',
     'ruleHearts',
     'ruleTimer',
@@ -360,12 +359,15 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'startHint',
     'timerSecondsText',
     'timerLabelChallengeLow',
+    'timerLowLive',
     'hurry',
     'checkLiveTimeout',
     'feedbackTimeoutTitle',
     'feedbackTimeoutBody',
     'timeoutNote',
+    'timeoutAnswer',
     'mascotCheckTimeout',
+    'mascotCheckTimeoutNoHeart',
     'heartLost',
     'feverBadge',
     'feverAria',
@@ -376,7 +378,8 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'feverEnd',
     'ready',
     'go',
-    'waveLabel',
+    'missionTag',
+    'comboShort',
     'themeSlideClinic',
     'themeChartLab',
     'themeStageCue',
@@ -394,6 +397,7 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'ready',
     'go',
     'pressStartAgain',
+    'comboShort',
   ]
   for (const key of required) {
     const value = games[key]
@@ -416,6 +420,42 @@ test('the games namespace is in the client message subset and carries Thai copy 
   expect(String(games.checkLiveTimeout)).toContain('{hearts}')
   expect(String(games.feverDesc)).toContain('{count}')
   expect(String(games.feverAria)).toContain('{count}')
+  // Copy cleanup: mission wording is unified, dead time-variant keys are
+  // gone, and mode labels no longer duplicate the leading mode prefix.
+  expect(games.waveLabel).toBeUndefined()
+  expect(games.autoFinishTime).toBeUndefined()
+  expect(games.resultAutoFinishTime).toBeUndefined()
+  expect(games.resultAutoFinishTimePassed).toBeUndefined()
+  expect(String(games.missionTag)).toContain('\u0e14\u0e48\u0e32\u0e19')
+  expect(String(games.questionOf)).toContain('\u0e14\u0e48\u0e32\u0e19')
+  expect(String(games.questionOf)).not.toContain('\u0e02\u0e49\u0e2d')
+  expect(String(games.correctCount)).toContain('\u0e14\u0e48\u0e32\u0e19')
+  expect(String(games.roundStarted)).not.toContain('\u0e02\u0e49\u0e2d')
+  expect(String(games.introMore).length).toBeGreaterThan(0)
+  expect(String(games.modeChallenge).startsWith('\u0e42\u0e2b\u0e21\u0e14')).toBe(false)
+  expect(String(games.modePractice).startsWith('\u0e42\u0e2b\u0e21\u0e14')).toBe(false)
+  const modeLiveText = String(games.modeSelectedLive).replace('{mode}', String(games.modeChallenge))
+  expect(modeLiveText.match(/\u0e42\u0e2b\u0e21\u0e14/g) ?? []).toHaveLength(1)
+  const resultModeText = `${games.resultModeLabel}: ${games.modeChallenge}`
+  expect(resultModeText.match(/\u0e42\u0e2b\u0e21\u0e14/g) ?? []).toHaveLength(1)
+  expect(String(games.mascotCheckWrong)).toContain('\u0e2b\u0e31\u0e27\u0e43\u0e08')
+  expect(String(games.mascotCheckWrongNoHeart)).not.toContain('\u0e2b\u0e31\u0e27\u0e43\u0e08')
+  expect(String(games.mascotCheckTimeoutNoHeart)).not.toContain('\u0e2b\u0e31\u0e27\u0e43\u0e08')
+  expect(String(games.timerLowLive)).toContain('{time}')
+  expect(String(games.timeoutAnswer).length).toBeGreaterThan(0)
+  expect(String(games.timeoutNote)).not.toBe(String(games.feedbackTimeoutBody))
+  const gameLeaves: string[] = []
+  const collectLeaves = (value: unknown) => {
+    if (typeof value === 'string') gameLeaves.push(value)
+    else if (value && typeof value === 'object') {
+      for (const child of Object.values(value as Record<string, unknown>)) collectLeaves(child)
+    }
+  }
+  collectLeaves(games)
+  for (const value of gameLeaves) {
+    expect(value).not.toContain('\u0e40\u0e27\u0e1f')
+    expect(value).not.toContain('\u0e42\u0e2b\u0e21\u0e14 \u0e42\u0e2b\u0e21\u0e14')
+  }
   // Unused copies were removed; the duplicate games.metadata copy is gone
   // while metadata.pages.game stays the route metadata source.
   expect(games.positionLabel).toBeUndefined()
@@ -759,6 +799,31 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toMatch(/\.ppg-game-chart-axis-title\s*\{[^}]*font-size:\s*13px/)
   expect(block).toMatch(/\.ppg-game-chart-datalabel\s*\{[^}]*font-size:\s*13px/)
 
+  // Arcade Rush QA: READY/GO <=400ms, compact mobile HUD/intro, contrast-safe
+  // low-time motion, sticky below-topbar HUD offset and Chart Lab empty fit.
+  expect(block).toMatch(/\.ppg-game-ready-word--ready\s*\{[^}]*160ms/)
+  expect(block).toMatch(/\.ppg-game-ready-word--go\s*\{[^}]*animation:\s*ppg-game-ready-go\s+220ms\s+180ms/)
+  expect(block).toMatch(/\.ppg-game-ready\s*\{[^}]*pointer-events:\s*auto/)
+  expect(block).not.toContain('@keyframes ppg-game-hurry-blink')
+  expect(block).not.toContain('@keyframes ppg-game-timer-pulse')
+  expect(block).toContain('@keyframes ppg-game-timer-ring-pulse')
+  expect(block).toContain('@keyframes ppg-game-hurry-pulse')
+  expect(block).toMatch(/\.ppg-game-heart-on\s*\{[^}]*color:\s*var\(--ppg-pink-500\)/)
+  expect(block).toMatch(/\.ppg-game-heart-off\s*\{[^}]*color:\s*var\(--ppg-muted\)/)
+  expect(block).toMatch(/\.ppg-game-round\[data-ppg-game-paused='true'\] \.ppg-game-theme-fx > span\s*\{[^}]*animation-play-state:\s*paused/)
+  expect(block).toMatch(/\.ppg-game-chart-preview \.ppg-game-chart-svg\[data-ppg-chart-preview-type='none'\]\s*\{[^}]*min-width:\s*0/)
+  expect(block).toMatch(/\.ppg-game-chart-preview \.ppg-game-chart-placeholder\s*\{[^}]*font-size:\s*26px/)
+  const compactStart = block.indexOf('@media (max-width: 640px)')
+  expect(compactStart).toBeGreaterThan(-1)
+  const compactBlock = block.slice(compactStart, block.indexOf('@media (forced-colors: active)'))
+  expect(compactBlock).toMatch(/\.ppg-game-dots\s*\{[^}]*display:\s*none/)
+  expect(compactBlock).toMatch(/\.ppg-game-sound-text\s*\{[^}]*display:\s*none/)
+  expect(compactBlock).toMatch(/\.ppg-game-hud-label\s*\{[^}]*clip:\s*rect/)
+  expect(compactBlock).toContain('.ppg-game-combo-short')
+  expect(compactBlock).toContain('.ppg-game-combo-full')
+  expect(compactBlock).toMatch(/\.ppg-game-intro-cta\s*\{[^}]*position:\s*sticky/)
+  expect(compactBlock).toMatch(/\.ppg-game-mode-section \.ppg-game-mode-desc\s*\{[^}]*clip:/)
+
   // Forced colors: containers never opt out; descendants are mapped explicitly.
   expect(block).not.toContain('forced-color-adjust: none')
   const forcedStart = block.indexOf('@media (forced-colors: active)')
@@ -766,6 +831,9 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   for (const token of ['ButtonText', 'ButtonFace', 'Highlight', 'CanvasText', 'Canvas']) {
     expect(forcedBlock, token).toContain(token)
   }
+  expect(forcedBlock).toMatch(
+    /\.ppg-game-hud,\s*\.ppg-game-feedback,\s*\.ppg-game-mode-card,\s*\.ppg-game-mode-card--rush,[^{]*\{[^}]*background-image:\s*none/,
+  )
   for (const selector of [
     '.ppg-game-stage-scene-title',
     '.ppg-game-stage-preview-hint',
@@ -790,6 +858,9 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(reducedBlock).toContain('.ppg-game-confetti')
   expect(reducedBlock).toMatch(/\.ppg-game-confetti\s*\{[^}]*display:\s*none/)
   expect(reducedBlock).toContain('.ppg-game-mascot .ppg-game-mascot-img')
+  expect(reducedBlock).toContain(
+    ".ppg-game-timer[data-ppg-game-timer-low='true'] .ppg-game-timer-ring",
+  )
   expect(reducedBlock).toContain('.ppg-game-sound-toggle')
   expect(reducedBlock).toContain('.ppg-game-fx')
   expect(reducedBlock).toContain('.ppg-game-fever-particles')
