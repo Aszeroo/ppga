@@ -300,3 +300,68 @@ test('non-array catalog RPC payloads are logged errors, not silent empty results
   expect(log).toHaveBeenCalledTimes(8)
   expect(log).toHaveBeenCalledWith('[game catalog read]', 'malformed catalog payload')
 })
+
+test('catalog rows carry per-caller cabinet stats alongside existing fields', async () => {
+  const newGame = {
+    ...row,
+    best: { score: 600, stars: 1 },
+    attempts: 2,
+    cleared: true,
+  }
+  const freshGame = {
+    ...row,
+    game_key: 'chapter-06-chart-match',
+    chapter_key: 'chapter-06',
+    template: 'chart_lab',
+    best: { score: 0, stars: 0 },
+    attempts: 0,
+    cleared: false,
+  }
+  const client = fakeClient({ data: [newGame, freshGame], error: null })
+  createSupaSessionClient.mockResolvedValueOnce(client.sup)
+  await expect(listPublishedGames()).resolves.toEqual({
+    status: 'ok',
+    games: [newGame, freshGame],
+  })
+
+  const chapterClient = fakeClient({ data: [newGame], error: null })
+  createSupaSessionClient.mockResolvedValueOnce(chapterClient.sup)
+  await expect(readPublishedGameForChapter('chapter-04')).resolves.toEqual({
+    status: 'ok',
+    game: newGame,
+  })
+})
+
+test('catalog rows reject malformed, partial or inconsistent stats', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const valid = {
+    ...row,
+    best: { score: 867, stars: 2 },
+    attempts: 3,
+    cleared: true,
+  }
+  const invalidRows = [
+    { ...row, best: { score: 0, stars: 0 } },
+    { ...row, attempts: 1 },
+    { ...row, cleared: true },
+    { ...valid, best: { score: 867, stars: 1 } },
+    { ...valid, best: { score: 1001, stars: 3 } },
+    { ...valid, best: { score: 867, stars: 0 } },
+    { ...valid, best: { score: 867.5, stars: 2 } },
+    { ...valid, best: 'good' },
+    { ...valid, attempts: -1 },
+    { ...valid, attempts: 1.5 },
+    { ...valid, attempts: '2' },
+    { ...valid, cleared: 'yes' },
+    { ...valid, attempts: 0 },
+  ]
+  for (const bad of invalidRows) {
+    const client = fakeClient({ data: [bad, valid], error: null })
+    createSupaSessionClient.mockResolvedValueOnce(client.sup)
+    await expect(listPublishedGames(), JSON.stringify(bad)).resolves.toEqual({
+      status: 'ok',
+      games: [valid],
+    })
+  }
+  expect(log).toHaveBeenCalledWith('[game catalog read]', 'dropped 1 malformed catalog row(s)')
+})

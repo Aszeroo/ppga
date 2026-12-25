@@ -4,7 +4,9 @@
  * The database is the only scoring authority: `ppg_game_start` returns items
  * with client-safe payloads (never answer keys or explanations), and
  * `ppg_game_submit` recomputes correctness, score, stars, personal best and
- * rewards server-side. The helpers below mirror the documented D8/D9
+ * rewards server-side. `ppg_game_check_item` provides a read-only immediate
+ * per-item check for the HUD (it reveals only the item just submitted and
+ * writes no attempt or XP). The helpers below mirror the documented D8/D9
  * provisional contract for the UI without duplicating any server decision.
  */
 
@@ -84,6 +86,55 @@ export function gameResultBand(score: number): GameResultBand {
   if (score >= GAME_REWARD_CONTRACT.starTwoScore) return 'two_stars'
   if (score >= GAME_PASS_SCORE) return 'cleared'
   return 'not_cleared'
+}
+
+export interface GameScoreProgress {
+  correctCount: number
+  totalItems: number
+  answeredCount: number
+  longestStreak: number
+}
+
+function clampProgressCount(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min
+  return Math.min(max, Math.max(min, Math.trunc(value)))
+}
+
+/**
+ * Pure HUD score projection matching the server scoring formula in
+ * `ppg_game_submit`:
+ *
+ *   round(1000 * (0.7 * correct/total + 0.2 * answered/total
+ *                 + 0.1 * longestStreak/total))
+ *
+ * The server hard-codes completion = 1 because submit requires every item to
+ * be answered; during play `answeredCount / totalItems` projects the same
+ * formula and converges to the server score when every item is answered.
+ * Uses exact integer arithmetic with half-up rounding (Postgres
+ * round(numeric) on non-negative values) so known server outputs agree:
+ * 6/6 answered/all-streak -> 1000; 0/6 answered -> 200; 3/6 with 3-streak ->
+ * 600; 5/6 with 5-streak -> 867; 3/6 with 1-streak -> 567.
+ *
+ * Inputs are clamped defensively: answered to 0..total, correct to
+ * 0..answered, longestStreak to 0..correct. A non-positive/non-finite total
+ * returns 0. The result is always an integer 0..1000.
+ */
+export function gameScoreForProgress({
+  correctCount,
+  totalItems,
+  answeredCount,
+  longestStreak,
+}: GameScoreProgress): number {
+  if (!Number.isFinite(totalItems)) return 0
+  const total = Math.trunc(totalItems)
+  if (total <= 0) return 0
+  const answered = clampProgressCount(answeredCount, 0, total)
+  const correct = clampProgressCount(correctCount, 0, answered)
+  const longest = clampProgressCount(longestStreak, 0, correct)
+  // 1000 * (0.7*c/t + 0.2*a/t + 0.1*l/t) = (700*c + 200*a + 100*l) / t
+  const numerator = 700 * correct + 200 * answered + 100 * longest
+  const rounded = Math.floor((2 * numerator + total) / (2 * total))
+  return Math.max(0, Math.min(1000, rounded))
 }
 
 // ---------------------------------------------------------------------------
@@ -402,6 +453,46 @@ export interface GameSubmitError {
 
 export type GameSubmitResult = GameSubmitOk | GameSubmitError
 
+export interface GameCheckRequest {
+  game_key: string
+  order_index: number
+  answer: string
+}
+
+export interface GameCheckOk {
+  ok: true
+  correct: boolean
+  /** Canonical answer string for the submitted item's template. */
+  correct_answer: string
+  explanation_th: string
+}
+
+export type GameCheckFailureStatus =
+  | 'unauthorized'
+  | 'denied'
+  | 'invalid_input'
+  | 'not_found'
+  | 'not-configured'
+  | 'error'
+
+export interface GameCheckError {
+  ok: false
+  status: GameCheckFailureStatus
+  detail: string
+}
+
+export type GameCheckResult = GameCheckOk | GameCheckError
+
+/** Narrow the immediate-check success payload; malformed shapes fail closed. */
+export function isGameCheckOkPayload(value: unknown): value is GameCheckOk {
+  if (!isRecord(value) || value.ok !== true) return false
+  return (
+    typeof value.correct === 'boolean' &&
+    isNonEmptyString(value.correct_answer) &&
+    isNonEmptyString(value.explanation_th)
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Payload guards (fail closed; mirrored by lib/sup/games.ts and the validator).
 // ---------------------------------------------------------------------------
@@ -523,4 +614,67 @@ export function gameStageCuePayload(payload: unknown): StageCuePayload | null {
     cueKeys.add(cue.key)
   }
   return payload as unknown as StageCuePayload
+}
+
+// ---------------------------------------------------------------------------
+// Challenge auto-finish placeholder answers.
+// ---------------------------------------------------------------------------
+
+const WRONG_PLACEHOLDER_BASE = '__wrong'
+
+/**
+ * Pick a sentinel option key that is not present among the payload's real
+ * option keys, so the placeholder can never equal a valid canonical answer
+ * (all option keys are lowercase `[a-z0-9_]+`).
+ */
+function wrongPlaceholderToken(usedKeys: readonly string[]): string {
+  const used = new Set(usedKeys)
+  let candidate = WRONG_PLACEHOLDER_BASE
+  let suffix = 0
+  while (used.has(candidate)) {
+    suffix += 1
+    candidate = `${WRONG_PLACEHOLDER_BASE}_${suffix}`
+  }
+  return candidate
+}
+
+/**
+ * Build a syntactically valid canonical "wrong" answer for an unsubmitted
+ * mission (Challenge timeout/heartbreak auto-finish). The server still scores
+ * it as incorrect; the UI only needs a value that passes the template syntax
+ * regex and cannot equal the item's real answer:
+ *
+ * - slide_clinic: `z1=<sentinel>|z2=<sentinel>` using the payload's zones
+ * - chart_lab: `type=<sentinel>|elements=` (empty element list)
+ * - stage_cue: `s1=<sentinel>|s2=<sentinel>|s3=<sentinel>` using the payload's slots
+ *
+ * Returns null for an unsupported template or a malformed payload.
+ */
+export function gameWrongPlaceholderAnswer(
+  template: GameTemplate,
+  payload: unknown,
+): string | null {
+  if (template === 'slide_clinic') {
+    const parsed = gameSlideClinicPayload(payload)
+    if (!parsed) return null
+    const token = wrongPlaceholderToken(parsed.tools.map((tool) => tool.key))
+    const assignments: Record<string, string> = {}
+    for (const zone of parsed.zones) assignments[zone.key] = token
+    return formatSlideClinicAnswer(assignments)
+  }
+  if (template === 'chart_lab') {
+    const parsed = gameChartLabPayload(payload)
+    if (!parsed) return null
+    const token = wrongPlaceholderToken(parsed.chartOptions.map((option) => option.key))
+    return formatChartLabAnswer(token, [])
+  }
+  if (template === 'stage_cue') {
+    const parsed = gameStageCuePayload(payload)
+    if (!parsed) return null
+    const token = wrongPlaceholderToken(parsed.cueOptions.map((cue) => cue.key))
+    const assignments: Record<string, string> = {}
+    for (const slot of parsed.slots) assignments[slot.key] = token
+    return formatStageCueAnswer(assignments)
+  }
+  return null
 }

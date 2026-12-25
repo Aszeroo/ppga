@@ -486,6 +486,290 @@ test(
 )
 
 test(
+  'Game check RPC: correct/wrong reveal the submitted item answer + explanation without writes or start changes',
+  { skip: !hasLocalStack },
+  () => {
+    const out = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        ${asRole('learner', ids.learner2)}
+        SELECT 'start_before=' || ppg_game_start('${GAME.chartMatch}')::text;
+        SELECT 'chart_correct=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=line|elements=axis_titles+title')::text;
+        SELECT 'chart_wrong=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=')::text;
+        SELECT 'chart_trim=' || ppg_game_check_item('${GAME.chartMatch}', 4, '  type=scatter|elements=axis_titles+title  ')::text;
+        SELECT 'chart_six=' || ppg_game_check_item('${GAME.chartMatch}', 6, 'type=pie|elements=data_labels+legend+title')::text;
+        SELECT 'slide_correct=' || ppg_game_check_item('${GAME.textDoctor}', 1, 'z1=c|z2=e')::text;
+        SELECT 'slide_wrong=' || ppg_game_check_item('${GAME.textDoctor}', 1, 'z1=a|z2=b')::text;
+        SELECT 'cue_correct=' || ppg_game_check_item('${GAME.timingDirector}', 1, 's1=fade_in|s2=pulse|s3=exit_zoom')::text;
+        SELECT 'cue_wrong=' || ppg_game_check_item('${GAME.timingDirector}', 1, 's1=pulse|s2=fade_in|s3=pulse')::text;
+        SELECT 'start_after=' || ppg_game_start('${GAME.chartMatch}')::text;
+        RESET ROLE;
+        SELECT 'attempts=' || count(*) FROM public.ppg_game_attempts
+          WHERE learner_id = '${ids.learner2}';
+        SELECT 'ledger=' || count(*) FROM public.ppg_xp_ledger
+          WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear';
+      ROLLBACK;`,
+    )
+    const chartCorrect = jsonProbe(out, 'chart_correct')
+    expect(chartCorrect).toMatchObject({
+      ok: true,
+      correct: true,
+      correct_answer: 'type=line|elements=axis_titles+title',
+    })
+    expect(typeof chartCorrect.explanation_th).toBe('string')
+    expect(chartCorrect.explanation_th.length).toBeGreaterThan(0)
+    expect(Object.keys(chartCorrect).sort()).toEqual([
+      'correct',
+      'correct_answer',
+      'explanation_th',
+      'ok',
+    ])
+    expect(chartCorrect.correct_answer).not.toContain('type=pie')
+    expect(chartCorrect.explanation_th).not.toContain('data_labels+legend+title')
+
+    const chartWrong = jsonProbe(out, 'chart_wrong')
+    expect(chartWrong).toMatchObject({
+      ok: true,
+      correct: false,
+      correct_answer: 'type=line|elements=axis_titles+title',
+    })
+    expect(chartWrong.explanation_th).toBe(chartCorrect.explanation_th)
+
+    const chartTrim = jsonProbe(out, 'chart_trim')
+    expect(chartTrim).toMatchObject({
+      ok: true,
+      correct: true,
+      correct_answer: 'type=scatter|elements=axis_titles+title',
+    })
+    expect(typeof chartTrim.explanation_th).toBe('string')
+    expect(chartTrim.explanation_th.length).toBeGreaterThan(0)
+    expect(jsonProbe(out, 'chart_six')).toMatchObject({
+      ok: true,
+      correct: true,
+      correct_answer: 'type=pie|elements=data_labels+legend+title',
+    })
+    expect(jsonProbe(out, 'slide_correct')).toMatchObject({
+      ok: true,
+      correct: true,
+      correct_answer: 'z1=c|z2=e',
+    })
+    expect(jsonProbe(out, 'slide_wrong')).toMatchObject({
+      ok: true,
+      correct: false,
+      correct_answer: 'z1=c|z2=e',
+    })
+    expect(jsonProbe(out, 'cue_correct')).toMatchObject({
+      ok: true,
+      correct: true,
+      correct_answer: 's1=fade_in|s2=pulse|s3=exit_zoom',
+    })
+    expect(jsonProbe(out, 'cue_wrong')).toMatchObject({
+      ok: true,
+      correct: false,
+      correct_answer: 's1=fade_in|s2=pulse|s3=exit_zoom',
+    })
+
+    const startBefore = lineValue(out, 'start_before')
+    const startAfter = lineValue(out, 'start_after')
+    expect(startBefore.length).toBeGreaterThan(0)
+    expect(startAfter).toBe(startBefore)
+    expect(startBefore).not.toContain('check_answer_key')
+    expect(startBefore).not.toContain('explanation_th')
+    expect(startBefore).not.toContain('answer_key')
+    expect(startBefore).not.toContain('is_correct')
+    expect(lineValue(out, 'attempts')).toBe('0')
+    expect(lineValue(out, 'ledger')).toBe('0')
+  },
+)
+
+test(
+  'Game check RPC: invalid inputs, missing items and unavailable games return stable errors without writes',
+  { skip: !hasLocalStack },
+  () => {
+    const out = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        INSERT INTO public.ppg_games
+          (game_key, chapter_key, template, title_th, description_th, publication_state, order_index)
+        VALUES
+          ('chapter-04-empty-check', 'chapter-04', 'chart_lab', 'empty', 'empty', 'published', 90),
+          ('chapter-04-branch-check', 'chapter-04', 'scenario_branch', 'branch', 'branch', 'published', 91);
+        INSERT INTO public.ppg_game_items
+          (game_key, order_index, prompt_th, payload, check_answer_key, explanation_th)
+        VALUES
+          ('chapter-04-branch-check', 1, 'prompt', '{}'::jsonb, 'x', 'why');
+        ${asRole('learner', ids.learner2)}
+        SELECT 'bad_key=' || ppg_game_check_item('Bad Key', 1, 'type=column|elements=')::text;
+        SELECT 'blank_key=' || ppg_game_check_item('', 1, 'type=column|elements=')::text;
+        SELECT 'idx_zero=' || ppg_game_check_item('${GAME.chartMatch}', 0, 'type=column|elements=')::text;
+        SELECT 'idx_51=' || ppg_game_check_item('${GAME.chartMatch}', 51, 'type=column|elements=')::text;
+        SELECT 'idx_null=' || ppg_game_check_item('${GAME.chartMatch}', null, 'type=column|elements=')::text;
+        SELECT 'idx_missing=' || ppg_game_check_item('${GAME.chartMatch}', 7, 'type=column|elements=')::text;
+        SELECT 'idx_50=' || ppg_game_check_item('${GAME.chartMatch}', 50, 'type=column|elements=')::text;
+        SELECT 'ans_null=' || ppg_game_check_item('${GAME.chartMatch}', 1, null)::text;
+        SELECT 'ans_blank=' || ppg_game_check_item('${GAME.chartMatch}', 1, '   ')::text;
+        SELECT 'ans_long=' || ppg_game_check_item('${GAME.chartMatch}', 1, repeat('a', 513))::text;
+        SELECT 'ans_ctrl=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=' || chr(1))::text;
+        SELECT 'ans_tab=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=' || chr(9) || 'x')::text;
+        SELECT 'ans_del=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=' || chr(127))::text;
+        SELECT 'ans_chart_sep=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=title,legend')::text;
+        SELECT 'ans_slide=' || ppg_game_check_item('${GAME.textDoctor}', 1, 'z1=C|z2=e')::text;
+        SELECT 'ans_cue=' || ppg_game_check_item('${GAME.timingDirector}', 1, 's1=fade_in;s2=pulse;s3=exit_zoom')::text;
+        SELECT 'empty_game=' || ppg_game_check_item('chapter-04-empty-check', 1, 'type=column|elements=')::text;
+        SELECT 'branch=' || ppg_game_check_item('chapter-04-branch-check', 1, 'x')::text;
+        SELECT 'missing_game=' || ppg_game_check_item('chapter-99-not-a-game', 1, 'type=column|elements=')::text;
+        RESET ROLE;
+        UPDATE public.ppg_games SET publication_state = 'draft' WHERE game_key = '${GAME.chartMatch}';
+        ${asRole('learner', ids.learner2)}
+        SELECT 'draft_game=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=')::text;
+        RESET ROLE;
+        UPDATE public.ppg_games SET publication_state = 'published' WHERE game_key = '${GAME.chartMatch}';
+        UPDATE public.ppg_modules SET publication_state = 'draft' WHERE module_key = 'chapter-06';
+        ${asRole('learner', ids.learner2)}
+        SELECT 'draft_chapter=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=')::text;
+        RESET ROLE;
+        UPDATE public.ppg_modules SET publication_state = 'published' WHERE module_key = 'chapter-06';
+        UPDATE public.ppg_courses SET is_active = false WHERE course_key = (
+          SELECT course_key FROM public.ppg_modules WHERE module_key = 'chapter-06'
+        );
+        ${asRole('learner', ids.learner2)}
+        SELECT 'inactive_course=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=')::text;
+        RESET ROLE;
+        SELECT 'attempts=' || count(*) FROM public.ppg_game_attempts
+          WHERE learner_id = '${ids.learner2}';
+        SELECT 'ledger=' || count(*) FROM public.ppg_xp_ledger
+          WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear';
+      ROLLBACK;`,
+    )
+    for (const label of ['bad_key', 'blank_key']) {
+      expect(jsonProbe(out, label), label).toEqual({
+        ok: false,
+        status: 'invalid_input',
+        detail: 'invalid_game_key',
+      })
+    }
+    for (const label of ['idx_zero', 'idx_51', 'idx_null']) {
+      expect(jsonProbe(out, label), label).toEqual({
+        ok: false,
+        status: 'invalid_input',
+        detail: 'invalid_item',
+      })
+    }
+    for (const label of ['idx_missing', 'idx_50']) {
+      expect(jsonProbe(out, label), label).toEqual({
+        ok: false,
+        status: 'not_found',
+        detail: 'invalid_item',
+      })
+    }
+    for (const label of [
+      'ans_null',
+      'ans_blank',
+      'ans_long',
+      'ans_ctrl',
+      'ans_tab',
+      'ans_del',
+      'ans_chart_sep',
+      'ans_slide',
+      'ans_cue',
+    ]) {
+      expect(jsonProbe(out, label), label).toEqual({
+        ok: false,
+        status: 'invalid_input',
+        detail: 'invalid_answer_format',
+      })
+    }
+    expect(jsonProbe(out, 'empty_game')).toEqual({
+      ok: false,
+      status: 'not_found',
+      detail: 'game_empty',
+    })
+    expect(jsonProbe(out, 'branch')).toEqual({
+      ok: false,
+      status: 'error',
+      detail: 'unsupported_template',
+    })
+    for (const label of ['missing_game', 'draft_game', 'draft_chapter', 'inactive_course']) {
+      expect(jsonProbe(out, label), label).toEqual({
+        ok: false,
+        status: 'not_found',
+        detail: 'game_not_found',
+      })
+    }
+    expect(lineValue(out, 'attempts')).toBe('0')
+    expect(lineValue(out, 'ledger')).toBe('0')
+  },
+)
+
+test(
+  'Game check RPC role and gate denials: teacher/admin, ungated, revoked and subject-less callers are denied',
+  { skip: !hasLocalStack },
+  () => {
+    const out = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        ${asRole('teacher', ids.teacher)}
+        SELECT 'teacher=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=')::text;
+        ${asRole('admin', ids.admin)}
+        SELECT 'admin=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=')::text;
+        RESET ROLE;
+        UPDATE public.ppg_profiles SET consent = false WHERE id = '${ids.learner2}';
+        ${asRole('learner', ids.learner2)}
+        SELECT 'no_consent=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=')::text;
+        RESET ROLE;
+        UPDATE public.ppg_profiles SET consent = true, prettest_unlocked_override = false
+          WHERE id = '${ids.learner2}';
+        DELETE FROM public.ppg_pretest_responses WHERE learner_id = '${ids.learner2}';
+        ${asRole('learner', ids.learner2)}
+        SELECT 'no_pretest=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=')::text;
+        RESET ROLE;
+        UPDATE public.ppg_profiles SET consent = true, prettest_unlocked_override = true,
+          session_revoked_at = date_trunc('second', now())
+          WHERE id = '${ids.learner2}';
+        SET LOCAL role authenticated;
+        SET LOCAL "request.jwt.claims" = '{"role":"learner","sub":"${ids.learner2}","iat":1}';
+        SELECT 'revoked=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=')::text;
+        RESET ROLE;
+        SET LOCAL role authenticated;
+        SET LOCAL "request.jwt.claims" = '{}';
+        SELECT 'no_uid=' || ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=')::text;
+        RESET ROLE;
+        SELECT 'attempts=' || count(*) FROM public.ppg_game_attempts
+          WHERE learner_id = '${ids.learner2}';
+        SELECT 'ledger=' || count(*) FROM public.ppg_xp_ledger
+          WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear';
+      ROLLBACK;`,
+    )
+    for (const label of ['teacher', 'admin']) {
+      expect(jsonProbe(out, label), label).toEqual({
+        ok: false,
+        status: 'denied',
+        detail: 'forbidden',
+      })
+    }
+    for (const label of ['no_consent', 'no_pretest']) {
+      expect(jsonProbe(out, label), label).toEqual({
+        ok: false,
+        status: 'denied',
+        detail: 'gate_closed',
+      })
+    }
+    expect(jsonProbe(out, 'revoked')).toEqual({
+      ok: false,
+      status: 'denied',
+      detail: 'forbidden',
+    })
+    expect(jsonProbe(out, 'no_uid')).toEqual({
+      ok: false,
+      status: 'unauthorized',
+      detail: 'unauthorized',
+    })
+    expect(lineValue(out, 'attempts')).toBe('0')
+    expect(lineValue(out, 'ledger')).toBe('0')
+  },
+)
+
+test(
   'Server scoring: pass boundary 600, stars, accuracy, longest streak, personal best, template syntax, tamper rejection',
   { skip: !hasLocalStack },
   () => {
@@ -1032,6 +1316,170 @@ test(
 )
 
 test(
+  'Catalog RPC stats: per-caller best/attempts/cleared after attempts and clear, isolated per learner, neutral for staff',
+  { skip: !hasLocalStack },
+  () => {
+    const out = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner1)}
+        ${gateOpen(ids.learner2)}
+        DELETE FROM public.ppg_game_attempts WHERE learner_id = '${ids.learner1}';
+        INSERT INTO public.ppg_game_attempts
+          (learner_id, game_key, mode, score, accuracy, correct_count, total_items, longest_streak, stars)
+        VALUES
+          ('${ids.learner1}', '${GAME.chartMatch}', 'practice', 1000, 1, 6, 6, 6, 3);
+        INSERT INTO public.ppg_xp_ledger (learner_id, event_type, event_ref, amount)
+        VALUES ('${ids.learner1}', 'game_clear', '${GAME.chartMatch}', 10)
+        ON CONFLICT (learner_id, event_type, event_ref) DO NOTHING;
+        ${asRole('learner', ids.learner1)}
+        SELECT 'l1_chart=' || (SELECT to_jsonb(c)::text FROM ppg_game_catalog() c WHERE c.game_key = '${GAME.chartMatch}');
+        RESET ROLE;
+        ${asRole('learner', ids.learner2)}
+        SELECT 'l2_before=' || (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.game_key) FROM ppg_game_catalog() c)::text;
+        SELECT 'l2_ch06=' || (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.game_key) FROM ppg_game_catalog('chapter-06') c)::text;
+        SELECT 'l2_order=' || (SELECT string_agg(game_key, ',' ORDER BY ordinality) FROM ppg_game_catalog() WITH ORDINALITY);
+        ${submit('l2_wrong', GAME.chartMatch, { '1': 'type=column|elements=', '2': 'type=column|elements=', '3': 'type=column|elements=', '4': 'type=column|elements=', '5': 'type=column|elements=', '6': 'type=column|elements=' })}
+        SELECT 'l2_after_wrong=' || (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.game_key) FROM ppg_game_catalog() c)::text;
+        ${submit('l2_clear', GAME.chartMatch, { '1': CORRECT.chartMatch['1'], '2': CORRECT.chartMatch['2'], '3': CORRECT.chartMatch['3'], '4': 'type=column|elements=', '5': 'type=column|elements=', '6': 'type=column|elements=' })}
+        SELECT 'l2_after_clear=' || (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.game_key) FROM ppg_game_catalog() c)::text;
+        ${submit('l2_five', GAME.chartMatch, { '1': 'type=column|elements=', '2': CORRECT.chartMatch['2'], '3': CORRECT.chartMatch['3'], '4': CORRECT.chartMatch['4'], '5': CORRECT.chartMatch['5'], '6': CORRECT.chartMatch['6'] })}
+        SELECT 'l2_after_five=' || (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.game_key) FROM ppg_game_catalog() c)::text;
+        ${submit('l2_replay_wrong', GAME.chartMatch, { '1': 'type=column|elements=', '2': 'type=column|elements=', '3': 'type=column|elements=', '4': 'type=column|elements=', '5': 'type=column|elements=', '6': 'type=column|elements=' })}
+        SELECT 'l2_after_replay=' || (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.game_key) FROM ppg_game_catalog() c)::text;
+        RESET ROLE;
+        ${asRole('teacher', ids.teacher)}
+        SELECT 'teacher_chart=' || (SELECT to_jsonb(c)::text FROM ppg_game_catalog() c WHERE c.game_key = '${GAME.chartMatch}');
+        RESET ROLE;
+        ${asRole('admin', ids.admin)}
+        SELECT 'admin_chart=' || (SELECT to_jsonb(c)::text FROM ppg_game_catalog() c WHERE c.game_key = '${GAME.chartMatch}');
+        RESET ROLE;
+      ROLLBACK;`,
+    )
+
+    const byKey = (rows: Array<Record<string, unknown>>) =>
+      Object.fromEntries(rows.map((entry) => [entry.game_key, entry]))
+    const statsOf = (entry: Record<string, unknown>) => ({
+      best: entry.best,
+      attempts: entry.attempts,
+      cleared: entry.cleared,
+    })
+    const catalogKeys = [
+      'attempts',
+      'best',
+      'chapter_key',
+      'cleared',
+      'description_th',
+      'game_key',
+      'template',
+      'title_th',
+    ]
+
+    const l1Chart = jsonProbe(out, 'l1_chart')
+    expect(Object.keys(l1Chart).sort()).toEqual(catalogKeys)
+    expect(statsOf(l1Chart)).toEqual({
+      best: { score: 1000, stars: 3 },
+      attempts: 1,
+      cleared: true,
+    })
+
+    const l2Before = byKey(jsonProbe(out, 'l2_before'))
+    expect(Object.keys(l2Before).sort()).toEqual([
+      GAME.textDoctor,
+      GAME.chartMatch,
+      GAME.timingDirector,
+    ])
+    for (const key of Object.keys(l2Before)) {
+      expect(Object.keys(l2Before[key]).sort(), key).toEqual(catalogKeys)
+      expect(l2Before[key]).toMatchObject({
+        game_key: key,
+        best: { score: 0, stars: 0 },
+        attempts: 0,
+        cleared: false,
+      })
+    }
+    const l2Chapter = jsonProbe(out, 'l2_ch06')
+    expect(l2Chapter).toHaveLength(1)
+    expect(statsOf(l2Chapter[0])).toEqual({
+      best: { score: 0, stars: 0 },
+      attempts: 0,
+      cleared: false,
+    })
+    expect(lineValue(out, 'l2_order')).toBe(
+      `${GAME.textDoctor},${GAME.chartMatch},${GAME.timingDirector}`,
+    )
+
+    expect(jsonProbe(out, 'l2_wrong')).toMatchObject({
+      ok: true,
+      score: 200,
+      stars: 1,
+      passed: false,
+    })
+    const afterWrong = byKey(jsonProbe(out, 'l2_after_wrong'))
+    expect(statsOf(afterWrong[GAME.chartMatch])).toEqual({
+      best: { score: 200, stars: 1 },
+      attempts: 1,
+      cleared: false,
+    })
+    expect(statsOf(afterWrong[GAME.textDoctor])).toEqual({
+      best: { score: 0, stars: 0 },
+      attempts: 0,
+      cleared: false,
+    })
+    expect(statsOf(afterWrong[GAME.timingDirector])).toEqual({
+      best: { score: 0, stars: 0 },
+      attempts: 0,
+      cleared: false,
+    })
+
+    const cleared = jsonProbe(out, 'l2_clear')
+    expect(cleared).toMatchObject({ ok: true, score: 600, stars: 1, passed: true })
+    expect(cleared.reward).toMatchObject({ xp_awarded: 10, reason: 'first_clear' })
+    const afterClear = byKey(jsonProbe(out, 'l2_after_clear'))
+    expect(statsOf(afterClear[GAME.chartMatch])).toEqual({
+      best: { score: 600, stars: 1 },
+      attempts: 2,
+      cleared: true,
+    })
+
+    expect(jsonProbe(out, 'l2_five')).toMatchObject({
+      ok: true,
+      score: 867,
+      stars: 2,
+      passed: true,
+    })
+    const afterFive = byKey(jsonProbe(out, 'l2_after_five'))
+    expect(statsOf(afterFive[GAME.chartMatch])).toEqual({
+      best: { score: 867, stars: 2 },
+      attempts: 3,
+      cleared: true,
+    })
+
+    expect(jsonProbe(out, 'l2_replay_wrong')).toMatchObject({
+      ok: true,
+      score: 200,
+      stars: 1,
+      passed: false,
+    })
+    const afterReplay = byKey(jsonProbe(out, 'l2_after_replay'))
+    expect(statsOf(afterReplay[GAME.chartMatch])).toEqual({
+      best: { score: 867, stars: 2 },
+      attempts: 4,
+      cleared: true,
+    })
+
+    for (const label of ['teacher_chart', 'admin_chart']) {
+      const row = jsonProbe(out, label)
+      expect(Object.keys(row).sort(), label).toEqual(catalogKeys)
+      expect(statsOf(row), label).toEqual({
+        best: { score: 0, stars: 0 },
+        attempts: 0,
+        cleared: false,
+      })
+    }
+  },
+)
+
+test(
   'Direct client writes are denied; RLS scopes published games and own/staff attempts; revoked session reads nothing',
   { skip: !hasLocalStack },
   () => {
@@ -1257,16 +1705,19 @@ test(
         ${gateOpen(ids.learner2)}
         SELECT 'anon_start=' || has_function_privilege('anon', 'public.ppg_game_start(text)', 'execute')::text;
         SELECT 'anon_submit=' || has_function_privilege('anon', 'public.ppg_game_submit(text,jsonb,text,integer)', 'execute')::text;
+        SELECT 'anon_check=' || has_function_privilege('anon', 'public.ppg_game_check_item(text,integer,text)', 'execute')::text;
         SELECT 'anon_catalog=' || has_function_privilege('anon', 'public.ppg_game_catalog(text)', 'execute')::text;
         SELECT 'anon_daily=' || has_function_privilege('anon', 'public.ppg_game_daily_xp(uuid)', 'execute')::text;
         SELECT 'anon_available=' || has_function_privilege('anon', 'public.ppg_game_catalog_available(text)', 'execute')::text;
         SELECT 'auth_start=' || has_function_privilege('authenticated', 'public.ppg_game_start(text)', 'execute')::text;
         SELECT 'auth_submit=' || has_function_privilege('authenticated', 'public.ppg_game_submit(text,jsonb,text,integer)', 'execute')::text;
+        SELECT 'auth_check=' || has_function_privilege('authenticated', 'public.ppg_game_check_item(text,integer,text)', 'execute')::text;
         SELECT 'auth_catalog=' || has_function_privilege('authenticated', 'public.ppg_game_catalog(text)', 'execute')::text;
         SELECT 'auth_daily=' || has_function_privilege('authenticated', 'public.ppg_game_daily_xp(uuid)', 'execute')::text;
         SELECT 'auth_available=' || has_function_privilege('authenticated', 'public.ppg_game_catalog_available(text)', 'execute')::text;
         SELECT 'svc_start=' || has_function_privilege('service_role', 'public.ppg_game_start(text)', 'execute')::text;
         SELECT 'svc_submit=' || has_function_privilege('service_role', 'public.ppg_game_submit(text,jsonb,text,integer)', 'execute')::text;
+        SELECT 'svc_check=' || has_function_privilege('service_role', 'public.ppg_game_check_item(text,integer,text)', 'execute')::text;
         SELECT 'svc_catalog=' || has_function_privilege('service_role', 'public.ppg_game_catalog(text)', 'execute')::text;
         SELECT 'svc_available=' || has_function_privilege('service_role', 'public.ppg_game_catalog_available(text)', 'execute')::text;
         SELECT 'svc_daily=' || has_function_privilege('service_role', 'public.ppg_game_daily_xp(uuid)', 'execute')::text;
@@ -1283,6 +1734,9 @@ test(
         SAVEPOINT anon_submit;
         SELECT ppg_game_submit('${GAME.chartMatch}', ${answersLit(CORRECT.chartMatch)});
         ROLLBACK TO SAVEPOINT anon_submit;
+        SAVEPOINT anon_check;
+        SELECT ppg_game_check_item('${GAME.chartMatch}', 1, 'type=column|elements=');
+        ROLLBACK TO SAVEPOINT anon_check;
         SAVEPOINT anon_catalog;
         SELECT * FROM ppg_game_catalog();
         ROLLBACK TO SAVEPOINT anon_catalog;
@@ -1296,25 +1750,29 @@ test(
     )
     expect(lineValue(out, 'anon_start')).toBe('false')
     expect(lineValue(out, 'anon_submit')).toBe('false')
+    expect(lineValue(out, 'anon_check')).toBe('false')
     expect(lineValue(out, 'anon_catalog')).toBe('false')
     expect(lineValue(out, 'anon_daily')).toBe('false')
     expect(lineValue(out, 'anon_available')).toBe('false')
     expect(lineValue(out, 'auth_start')).toBe('true')
     expect(lineValue(out, 'auth_submit')).toBe('true')
+    expect(lineValue(out, 'auth_check')).toBe('true')
     expect(lineValue(out, 'auth_catalog')).toBe('true')
     expect(lineValue(out, 'auth_daily')).toBe('false')
     expect(lineValue(out, 'auth_available')).toBe('true')
     // service_role cannot satisfy the caller-role/gate predicate, so the
-    // misleading execute grant was dropped from the four arcade RPCs. The
-    // internal ledger helper stays service_role-only.
+    // misleading execute grant was dropped from the arcade RPCs. The internal
+    // ledger helper stays service_role-only.
     expect(lineValue(out, 'svc_start')).toBe('false')
     expect(lineValue(out, 'svc_submit')).toBe('false')
+    expect(lineValue(out, 'svc_check')).toBe('false')
     expect(lineValue(out, 'svc_catalog')).toBe('false')
     expect(lineValue(out, 'svc_available')).toBe('false')
     expect(lineValue(out, 'svc_daily')).toBe('true')
     expect(out).toContain('permission denied for function ppg_game_daily_xp')
     expect(out).toContain('permission denied for function ppg_game_start')
     expect(out).toContain('permission denied for function ppg_game_submit')
+    expect(out).toContain('permission denied for function ppg_game_check_item')
     expect(out).toContain('permission denied for function ppg_game_catalog')
     expect(out).toContain('permission denied for table ppg_games')
     expect(out).toContain('permission denied for table ppg_game_attempts')

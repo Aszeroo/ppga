@@ -14,7 +14,11 @@ import {
   gameStageCuePayload,
   gameStarsForScore,
   hasGameAnswerControlChars,
+  isGameCheckOkPayload,
   isGameKey,
+  type GameCheckError,
+  type GameCheckFailureStatus,
+  type GameCheckResult,
   type GameMode,
   type GameRewardReason,
   type GameStartFailureStatus,
@@ -55,6 +59,15 @@ const SUBMIT_FAILURE_STATUSES = new Set<GameSubmitFailureStatus>([
   'not_found',
   'conflict',
   'too_many_requests',
+  'not-configured',
+  'error',
+])
+
+const CHECK_FAILURE_STATUSES = new Set<GameCheckFailureStatus>([
+  'unauthorized',
+  'denied',
+  'invalid_input',
+  'not_found',
   'not-configured',
   'error',
 ])
@@ -230,6 +243,15 @@ function mapSubmitError(message: string): GameSubmitError {
   return { ok: false, status: 'error', detail: 'error' }
 }
 
+function mapCheckError(message: string): GameCheckError {
+  const lower = message.toLowerCase()
+  if (lower.includes('gate_closed')) return { ok: false, status: 'denied', detail: 'gate_closed' }
+  if (lower.includes('game_not_found')) return { ok: false, status: 'not_found', detail: 'game_not_found' }
+  if (rpcErrorToken(message, []) === 'forbidden')
+    return { ok: false, status: 'denied', detail: 'forbidden' }
+  return { ok: false, status: 'error', detail: 'error' }
+}
+
 async function requireSession(
   sup: OwnedSessionClient | null,
 ): Promise<
@@ -366,4 +388,71 @@ export async function submitGame(input: SubmitGameInput): Promise<GameSubmitResu
   }
 
   return upstreamFailure('malformed submit payload', 'games submit')
+}
+
+export interface CheckGameItemInput {
+  gameKey: string
+  orderIndex: number
+  answer: string
+}
+
+function validateCheckInput(input: CheckGameItemInput): GameCheckError | null {
+  if (!isGameKey(input.gameKey))
+    return { ok: false, status: 'invalid_input', detail: 'invalid_game_key' }
+  if (!isIntInRange(input.orderIndex, 1, GAME_MAX_ANSWER_KEYS))
+    return { ok: false, status: 'invalid_input', detail: 'invalid_item' }
+  if (
+    typeof input.answer !== 'string' ||
+    input.answer.length > GAME_MAX_ANSWER_LENGTH ||
+    input.answer.trim().length === 0 ||
+    hasGameAnswerControlChars(input.answer)
+  )
+    return { ok: false, status: 'invalid_input', detail: 'invalid_answer_format' }
+  return null
+}
+
+/**
+ * Immediate per-item check for the learner HUD. Read-only in the database:
+ * `ppg_game_check_item` applies the same caller/gate/publication checks as
+ * start/submit and the same answer validation as submit, returning the
+ * canonical answer and Thai explanation for the submitted item only. It never
+ * writes an attempt or XP ledger row. Failures use the same stable status and
+ * detail tokens as submit; upstream errors are logged and never returned raw.
+ */
+export async function checkGameItem(input: CheckGameItemInput): Promise<GameCheckResult> {
+  const invalid = validateCheckInput(input)
+  if (invalid) return invalid
+
+  const sup = await createSupaSessionClient()
+  const session = await requireSession(sup)
+  if (session.kind === 'not-configured')
+    return { ok: false, status: 'not-configured', detail: 'not-configured' }
+  if (session.kind === 'unauthorized')
+    return { ok: false, status: 'unauthorized', detail: 'unauthorized' }
+
+  const { data, error } = await session.sup.rpc('ppg_game_check_item', {
+    p_game_key: input.gameKey,
+    p_order_index: input.orderIndex,
+    p_answer: input.answer,
+  } as never)
+
+  if (error) {
+    logUpstreamError('games check', error.message)
+    return mapCheckError(error.message)
+  }
+
+  if (isGameCheckOkPayload(data)) return data
+
+  if (isRecord(data) && data.ok === false) {
+    const rawStatus = typeof data.status === 'string' ? data.status : 'error'
+    const status = CHECK_FAILURE_STATUSES.has(rawStatus as GameCheckFailureStatus)
+      ? (rawStatus as GameCheckFailureStatus)
+      : 'error'
+    const detail =
+      typeof data.detail === 'string' && data.detail.length > 0 ? data.detail : status
+    return { ok: false, status, detail }
+  }
+
+  logUpstreamError('games check', 'malformed check payload')
+  return { ok: false, status: 'error', detail: 'error' }
 }

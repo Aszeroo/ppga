@@ -13,6 +13,12 @@ content. Local development/tests publish the three keys in `supabase/seed.sql`
 only. Production publication requires a separate owner-approved migration or
 admin step after D7 content review and D8/D9 sign-off.
 
+Game Feel backend upgrade: additive migration
+`supabase/migrations/20261226000100_arcade_gamefeel.sql` adds the immediate
+per-item check RPC (`ppg_game_check_item`) and per-caller cabinet statistics on
+`ppg_game_catalog`. Local migrations total 56 files. Neither change writes
+attempts or the XP ledger.
+
 ## Scope and game concepts
 
 The MVP uses three reusable interactive templates across three chapters. Each
@@ -188,8 +194,12 @@ the timeline slots and presses Play for a preview. The canonical answer is
 ### Answer formats and preview UI
 
 All templates submit answers at the end through the existing `/api/games/submit`
-endpoint. There is no per-item check API. The server validates the per-template
-answer syntax before exact-match comparison with `check_answer_key`:
+endpoint. The Game Feel upgrade adds an immediate per-item check through
+`POST /api/games/check` (`ppg_game_check_item`) for the HUD. The check is
+read-only and reveals the submitted item's canonical answer and explanation;
+the final score, stars, streak, attempt and reward still come only from
+`ppg_game_submit`. The server validates the per-template answer syntax before
+exact-match comparison with `check_answer_key`:
 
 - `slide_clinic`: `^z[1-9][0-9]*=[a-z0-9_]+(\|z[1-9][0-9]*=[a-z0-9_]+)*$`
 - `chart_lab`: `^type=[a-z0-9_]+\|elements=([a-z0-9_]+(\+[a-z0-9_]+)*)?$`
@@ -223,6 +233,28 @@ With six items, the pass boundary is exact: three correct answers at the start
 produce 600 (1 star, cleared). Five correct answers with a five-item streak
 produce 867 (2 stars). A six-item perfect run produces 1000 (3 stars). Accuracy
 is stored and returned rounded to four decimal places.
+
+The pure helper `gameScoreForProgress({ correctCount, totalItems, answeredCount,
+longestStreak })` in `lib/games.ts` projects the same formula for the HUD:
+`round(1000 * (0.7 * correct/total + 0.2 * answered/total + 0.1 * longest/total))`.
+The server hard-codes `completion = 1`; the HUD uses `answered/total` during
+play, and both agree once every item is answered. It uses exact integer
+arithmetic with half-up rounding (matching Postgres `round(numeric)` on
+non-negative values), clamps answered to `0..total`, correct to
+`0..answered`, and longest streak to `0..correct`, and returns an integer
+`0..1000`. Known server outputs are covered in unit tests: 6/6 with a 6-streak
+gives 1000, 0/6 answered gives 200, 3/6 with a 3-streak gives 600, 5/6 with a
+5-streak gives 867, and 3/6 with a 1-streak gives 567.
+
+`gameWrongPlaceholderAnswer(template, payload)` builds a syntactically valid
+canonical wrong answer for an unsubmitted item when Challenge mode auto-finishes
+on timeout or heartbreak. It uses the payload's real keys: slide_clinic uses
+the payload's zone keys (`z1=__wrong|z2=__wrong`), chart_lab emits
+`type=__wrong|elements=` (empty element list), and stage_cue uses the payload's
+slot keys (`s1=__wrong|s2=__wrong|s3=__wrong`). The sentinel `__wrong` is
+replaced with `__wrong_1`, `__wrong_2`, and so on if a payload's option keys
+already contain it, so the placeholder cannot equal a real canonical answer.
+Malformed payloads and unsupported templates return `null`.
 
 ## Reward policy (provisional D8)
 
@@ -278,7 +310,9 @@ chapter's game stays playable once the learner is gated. Any unavailable game
 answers `not_found` / `game_not_found` so unpublished content is indistinguishable
 from missing content. The availability rule lives in the security-definer helper
 `ppg_game_catalog_available(game_key)`, used by the RPCs and the `ppg_games_select`
-RLS policy; `ppg_game_catalog(p_chapter_key)` implements the catalog read.
+RLS policy; `ppg_game_catalog(p_chapter_key)` implements the catalog read and
+`ppg_game_check_item(p_game_key, p_order_index, p_answer)` applies the same
+availability rule plus learner-role/gate checks before checking one item.
 
 ## Data model and RLS
 
@@ -330,19 +364,59 @@ RLS policy; `ppg_game_catalog(p_chapter_key)` implements the catalog read.
   resolves to `none` and sees no rows.
 
 The RPCs and `ppg_game_catalog` are `security definer` with
-`set search_path = public, auth`. Execute on the four arcade RPCs
+`set search_path = public, auth`. Execute on the five arcade RPCs
 (`ppg_game_catalog_available`, `ppg_game_catalog`, `ppg_game_start`,
-`ppg_game_submit`) is revoked from public, anon, authenticator,
-supabase_auth_admin, and service_role, and granted to authenticated only.
-service_role does not receive an execute grant because it cannot satisfy the
-caller-role and gate predicates (`auth.uid()` is null). The internal daily-XP
-helper `ppg_game_daily_xp` remains service_role-only and is not callable by
-authenticated or anon roles.
+`ppg_game_submit`, `ppg_game_check_item`) is revoked from public, anon,
+authenticator, supabase_auth_admin, and service_role, and granted to
+authenticated only. service_role does not receive an execute grant because it
+cannot satisfy the caller-role and gate predicates (`auth.uid()` is null). The
+internal daily-XP helper `ppg_game_daily_xp` remains service_role-only and is
+not callable by authenticated or anon roles.
 
 ## RPC contracts for the UI
 
 All status tokens are lowercase strings. Failures never include raw database
 errors.
+
+### `ppg_game_catalog(p_chapter_key text default null) returns table (...)`
+
+Returns rows ordered by `order_index asc, game_key asc`. `p_chapter_key` is
+null for the full catalog or `chapter-NN` for one chapter. The availability
+predicate and caller-role/gate filtering are unchanged from the MVP schema.
+
+Row shape (live RPC always returns all eight fields):
+
+```json
+{
+  "game_key": "chapter-04-text-doctor",
+  "chapter_key": "chapter-04",
+  "template": "slide_clinic",
+  "title_th": "string",
+  "description_th": "string",
+  "best": { "score": 0, "stars": 0 },
+  "attempts": 0,
+  "cleared": false
+}
+```
+
+Stats are scoped to the calling learner (`auth.uid()`):
+
+- `best`: `{score, stars}` for the learner's best attempt on that game, ordered
+  by `score desc, created_at asc, id asc`. No attempts gives `{score: 0, stars: 0}`.
+- `attempts`: the learner's attempt count for that game.
+- `cleared`: true when a `game_clear` XP ledger row exists for the learner and
+  game.
+
+Teacher and admin calls receive neutral zero stats (`best {score: 0, stars: 0}`,
+`attempts: 0`, `cleared: false`). No learner's statistics are ever computed for
+or returned to another caller. `lib/sup/gameCatalog.ts` validates these stats
+when present and preserves the original five fields; stats fields are optional
+in the TypeScript row type only so existing fixtures and call sites without stats
+keep working.
+
+Failure modes are the existing catalog ones: non-array upstream payloads are
+logged as `error`, a forbidden execute error maps to `denied` / `forbidden`,
+missing configuration to `not-configured`, and no session to `unauthorized`.
 
 ### `ppg_game_start(p_game_key text) returns jsonb`
 
@@ -495,19 +569,74 @@ Rate limiting and concurrency:
 - True two-session concurrency is exercised where the local stack is available;
   hermetic seam checks also use an advisory-lock holder session.
 
+### `ppg_game_check_item(p_game_key text, p_order_index integer, p_answer text) returns jsonb`
+
+Immediate per-item check for the learner HUD (Game Feel upgrade, migration
+`20261226000100_arcade_gamefeel.sql`). Security definer, stable, `search_path =
+public, auth`; execute is granted to authenticated only, with public, anon,
+authenticator, supabase_auth_admin and service_role revoked.
+
+Success:
+
+```json
+{
+  "ok": true,
+  "correct": true,
+  "correct_answer": "type=line|elements=axis_titles+title",
+  "explanation_th": "string"
+}
+```
+
+`correct_answer` is the submitted item's canonical answer key and
+`explanation_th` is its Thai explanation. Only the item just checked is
+returned; the start payload is unchanged and still carries no answer keys or
+explanations.
+
+Failure shape: `{ "ok": false, "status": "unauthorized | denied | invalid_input |
+not_found | error", "detail": "stable token" }`.
+
+| Condition | status | detail |
+|---|---|---|
+| Subject-less caller | `unauthorized` | `unauthorized` |
+| Teacher, admin, revoked session | `denied` | `forbidden` |
+| Ungated learner (consent or Pre-Test missing) | `denied` | `gate_closed` |
+| Malformed game key | `invalid_input` | `invalid_game_key` |
+| `p_order_index` null or outside 1..50 | `invalid_input` | `invalid_item` |
+| Answer null, blank, over 512 characters, control characters, or wrong template syntax | `invalid_input` | `invalid_answer_format` |
+| Draft/archived/missing game, draft/archived chapter, inactive course | `not_found` | `game_not_found` |
+| Valid game with no items | `not_found` | `game_empty` |
+| Valid order range but no item at that index | `not_found` | `invalid_item` |
+| `scenario_branch` or other unsupported template | `error` | `unsupported_template` |
+
+Validation order follows `ppg_game_submit`: caller/gate, game-key format,
+order-index range, answer blank/length/control-character checks, availability
+and published game lookup, item count and template regex, trimmed answer syntax,
+then item lookup and exact-match comparison against `check_answer_key`. The
+answer is trimmed before syntax validation and comparison. The RPC has no
+throttle because it is read-only. It inserts no `ppg_game_attempts` row and no
+`ppg_xp_ledger` row, and it does not change personal best, attempt count, clear
+state or daily XP.
+
 ## Library and API surface
 
 `lib/games.ts` (pure, client-safe):
 
 - Template, mode, MVP game key, and reward contract constants
 - `gameStarsForScore`, `gamePassed`, `gameResultBand`
+- `gameScoreForProgress(progress)` HUD score projection matching the server
+  formula, with integer half-up rounding and defensive clamping
+- `gameWrongPlaceholderAnswer(template, payload)` syntactic wrong answer for
+  unsubmitted Challenge items (returns `null` for malformed payloads or
+  unsupported templates)
 - `gameAnswerSyntaxValid(template, answer)` pure syntax check used by server and
   client tests
 - `formatSlideClinicAnswer`, `parseSlideClinicAnswer`,
   `formatChartLabAnswer`, `parseChartLabAnswer`, `formatStageCueAnswer`,
   `parseStageCueAnswer` canonical format and parse helpers
 - `isGameKey`
-- Payload and result types for start and submit responses
+- Payload and result types for start, submit and check responses, plus
+  `isGameCheckOkPayload` narrowing guard (`GameCheckOk`, `GameCheckError`,
+  `GameCheckResult`, `GameCheckFailureStatus`, `GameCheckRequest`)
 - `gameSlideClinicPayload`, `gameChartLabPayload`, `gameStageCuePayload` payload
   guards replacing the old option/card extractors
 
@@ -517,12 +646,25 @@ Rate limiting and concurrency:
   `ppg_game_catalog` RPC, which applies published game + published chapter +
   active course + role/gate filtering; rows are re-validated before UI use and
   only `slide_clinic`, `chart_lab`, and `stage_cue` templates are surfaced.
+- `GameCatalogRow` carries optional `best`, `attempts` and `cleared` stats from
+  `ppg_game_catalog`; when present all three must be valid (`best.score` 0..1000,
+  `best.stars` 0..3, non-negative integer `attempts`, boolean `cleared`, and
+  `attempts === 0` requires `best {score: 0, stars: 0}`, while `attempts > 0`
+  requires `best.stars` to match `gameStarsForScore(best.score)`). Rows with
+  partial or malformed stats are dropped and logged like other malformed rows.
 
 `lib/sup/games.ts` (server only, session client):
 
 - `readGameStart(gameKey)` calls `ppg_game_start` and returns `GameStartResult`
 - `submitGame({ gameKey, answers, mode, durationMs })` calls `ppg_game_submit`
   and returns `GameSubmitResult`
+- `checkGameItem({ gameKey, orderIndex, answer })` calls `ppg_game_check_item`
+  and returns `GameCheckResult`; input validation mirrors the route and RPC
+  bounds (key format, integer order 1..50, non-blank answer up to 512 characters
+  with no control characters), success is validated with
+  `isGameCheckOkPayload`, failures map the same stable tokens as submit plus
+  `invalid_item` / `game_empty`, and upstream errors are logged and never
+  returned raw
 - Input shape validation caps `answers` at 50 keys and 512-character non-blank
   values, mirrors the route bounds, and rejects malformed payloads
 - Start/submit responses are deeply validated before reaching UI: game key,
@@ -536,7 +678,7 @@ Rate limiting and concurrency:
   counts, `best.stars` derived from `best.score`, reward reason and XP
   consistency with the 50 XP daily cap, and start `best`/`attempts`/reward
   consistency. Malformed upstream payloads are logged and become `error`
-- Both check for a session, log upstream errors with `logUpstreamError`, and
+- All three check for a session, log upstream errors with `logUpstreamError`, and
   return stable status and detail tokens
 
 `app/api/games/submit/route.ts`:
@@ -556,10 +698,31 @@ Rate limiting and concurrency:
 - Responses use `jsonNoStore` with `private, no-store`
 - No raw upstream message reaches the client
 
+`app/api/games/check/route.ts`:
+
+- `POST` only, `force-dynamic`
+- Calls `rejectCrossOrigin` first (403 `origin_not_allowed`)
+- Requires `Content-Type: application/json` (parameters such as `charset` are
+  allowed); other or missing media types return 415
+  `{ ok: false, detail: "unsupported_media_type" }` before parsing
+- Strict Zod body: `game_key` matching the game-key regex, integer
+  `order_index` 1..50, `answer` string 1..512 characters, non-blank after trim,
+  no C0 control characters or DEL; extra keys are rejected
+- Malformed bodies return 400 `{ ok: false, detail: "invalid_input" }`
+- Calls `checkGameItem` and returns the validated success payload directly
+  (`{ ok: true, correct, correct_answer, explanation_th }`) with 200
+- Failure responses are `{ ok: false, detail: <stable token> }` with status 400
+  invalid input, 401 unauthorized, 403 denied, 404 not found, 503 not-configured,
+  500 error
+- Responses use `jsonNoStore` with `private, no-store`; raw upstream messages are
+  logged server-side only
+
 Game submit rate limiting is enforced in the RPC per learner (30 accepted
 attempts per rolling 60 seconds) and mapped to 429; GAME-07 covers remaining
-adversarial pace and abuse checks. The learner-scoped transaction advisory lock
-prevents duplicate reward races and daily-cap races across games.
+adversarial pace and abuse checks. The check route is read-only and has no
+attempt/XP writes, so the submit throttle remains the only rate gate. The
+learner-scoped transaction advisory lock prevents duplicate reward races and
+daily-cap races across games.
 
 ## Accessibility and anti-cheat rules
 
@@ -575,16 +738,20 @@ part of the contract:
 - Feedback uses `aria-live` announcements and keeps focus in a predictable place
   after each answer and after submit.
 - Motion respects `prefers-reduced-motion`. Feedback never relies on color alone.
-- Thai-only copy, with answer text and explanation text shown after submit.
+- Thai-only copy, with answer text and explanation text shown after submit (and
+  for the checked item after an immediate check).
 - The result screen states that the game is practice and does not count toward
   exams or research.
 - Answer keys and explanations are never sent in the start payload. Direct table
-  reads of `ppg_game_items` are denied.
+  reads of `ppg_game_items` are denied. The immediate check response reveals
+  only the answer and explanation for the item the learner just submitted; it
+  writes no attempt or XP.
 - Client scores are ignored. The server recomputes correctness, score, stars,
   streak, and reward.
-- Malformed or tampered answers return stable 400 errors instead of exceptions.
+- Malformed or tampered answers return stable 400 errors instead of exceptions,
+  both on check and on submit.
 - Low scores are not shown publicly. Personal best is visible only to the learner
-  through the start and submit payloads.
+  through the start, submit and catalog payloads.
 - Replays improve the personal best only. XP is idempotent per game and capped per
   day.
 
@@ -596,10 +763,14 @@ message files changed in this slice.
 - Chapter overview: show a game card for chapters 4, 6, and 8 when a playable game
   exists for the chapter (published game, published chapter, active course). The
   card links to the chapter game route, which calls `readGameStart`.
-- Learner dashboard: catalog-only listing of playable games (title, description,
-  link) from `listPublishedGames()`. It does not read per-learner progress or
-  daily XP; `daily_xp` against the 50 XP cap is shown on the game page from the
-  start payload after the learner opens a game.
+- Learner dashboard: catalog listing of playable games (title, description,
+  link) from `listPublishedGames()`. Catalog rows now also carry the caller's
+  per-game cabinet stats (`best`, `attempts`, `cleared`) for cabinet-style cards.
+  Daily XP is still read from the start payload on the game page.
+- Game HUD: per-mission immediate check via `checkGameItem` / `POST
+  /api/games/check`, live score projection via `gameScoreForProgress`, and
+  Challenge timeout/heartbreak auto-finish answers via
+  `gameWrongPlaceholderAnswer`.
 - Result screen: score, stars, pass state, per-item feedback with explanation,
   reward outcome, replay button, and a link back to the lesson or chapter.
 - Teacher and admin views (GAME-06, not built): attempts are readable by staff via
@@ -634,9 +805,13 @@ needs owner approval under D8 or GAME-06.
   50 XP daily Asia/Bangkok cap, no XP on replay, and no public board.
 - D8 (open risk): post-submit review reveals correct answers and explanations,
   so a learner can submit, read the feedback, replay, and clear for the
-  first-clear XP. The current reward behavior is unchanged pending an owner
-  decision on withholding explanations or limiting first-clear XP to a
-  first-attempt pass.
+  first-clear XP. The Game Feel immediate check makes this easier: a learner can
+  call `/api/games/check` for each item before submitting and then submit a
+  perfect first attempt for the +10 XP clear. The check RPC is read-only and the
+  reward behavior is unchanged; this practice-only answer-reveal risk remains
+  pending an owner D8 decision on withholding answers until after submit, or
+  limiting first-clear XP to a first-attempt pass. The check endpoint itself
+  does not grant XP or write attempts.
 - D7 (updated content): the chart preview labels and Stage Cue `object_key`
   fields are new seed content and remain part of the pending owner/advisor D7
   review.

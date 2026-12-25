@@ -22,9 +22,12 @@ import {
   gameChartLabPayload,
   gamePassed,
   gameResultBand,
+  gameScoreForProgress,
   gameSlideClinicPayload,
   gameStageCuePayload,
   gameStarsForScore,
+  gameWrongPlaceholderAnswer,
+  isGameCheckOkPayload,
   isGameKey,
   parseChartLabAnswer,
   parseSlideClinicAnswer,
@@ -34,7 +37,7 @@ import {
   type SlideClinicPayload,
   type StageCuePayload,
 } from '../../lib/games'
-import { readGameStart, submitGame } from '../../lib/sup/games'
+import { checkGameItem, readGameStart, submitGame } from '../../lib/sup/games'
 
 beforeEach(() => {
   createSupaSessionClient.mockReset()
@@ -1229,4 +1232,384 @@ test('malformed start and submit payloads are logged and mapped to error', async
     submitGame({ gameKey: 'chapter-04-text-doctor', answers: { '1': 'z1=c|z2=e' } }),
   ).resolves.toEqual({ ok: false, status: 'error', detail: 'error' })
   expect(log).toHaveBeenCalledWith('[games submit]', 'malformed submit payload')
+})
+
+test('gameScoreForProgress matches the server scoring formula across full and partial rounds', () => {
+  // Known server outputs from ppg_game_submit (completion = 1 at submit).
+  expect(
+    gameScoreForProgress({ correctCount: 6, totalItems: 6, answeredCount: 6, longestStreak: 6 }),
+  ).toBe(1000)
+  expect(
+    gameScoreForProgress({ correctCount: 0, totalItems: 6, answeredCount: 6, longestStreak: 0 }),
+  ).toBe(200)
+  expect(
+    gameScoreForProgress({ correctCount: 3, totalItems: 6, answeredCount: 6, longestStreak: 3 }),
+  ).toBe(600)
+  expect(
+    gameScoreForProgress({ correctCount: 5, totalItems: 6, answeredCount: 6, longestStreak: 5 }),
+  ).toBe(867)
+  expect(
+    gameScoreForProgress({ correctCount: 3, totalItems: 6, answeredCount: 6, longestStreak: 1 }),
+  ).toBe(567)
+  expect(
+    gameScoreForProgress({ correctCount: 5, totalItems: 6, answeredCount: 6, longestStreak: 1 }),
+  ).toBe(800)
+
+  // In-progress HUD projection uses completion = answered / total.
+  expect(
+    gameScoreForProgress({ correctCount: 0, totalItems: 6, answeredCount: 0, longestStreak: 0 }),
+  ).toBe(0)
+  expect(
+    gameScoreForProgress({ correctCount: 0, totalItems: 6, answeredCount: 3, longestStreak: 0 }),
+  ).toBe(100)
+  expect(
+    gameScoreForProgress({ correctCount: 3, totalItems: 6, answeredCount: 3, longestStreak: 3 }),
+  ).toBe(500)
+  expect(
+    gameScoreForProgress({ correctCount: 1, totalItems: 6, answeredCount: 1, longestStreak: 1 }),
+  ).toBe(167)
+  // Half-up rounding (Postgres round(numeric) for non-negative values): 62.5 -> 63.
+  expect(
+    gameScoreForProgress({ correctCount: 1, totalItems: 16, answeredCount: 1, longestStreak: 1 }),
+  ).toBe(63)
+
+  // Defensive clamping and bad totals.
+  expect(
+    gameScoreForProgress({ correctCount: 9, totalItems: 6, answeredCount: 9, longestStreak: 9 }),
+  ).toBe(1000)
+  expect(
+    gameScoreForProgress({ correctCount: -2, totalItems: 6, answeredCount: -1, longestStreak: -3 }),
+  ).toBe(0)
+  expect(
+    gameScoreForProgress({ correctCount: 2, totalItems: 6, answeredCount: 1, longestStreak: 2 }),
+  ).toBe(167)
+  expect(
+    gameScoreForProgress({ correctCount: 0, totalItems: 0, answeredCount: 0, longestStreak: 0 }),
+  ).toBe(0)
+  expect(
+    gameScoreForProgress({ correctCount: 0, totalItems: -1, answeredCount: 0, longestStreak: 0 }),
+  ).toBe(0)
+  expect(
+    gameScoreForProgress({
+      correctCount: 0,
+      totalItems: Number.NaN,
+      answeredCount: 0,
+      longestStreak: 0,
+    }),
+  ).toBe(0)
+})
+
+test('gameWrongPlaceholderAnswer builds syntactic wrong answers from real payload keys', () => {
+  const slidePayload: SlideClinicPayload = {
+    kind: 'slide_clinic',
+    slide: { title_th: 'slide', lines: ['line one'] },
+    zones: [
+      { key: 'z2', label_th: 'zone two' },
+      { key: 'z10', label_th: 'zone ten' },
+    ],
+    tools: [
+      { key: 'a', label_th: 'tool a' },
+      { key: 'b', label_th: 'tool b' },
+      { key: 'c', label_th: 'tool c' },
+      { key: 'd', label_th: 'tool d' },
+    ],
+  }
+  const slidePlaceholder = gameWrongPlaceholderAnswer('slide_clinic', slidePayload)
+  expect(slidePlaceholder).toBe('z2=__wrong|z10=__wrong')
+  expect(gameAnswerSyntaxValid('slide_clinic', slidePlaceholder as string)).toBe(true)
+  expect(slidePlaceholder).not.toBe('z2=c|z10=e')
+  expect(
+    gameWrongPlaceholderAnswer('slide_clinic', {
+      ...slidePayload,
+      tools: [
+        { key: '__wrong', label_th: 'tool' },
+        { key: 'b', label_th: 'tool b' },
+        { key: 'c', label_th: 'tool c' },
+        { key: 'd', label_th: 'tool d' },
+      ],
+    }),
+  ).toBe('z2=__wrong_1|z10=__wrong_1')
+  expect(gameWrongPlaceholderAnswer('slide_clinic', { ...slidePayload, zones: [] })).toBeNull()
+
+  const chartPayload: ChartLabPayload = {
+    kind: 'chart_lab',
+    story_th: 'story',
+    title_th: 'chart title',
+    axis_x_th: 'x axis',
+    axis_y_th: 'y axis',
+    legend_th: 'series',
+    data: { labels: ['a', 'b'], values: [1, 2] },
+    chartOptions: [
+      { key: 'pie', label_th: 'pie' },
+      { key: 'column', label_th: 'column' },
+      { key: 'line', label_th: 'line' },
+      { key: 'scatter', label_th: 'scatter' },
+    ],
+    elementOptions: [
+      { key: 'title', label_th: 'title' },
+      { key: 'legend', label_th: 'legend' },
+      { key: 'data_labels', label_th: 'data labels' },
+      { key: 'axis_titles', label_th: 'axis titles' },
+    ],
+  }
+  const chartPlaceholder = gameWrongPlaceholderAnswer('chart_lab', chartPayload)
+  expect(chartPlaceholder).toBe('type=__wrong|elements=')
+  expect(gameAnswerSyntaxValid('chart_lab', chartPlaceholder as string)).toBe(true)
+  expect(chartPlaceholder).not.toBe('type=line|elements=')
+  expect(
+    gameWrongPlaceholderAnswer('chart_lab', {
+      ...chartPayload,
+      chartOptions: chartPayload.chartOptions.map((option, index) =>
+        index === 0 ? { ...option, key: 'donut' } : option,
+      ),
+    }),
+  ).toBeNull()
+  expect(gameWrongPlaceholderAnswer('chart_lab', { ...chartPayload, data: { labels: [], values: [] } })).toBeNull()
+
+  const stagePayload: StageCuePayload = {
+    kind: 'stage_cue',
+    scene: {
+      title_th: 'scene',
+      objects: [
+        { key: 'obj1', label_th: 'one' },
+        { key: 'obj2', label_th: 'two' },
+      ],
+    },
+    slots: [
+      { key: 's3', label_th: 'slot three', object_key: 'obj1' },
+      { key: 's1', label_th: 'slot one', object_key: 'obj1' },
+      { key: 's2', label_th: 'slot two', object_key: 'obj2' },
+    ],
+    cueOptions: [
+      { key: 'fade_in', label_th: 'fade', effect: 'fade' },
+      { key: 'slide_in', label_th: 'slide', effect: 'slide' },
+      { key: 'pulse', label_th: 'pulse', effect: 'pulse' },
+      { key: 'exit_zoom', label_th: 'exit', effect: 'exit' },
+    ],
+  }
+  const stagePlaceholder = gameWrongPlaceholderAnswer('stage_cue', stagePayload)
+  expect(stagePlaceholder).toBe('s1=__wrong|s2=__wrong|s3=__wrong')
+  expect(gameAnswerSyntaxValid('stage_cue', stagePlaceholder as string)).toBe(true)
+  expect(stagePlaceholder).not.toBe('s1=fade_in|s2=pulse|s3=exit_zoom')
+  expect(
+    gameWrongPlaceholderAnswer('stage_cue', {
+      ...stagePayload,
+      cueOptions: stagePayload.cueOptions.map((cue, index) =>
+        index === 0 ? { ...cue, key: '__wrong' } : cue,
+      ),
+    }),
+  ).toBe('s1=__wrong_1|s2=__wrong_1|s3=__wrong_1')
+  expect(gameWrongPlaceholderAnswer('stage_cue', { ...stagePayload, slots: [] })).toBeNull()
+
+  expect(gameWrongPlaceholderAnswer('scenario_branch', slidePayload)).toBeNull()
+  expect(gameWrongPlaceholderAnswer('slide_clinic', null)).toBeNull()
+})
+
+test('isGameCheckOkPayload accepts only the exact success contract', () => {
+  const ok = {
+    ok: true,
+    correct: true,
+    correct_answer: 'type=line|elements=title',
+    explanation_th: 'why',
+  }
+  expect(isGameCheckOkPayload(ok)).toBe(true)
+  expect(isGameCheckOkPayload({ ...ok, correct: false })).toBe(true)
+  for (const bad of [
+    null,
+    [],
+    'ok',
+    { ...ok, ok: false },
+    { ...ok, correct: 'yes' },
+    { ...ok, correct_answer: '' },
+    { ...ok, correct_answer: '   ' },
+    { ...ok, explanation_th: '' },
+    { ...ok, explanation_th: 5 },
+    { ok: true, correct: true },
+  ]) {
+    expect(isGameCheckOkPayload(bad), JSON.stringify(bad)).toBe(false)
+  }
+})
+
+test('checkGameItem validates input shape before calling Supabase', async () => {
+  await expect(
+    checkGameItem({ gameKey: 'bad key', orderIndex: 1, answer: 'type=line|elements=' }),
+  ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_game_key' })
+  for (const orderIndex of [0, -1, 51, 1.5, Number.NaN, '1' as unknown as number]) {
+    await expect(
+      checkGameItem({ gameKey: 'chapter-06-chart-match', orderIndex, answer: 'type=line|elements=' }),
+    ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_item' })
+  }
+  for (const answer of [
+    '',
+    '   ',
+    'type=line|elements='.padEnd(513, 'a'),
+    'a' + String.fromCharCode(0),
+    'a' + String.fromCharCode(1) + 'b',
+    'a\tb',
+    'a' + String.fromCharCode(127),
+    5 as unknown as string,
+  ]) {
+    await expect(
+      checkGameItem({ gameKey: 'chapter-06-chart-match', orderIndex: 1, answer }),
+    ).resolves.toEqual({ ok: false, status: 'invalid_input', detail: 'invalid_answer_format' })
+  }
+  expect(createSupaSessionClient).not.toHaveBeenCalled()
+})
+
+test('checkGameItem calls the check RPC, validates success and maps failures/errors', async () => {
+  createSupaSessionClient.mockResolvedValueOnce(null)
+  await expect(
+    checkGameItem({
+      gameKey: 'chapter-06-chart-match',
+      orderIndex: 1,
+      answer: 'type=line|elements=axis_titles+title',
+    }),
+  ).resolves.toEqual({ ok: false, status: 'not-configured', detail: 'not-configured' })
+
+  const noSession = fakeClient({ data: null, error: null }, false)
+  createSupaSessionClient.mockResolvedValueOnce(noSession.sup)
+  await expect(
+    checkGameItem({
+      gameKey: 'chapter-06-chart-match',
+      orderIndex: 1,
+      answer: 'type=line|elements=axis_titles+title',
+    }),
+  ).resolves.toEqual({ ok: false, status: 'unauthorized', detail: 'unauthorized' })
+
+  const okPayload = {
+    ok: true,
+    correct: true,
+    correct_answer: 'type=line|elements=axis_titles+title',
+    explanation_th: 'why',
+  }
+  const okClient = fakeClient({ data: okPayload, error: null })
+  createSupaSessionClient.mockResolvedValueOnce(okClient.sup)
+  await expect(
+    checkGameItem({
+      gameKey: 'chapter-06-chart-match',
+      orderIndex: 1,
+      answer: 'type=line|elements=axis_titles+title',
+    }),
+  ).resolves.toEqual(okPayload)
+  expect(okClient.rpc).toHaveBeenCalledWith('ppg_game_check_item', {
+    p_game_key: 'chapter-06-chart-match',
+    p_order_index: 1,
+    p_answer: 'type=line|elements=axis_titles+title',
+  })
+
+  console.error = vi.fn()
+  const wrongClient = fakeClient({
+    data: {
+      ok: true,
+      correct: false,
+      correct_answer: 'type=line|elements=axis_titles+title',
+      explanation_th: 'why',
+    },
+    error: null,
+  })
+  createSupaSessionClient.mockResolvedValueOnce(wrongClient.sup)
+  await expect(
+    checkGameItem({
+      gameKey: 'chapter-06-chart-match',
+      orderIndex: 1,
+      answer: 'type=column|elements=',
+    }),
+  ).resolves.toEqual({
+    ok: true,
+    correct: false,
+    correct_answer: 'type=line|elements=axis_titles+title',
+    explanation_th: 'why',
+  })
+
+  const failureCases: Array<{
+    data: unknown
+    expected: { ok: false; status: string; detail: string }
+  }> = [
+    {
+      data: { ok: false, status: 'invalid_input', detail: 'invalid_answer_format' },
+      expected: { ok: false, status: 'invalid_input', detail: 'invalid_answer_format' },
+    },
+    {
+      data: { ok: false, status: 'denied', detail: 'gate_closed' },
+      expected: { ok: false, status: 'denied', detail: 'gate_closed' },
+    },
+    {
+      data: { ok: false, status: 'not_found', detail: 'invalid_item' },
+      expected: { ok: false, status: 'not_found', detail: 'invalid_item' },
+    },
+    {
+      data: { ok: false, status: 'not_found', detail: 'game_not_found' },
+      expected: { ok: false, status: 'not_found', detail: 'game_not_found' },
+    },
+    {
+      data: { ok: false, status: 'error', detail: 'unsupported_template' },
+      expected: { ok: false, status: 'error', detail: 'unsupported_template' },
+    },
+    {
+      data: { ok: false, status: 'weird', detail: 'x' },
+      expected: { ok: false, status: 'error', detail: 'x' },
+    },
+    {
+      data: { ok: false, status: 'not_found', detail: '' },
+      expected: { ok: false, status: 'not_found', detail: 'not_found' },
+    },
+  ]
+  for (const entry of failureCases) {
+    const client = fakeClient({ data: entry.data, error: null })
+    createSupaSessionClient.mockResolvedValueOnce(client.sup)
+    await expect(
+      checkGameItem({
+        gameKey: 'chapter-06-chart-match',
+        orderIndex: 1,
+        answer: 'type=column|elements=',
+      }),
+    ).resolves.toEqual(entry.expected)
+  }
+
+  for (const [message, expected] of [
+    ['gate_closed: gate must pass', { ok: false, status: 'denied', detail: 'gate_closed' }],
+    ['game_not_found', { ok: false, status: 'not_found', detail: 'game_not_found' }],
+    ['permission_denied', { ok: false, status: 'denied', detail: 'forbidden' }],
+    ['boom', { ok: false, status: 'error', detail: 'error' }],
+  ] as const) {
+    const client = fakeClient({ data: null, error: { message } })
+    createSupaSessionClient.mockResolvedValueOnce(client.sup)
+    await expect(
+      checkGameItem({
+        gameKey: 'chapter-06-chart-match',
+        orderIndex: 1,
+        answer: 'type=column|elements=',
+      }),
+    ).resolves.toEqual(expected)
+  }
+
+  for (const bad of [
+    null,
+    'ok',
+    { ...okPayload, correct: 'yes' },
+    { ...okPayload, correct_answer: '' },
+    { ...okPayload, explanation_th: '   ' },
+    { ok: true, correct: true },
+  ]) {
+    const client = fakeClient({ data: bad, error: null })
+    createSupaSessionClient.mockResolvedValueOnce(client.sup)
+    await expect(
+      checkGameItem({
+        gameKey: 'chapter-06-chart-match',
+        orderIndex: 1,
+        answer: 'type=column|elements=',
+      }),
+    ).resolves.toEqual({ ok: false, status: 'error', detail: 'error' })
+  }
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const malformed = fakeClient({ data: { ok: true, correct: 'yes' }, error: null })
+  createSupaSessionClient.mockResolvedValueOnce(malformed.sup)
+  await expect(
+    checkGameItem({
+      gameKey: 'chapter-06-chart-match',
+      orderIndex: 1,
+      answer: 'type=column|elements=',
+    }),
+  ).resolves.toEqual({ ok: false, status: 'error', detail: 'error' })
+  expect(log).toHaveBeenCalledWith('[games check]', 'malformed check payload')
 })

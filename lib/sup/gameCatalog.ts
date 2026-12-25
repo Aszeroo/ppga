@@ -3,7 +3,12 @@ import 'server-only'
 import { createSupaSessionClient } from './sessionClient'
 import { logUpstreamError, rpcErrorToken } from '../apiErrors'
 import { isChapterKey } from '../chapterTest'
-import { isGameKey, type GameTemplate } from '../games'
+import {
+  gameStarsForScore,
+  isGameKey,
+  type GameBest,
+  type GameTemplate,
+} from '../games'
 
 /**
  * Learning Arcade catalog reads (GAME-04 entry points).
@@ -22,8 +27,11 @@ import { isGameKey, type GameTemplate } from '../games'
  * database formats, the chapter must match the requested chapter when one is
  * given, title/description must be non-blank, and only templates with a
  * shipped player (slide_clinic, chart_lab, stage_cue) are surfaced.
- * scenario_branch stays hidden until its player exists. A non-array RPC
- * payload is treated as an upstream error (logged), not as an empty catalog.
+ * scenario_branch stays hidden until its player exists. Game Feel cabinet
+ * stats (`best`, `attempts`, `cleared`) are validated when present and passed
+ * through for the calling learner; they are scoped to auth.uid() in the RPC
+ * and staff receive neutral zeros. A non-array RPC payload is treated as an
+ * upstream error (logged), not as an empty catalog.
  */
 
 export interface GameCatalogRow {
@@ -32,6 +40,14 @@ export interface GameCatalogRow {
   template: GameTemplate
   title_th: string
   description_th: string
+  /**
+   * Per-caller cabinet stats from ppg_game_catalog (Game Feel upgrade).
+   * Always present on live RPC rows; optional here only so older fixtures and
+   * call sites without stats keep type-checking.
+   */
+  best?: GameBest
+  attempts?: number
+  cleared?: boolean
 }
 
 export type GameCatalogStatus =
@@ -60,6 +76,39 @@ function isNonBlankString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
+function isIntInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+}
+
+interface CatalogStats {
+  best: GameBest
+  attempts: number
+  cleared: boolean
+}
+
+function readCatalogStats(value: Record<string, unknown>): CatalogStats | null | 'absent' {
+  const hasBest = value.best !== undefined
+  const hasAttempts = value.attempts !== undefined
+  const hasCleared = value.cleared !== undefined
+  if (!hasBest && !hasAttempts && !hasCleared) return 'absent'
+  if (!hasBest || !hasAttempts || !hasCleared) return null
+  const { best, attempts, cleared } = value
+  if (!isRecord(best)) return null
+  if (!isIntInRange(best.score, 0, 1000) || !isIntInRange(best.stars, 0, 3)) return null
+  if (!isIntInRange(attempts, 0, Number.MAX_SAFE_INTEGER)) return null
+  if (typeof cleared !== 'boolean') return null
+  if (attempts === 0) {
+    if (best.score !== 0 || best.stars !== 0) return null
+  } else if (best.stars < 1 || best.stars !== gameStarsForScore(best.score)) {
+    return null
+  }
+  return {
+    best: { score: best.score, stars: best.stars },
+    attempts,
+    cleared,
+  }
+}
+
 function toCatalogRow(value: unknown, expectedChapterKey?: string): GameCatalogRow | null {
   if (!isRecord(value)) return null
   const { game_key, chapter_key, template, title_th, description_th } = value
@@ -68,13 +117,21 @@ function toCatalogRow(value: unknown, expectedChapterKey?: string): GameCatalogR
   if (expectedChapterKey !== undefined && chapter_key !== expectedChapterKey) return null
   if (typeof template !== 'string' || !UI_TEMPLATES.has(template)) return null
   if (!isNonBlankString(title_th) || !isNonBlankString(description_th)) return null
-  return {
+  const stats = readCatalogStats(value)
+  if (stats === null) return null
+  const row: GameCatalogRow = {
     game_key,
     chapter_key,
     template: template as GameTemplate,
     title_th,
     description_th,
   }
+  if (stats !== 'absent') {
+    row.best = stats.best
+    row.attempts = stats.attempts
+    row.cleared = stats.cleared
+  }
+  return row
 }
 
 const CATALOG_SCOPE = 'game catalog read'
