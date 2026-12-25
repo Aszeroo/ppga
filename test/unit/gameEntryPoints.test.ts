@@ -348,13 +348,74 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'resultAutoFinishHeartsPassed',
     'resultAutoFinishTime',
     'resultAutoFinishTimePassed',
+    'arcadeRushKicker',
+    'arcadeRushTitle',
+    'arcadeRushTagline',
+    'rulesLabel',
+    'ruleHearts',
+    'ruleTimer',
+    'ruleFever',
+    'trainingCardNote',
+    'highScoreTag',
+    'startHint',
+    'timerSecondsText',
+    'timerLabelChallengeLow',
+    'hurry',
+    'checkLiveTimeout',
+    'feedbackTimeoutTitle',
+    'feedbackTimeoutBody',
+    'timeoutNote',
+    'mascotCheckTimeout',
+    'heartLost',
+    'feverBadge',
+    'feverAria',
+    'feverTitle',
+    'feverDesc',
+    'feverMascot',
+    'feverStart',
+    'feverEnd',
+    'ready',
+    'go',
+    'waveLabel',
+    'themeSlideClinic',
+    'themeChartLab',
+    'themeStageCue',
+    'pressStartAgain',
+    'replayArcade',
+    'replayTraining',
+  ]
+  // Arcade marquee labels that are intentionally English-only stage signifiers.
+  const englishArcade = [
+    'arcadeRushTitle',
+    'arcadeRushKicker',
+    'highScoreTag',
+    'feverBadge',
+    'feverTitle',
+    'ready',
+    'go',
+    'pressStartAgain',
   ]
   for (const key of required) {
     const value = games[key]
     expect(typeof value, `games.${key}`).toBe('string')
-    expect(hasThai(String(value)), `games.${key} is Thai`).toBe(true)
+    if (!englishArcade.includes(key)) {
+      expect(hasThai(String(value)), `games.${key} is Thai`).toBe(true)
+    }
     expect(String(value)).not.toContain('...')
   }
+  // Game-first mode reframe: Arcade Rush (challenge API mode) and Training
+  // (practice API mode), per-mission 15s timer copy, no stale 120s total copy.
+  expect(String(games.modeChallenge)).toContain('Arcade Rush')
+  expect(String(games.modePractice)).toContain('Training')
+  for (const key of ['modeChallengeDesc', 'modeChallengeMeta', 'modePracticeDesc', 'modePracticeMeta', 'intro']) {
+    expect(String(games[key]), `games.${key} no 120s total timer`).not.toContain('120')
+  }
+  expect(String(games.modeChallengeDesc)).toContain('15')
+  expect(String(games.timerLabelChallenge)).toContain('{time}')
+  expect(String(games.timerSecondsText)).toContain('{time}')
+  expect(String(games.checkLiveTimeout)).toContain('{hearts}')
+  expect(String(games.feverDesc)).toContain('{count}')
+  expect(String(games.feverAria)).toContain('{count}')
   // Unused copies were removed; the duplicate games.metadata copy is gone
   // while metadata.pages.game stays the route metadata source.
   expect(games.positionLabel).toBeUndefined()
@@ -600,6 +661,19 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
     '.ppg-game-grade',
     '.ppg-game-sound-toggle',
     '.ppg-game-confetti',
+    '.ppg-game-marquee',
+    '.ppg-game-marquee-title',
+    '.ppg-game-rule-chip',
+    '.ppg-game-timer-ring',
+    '.ppg-game-fever-badge',
+    '.ppg-game-fever',
+    '.ppg-game-fx',
+    '.ppg-game-theme-fx',
+    '.ppg-game-ready',
+    '.ppg-game-wave-tag',
+    '.ppg-game-theme-tag',
+    '.ppg-game-btn-start',
+    '.ppg-game-btn-replay',
     '.ppg-cabinet',
     '.ppg-cabinet-marquee',
     '.ppg-cabinet-screen',
@@ -652,6 +726,12 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toContain('@keyframes ppg-game-mascot-jump')
   expect(block).toContain('@keyframes ppg-game-confetti-fall')
   expect(block).toContain('@keyframes ppg-arcade-screen-glow')
+  expect(block).toContain('@keyframes ppg-game-screen-shake')
+  expect(block).toContain('@keyframes ppg-game-ready-go')
+  expect(block).toContain('@keyframes ppg-game-fever-badge-pulse')
+  expect(block).toContain('@keyframes ppg-game-theme-spin')
+  expect(block).toContain('@keyframes ppg-game-theme-ecg')
+  expect(block).toContain("@media (min-width: 720px)")
   expect(block).toContain('var(--ppg-')
   expect(block).toMatch(/@media \(min-width: 700px\)/)
   expect(block).toMatch(/@media \(max-width: 480px\)/)
@@ -711,6 +791,14 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(reducedBlock).toMatch(/\.ppg-game-confetti\s*\{[^}]*display:\s*none/)
   expect(reducedBlock).toContain('.ppg-game-mascot .ppg-game-mascot-img')
   expect(reducedBlock).toContain('.ppg-game-sound-toggle')
+  expect(reducedBlock).toContain('.ppg-game-fx')
+  expect(reducedBlock).toContain('.ppg-game-fever-particles')
+  expect(reducedBlock).toContain('.ppg-game-ready')
+  expect(reducedBlock).toMatch(/\.ppg-game-fx,\s*\.ppg-game-fever-particles,\s*\.ppg-game-ready\s*\{[^}]*display:\s*none/)
+  expect(reducedBlock).toMatch(/\.ppg-game-round\[data-ppg-game-shake='true'\]/)
+  expect(forcedBlock).toContain('.ppg-game-marquee')
+  expect(forcedBlock).toContain('.ppg-game-fever-badge')
+  expect(forcedBlock).toContain('.ppg-game-theme-fx')
   expect(reducedBlock).toContain('.ppg-game-stage-object[data-ppg-stage-effect]')
   expect(reducedBlock).toMatch(/\.ppg-game-chart-line\s*\{[^}]*stroke-dashoffset:\s*0/)
   expect(reducedBlock).toContain('.ppg-cabinet-screen::before')
@@ -726,4 +814,7 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(printBlock).toMatch(/\.ppg-game-stage-preview-hint\s*\{[^}]*color:\s*var\(--ppg-muted\)/)
   expect(printBlock).toContain('.ppg-cabinet-screen')
   expect(printBlock).toMatch(/\.ppg-cabinet-marquee,\s*\.ppg-cabinet-screen\s*\{[^}]*background-color:\s*var\(--ppg-bg-surface\)/)
+  expect(printBlock).toContain('.ppg-game-theme-fx')
+  expect(printBlock).toContain('.ppg-game-ready')
+  expect(printBlock).toContain('.ppg-game-marquee')
 })

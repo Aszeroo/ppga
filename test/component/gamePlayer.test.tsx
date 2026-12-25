@@ -365,10 +365,8 @@ function renderPlayer(start: GameStartOk) {
   )
 }
 
-function clickStart(container: HTMLElement, mode?: 'practice' | 'challenge') {
-  if (mode === 'challenge') {
-    fireEvent.click(container.querySelector('[data-ppg-game-mode-option="challenge"]')!)
-  }
+function clickStart(container: HTMLElement, mode: 'practice' | 'challenge' = 'practice') {
+  fireEvent.click(container.querySelector(`[data-ppg-game-mode-option="${mode}"]`)!)
   fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
 }
 
@@ -417,26 +415,48 @@ async function waitForPhase(container: HTMLElement, phase: string) {
   })
 }
 
-test('intro shows mascot, mode selector, best state and starts the round in practice with the arcade HUD', () => {
+test('intro shows the Arcade Rush marquee, rules, default mode selector, best state and starts the round with the arcade HUD', () => {
+  const games = thMessages.games as unknown as Record<string, unknown>
   const { container, getByText } = renderPlayer(slideStart())
   expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('intro')
   expect(getByText('Slide Clinic')).toBeTruthy()
   expect(getByText('Find the weak slide')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-game-marquee="true"]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-game-marquee-title="true"]')?.textContent).toBe(
+    games.arcadeRushTitle,
+  )
+  expect(container.querySelector('[data-ppg-game-highscore="true"]')).toBeTruthy()
+  const rules = Array.from(container.querySelectorAll('[data-ppg-game-rule]'))
+  expect(rules.map((rule) => rule.getAttribute('data-ppg-game-rule'))).toEqual([
+    'hearts',
+    'timer',
+    'fever',
+  ])
+  expect(rules[0].textContent).toBe(games.ruleHearts)
+  expect(rules[1].textContent).toBe(games.ruleTimer)
+  expect(rules[2].textContent).toBe(games.ruleFever)
   expect(container.textContent).toContain(tGames.intro as string)
   expect(container.textContent).toContain(tGames.practiceNote as string)
   expect(container.textContent).toContain(fill(tGames.rewardNote as string, { xp: '10', cap: '50' }))
   expect(container.textContent).toContain(fill(tGames.dailyProgress, { daily: '0', cap: '50' }))
   expect(container.textContent).toContain(tGames.notPlayedYet as string)
+  expect(container.textContent).toContain(String(games.trainingCardNote))
   expect(container.querySelector('[data-ppg-game-back-arcade="true"]')?.getAttribute('href')).toBe('/arcade')
   expect(container.querySelector('[data-ppg-game-back-arcade="true"]')?.textContent).toBe(
     String(tGames.backToArcade),
   )
 
-  // Mascot + mode selector (practice selected by default).
+  // Mascot + mode selector (Arcade Rush selected by default, Training secondary).
   expect(container.querySelector('[data-ppg-mascot-mood]')?.getAttribute('data-ppg-mascot-mood')).toBe('idle')
   expect(container.querySelector('[data-ppg-mascot-bubble]')?.textContent).toBe(tGames.mascotIntro)
-  expect(container.querySelector('[data-ppg-game-mode-option="practice"]')?.getAttribute('aria-checked')).toBe('true')
-  expect(container.querySelector('[data-ppg-game-mode-option="challenge"]')?.getAttribute('aria-checked')).toBe('false')
+  expect(container.querySelector('[data-ppg-game-mode-option="challenge"]')?.getAttribute('aria-checked')).toBe('true')
+  expect(container.querySelector('[data-ppg-game-mode-option="practice"]')?.getAttribute('aria-checked')).toBe('false')
+  expect(container.querySelector('[data-ppg-game-mode-card="challenge"]')?.className).toContain(
+    'ppg-game-mode-card--rush',
+  )
+  expect(container.querySelector('[data-ppg-game-mode-card="practice"]')?.className).toContain(
+    'ppg-game-mode-card--training',
+  )
   const sound = container.querySelector<HTMLButtonElement>('[data-ppg-game-sound-toggle]')!
   expect(sound.getAttribute('aria-pressed')).toBe('true')
   expect(sound.getAttribute('data-ppg-game-sound-muted')).toBe('false')
@@ -444,9 +464,14 @@ test('intro shows mascot, mode selector, best state and starts the round in prac
   expect(sound.textContent).toContain(tGames.soundOnShort)
   expect(container.querySelector('[data-ppg-game-hud]')).toBeNull()
 
+  fireEvent.click(container.querySelector('[data-ppg-game-mode-option="practice"]')!)
+  expect(container.querySelector('[data-ppg-game-mode-option="challenge"]')?.getAttribute('aria-checked')).toBe('false')
+  expect(container.querySelector('[data-ppg-game-mode-option="practice"]')?.getAttribute('aria-checked')).toBe('true')
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
+    fill(tGames.modeSelectedLive, { mode: tGames.modePractice }),
+  )
   fireEvent.click(container.querySelector('[data-ppg-game-mode-option="challenge"]')!)
   expect(container.querySelector('[data-ppg-game-mode-option="challenge"]')?.getAttribute('aria-checked')).toBe('true')
-  expect(container.querySelector('[data-ppg-game-mode-option="practice"]')?.getAttribute('aria-checked')).toBe('false')
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
     fill(tGames.modeSelectedLive, { mode: tGames.modeChallenge }),
   )
@@ -454,6 +479,7 @@ test('intro shows mascot, mode selector, best state and starts the round in prac
 
   const startButton = container.querySelector<HTMLButtonElement>('[data-ppg-game-start]')
   expect(startButton?.textContent).toBe(tGames.start as string)
+  expect(startButton?.getAttribute('data-ppg-game-start-mode')).toBe('practice')
   fireEvent.click(startButton!)
 
   expect(container.querySelector('[data-ppg-game-player]')?.getAttribute('data-ppg-game-phase')).toBe('round')

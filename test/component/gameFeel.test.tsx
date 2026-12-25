@@ -245,7 +245,18 @@ describe('useGameSound', () => {
   })
 
   test('plays every sound name without throwing and survives missing or broken audio', () => {
-    const names: GameSoundName[] = ['correct', 'wrong', 'click', 'win', 'lose', 'coin']
+    const names: GameSoundName[] = [
+      'correct',
+      'wrong',
+      'click',
+      'win',
+      'lose',
+      'coin',
+      'timeout',
+      'hurt',
+      'fever',
+      'hurry',
+    ]
     // Missing AudioContext: silent no-op.
     const silent = renderHook(() => useGameSound())
     for (const name of names) {
@@ -279,6 +290,42 @@ describe('useGameSound', () => {
     act(() => broken.result.current.toggleMute())
     expect(broken.result.current.muted).toBe(true)
     broken.unmount()
+  })
+
+  test('Arcade Rush cues schedule distinct timeout, hurt, fever and hurry tones and respect mute', () => {
+    installAudioContext()
+    const { result } = renderHook(() => useGameSound())
+    const context = () => FakeAudioContext.instances[0]
+    const playAndCapture = (name: GameSoundName) => {
+      const before = context() ? context().oscillators.length : 0
+      act(() => {
+        result.current.play(name)
+      })
+      return context().oscillators.slice(before)
+    }
+
+    const timeout = playAndCapture('timeout')
+    expect(timeout.length).toBeGreaterThan(0)
+    expect(timeout[timeout.length - 1].frequency.value).toBe(220)
+    const hurt = playAndCapture('hurt')
+    expect(hurt.length).toBeGreaterThan(0)
+    expect(hurt[hurt.length - 1].frequency.value).toBe(130.81)
+    const fever = playAndCapture('fever')
+    expect(fever.length).toBeGreaterThan(0)
+    expect(fever[fever.length - 1].frequency.value).toBe(1318.51)
+    const hurry = playAndCapture('hurry')
+    expect(hurry.length).toBeGreaterThan(0)
+    expect(hurry[hurry.length - 1].frequency.value).toBe(880)
+
+    act(() => result.current.toggleMute())
+    const mutedCount = context().oscillators.length
+    act(() => {
+      result.current.play('timeout')
+      result.current.play('hurt')
+      result.current.play('fever')
+      result.current.play('hurry')
+    })
+    expect(context().oscillators.length).toBe(mutedCount)
   })
 
   test('survives an oscillator that throws mid-tone', () => {

@@ -37,9 +37,15 @@ import {
 
 export type GameStartValidity = 'ok' | 'unsupported' | 'empty' | 'invalid'
 
-/** Challenge mode budget: 120 seconds on the clock and 3 hearts per run. */
-export const GAME_CHALLENGE_SECONDS = 120
+/**
+ * Arcade Rush (API mode `'challenge'`) rules: 15 seconds per mission, 3 hearts
+ * per run, and Combo Fever at a 3-mission streak. Training (`'practice'`) has
+ * no mission clock and keeps going at zero hearts.
+ */
+export const GAME_MISSION_SECONDS = 15
 export const GAME_MAX_HEARTS = 3
+export const GAME_FEVER_MIN_COMBO = 3
+export const GAME_LOW_TIME_SECONDS = 5
 
 /**
  * Re-export the shared grade helper/contract from `lib/games.ts` so existing

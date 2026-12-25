@@ -13,7 +13,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * `ppg-game-sound-muted` (`'1'` = muted); storage access is guarded for
  * private mode / SSR and defaults to sound ON.
  */
-export type GameSoundName = 'correct' | 'wrong' | 'click' | 'win' | 'lose' | 'coin'
+export type GameSoundName =
+  | 'correct'
+  | 'wrong'
+  | 'click'
+  | 'win'
+  | 'lose'
+  | 'coin'
+  | 'timeout'
+  | 'hurt'
+  | 'fever'
+  | 'hurry'
 
 export const GAME_SOUND_STORAGE_KEY = 'ppg-game-sound-muted'
 
@@ -51,6 +61,22 @@ const SOUND_TONES: Record<GameSoundName, Tone[]> = {
     { freq: 987.77, start: 0, duration: 0.06, type: 'square', gain: 0.05 },
     { freq: 1318.51, start: 0.07, duration: 0.14, type: 'square', gain: 0.05 },
   ],
+  timeout: [
+    { freq: 440, start: 0, duration: 0.12, type: 'square', gain: 0.07 },
+    { freq: 330, start: 0.13, duration: 0.14, type: 'square', gain: 0.07 },
+    { freq: 220, start: 0.28, duration: 0.26, type: 'sawtooth', gain: 0.06 },
+  ],
+  hurt: [
+    { freq: 174.61, start: 0, duration: 0.14, type: 'sawtooth', gain: 0.06 },
+    { freq: 130.81, start: 0.1, duration: 0.2, type: 'sawtooth', gain: 0.06 },
+  ],
+  fever: [
+    { freq: 659.25, start: 0, duration: 0.1, type: 'triangle', gain: 0.07 },
+    { freq: 783.99, start: 0.09, duration: 0.1, type: 'triangle', gain: 0.07 },
+    { freq: 987.77, start: 0.18, duration: 0.12, type: 'triangle', gain: 0.08 },
+    { freq: 1318.51, start: 0.3, duration: 0.26, type: 'square', gain: 0.06 },
+  ],
+  hurry: [{ freq: 880, start: 0, duration: 0.07, type: 'square', gain: 0.04 }],
 }
 
 type AudioContextCtor = new () => AudioContext

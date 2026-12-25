@@ -234,10 +234,8 @@ function renderPlayer(start: GameStartOk) {
   )
 }
 
-function clickStart(container: HTMLElement, mode?: 'practice' | 'challenge') {
-  if (mode === 'challenge') {
-    fireEvent.click(container.querySelector('[data-ppg-game-mode-option="challenge"]')!)
-  }
+function clickStart(container: HTMLElement, mode: 'practice' | 'challenge' = 'practice') {
+  fireEvent.click(container.querySelector(`[data-ppg-game-mode-option="${mode}"]`)!)
   fireEvent.click(container.querySelector('[data-ppg-game-start]')!)
 }
 
@@ -453,12 +451,19 @@ test('practice timer counts elapsed time forward and never auto-finishes', () =>
   expect(timer()?.textContent).toContain('00:00')
   expect(timer()?.getAttribute('aria-label')).toBe(fill(text('timerLabelPractice'), { time: '00:00' }))
 
+  expect(timer()?.getAttribute('data-ppg-game-timer-low')).toBeNull()
+  expect(timer()?.getAttribute('data-ppg-game-hurry')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-timer-ring]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-hurry-label]')).toBeNull()
+
   act(() => {
     vi.advanceTimersByTime(5000)
   })
   expect(timer()?.getAttribute('data-ppg-game-timer')).toBe('5')
   expect(timer()?.textContent).toContain('00:05')
   expect(timer()?.getAttribute('aria-label')).toBe(fill(text('timerLabelPractice'), { time: '00:05' }))
+  expect(timer()?.getAttribute('data-ppg-game-timer-low')).toBeNull()
+  expect(timer()?.getAttribute('data-ppg-game-hurry')).toBeNull()
 
   act(() => {
     vi.advanceTimersByTime(56_000)
@@ -466,6 +471,8 @@ test('practice timer counts elapsed time forward and never auto-finishes', () =>
   expect(timer()?.getAttribute('data-ppg-game-timer')).toBe('61')
   expect(timer()?.textContent).toContain('01:01')
   expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
+  expect(container.querySelector('[data-ppg-game-feedback]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-timer-ring]')).toBeNull()
   expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
   expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(0)
 
@@ -477,10 +484,12 @@ test('practice timer counts elapsed time forward and never auto-finishes', () =>
   expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
 })
 
-test('challenge countdown (still running with reduced motion) auto-finishes at 0 with placeholders and keeps checked answers', async () => {
+test('Arcade Rush per-mission timer: low-time danger cue, timeout marks the mission wrong, loses a heart and Next resets the clock', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(2_000_000)
   installReducedMotionPreference()
+  FakeAudioContext.instances = []
+  ;(window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext
   let submitBody: JsonBody | null = null
   const fetchMock = apiMock({
     check: (body) => {
@@ -510,50 +519,104 @@ test('challenge countdown (still running with reduced motion) auto-finishes at 0
   const { container } = renderPlayer(slideStart())
   clickStart(container, 'challenge')
   const timer = () => container.querySelector('[data-ppg-game-timer]')
+  const forge = (seconds: number) => fill(text('timerSecondsText'), { time: seconds })
   expect(timer()?.getAttribute('data-ppg-game-timer-kind')).toBe('challenge')
-  expect(timer()?.getAttribute('data-ppg-game-timer')).toBe('120')
-  expect(timer()?.textContent).toContain('02:00')
-  expect(timer()?.getAttribute('aria-label')).toBe(fill(text('timerLabelChallenge'), { time: '02:00' }))
+  expect(timer()?.getAttribute('data-ppg-game-timer')).toBe('15')
+  expect(timer()?.textContent).toContain(forge(15))
+  expect(timer()?.getAttribute('data-ppg-game-timer-low')).toBeNull()
+  expect(timer()?.querySelector('[data-ppg-game-timer-ring="true"]')).toBeTruthy()
+  expect(timer()?.getAttribute('aria-label')).toBe(
+    fill(text('timerLabelChallenge'), { time: forge(15) }),
+  )
 
   act(() => {
     vi.advanceTimersByTime(1000)
   })
-  expect(timer()?.getAttribute('data-ppg-game-timer')).toBe('119')
-  expect(timer()?.textContent).toContain('01:59')
+  expect(timer()?.getAttribute('data-ppg-game-timer')).toBe('14')
+  expect(timer()?.textContent).toContain(forge(14))
 
-  // Check mission 1 correctly before the clock runs out.
+  // Check mission 1 correctly before the clock runs out: the clock pauses on feedback.
   slideAssign(container, 'b', 'z1')
   slideAssign(container, 'a', 'z2')
   clickCheck(container)
   await settleMicrotasks()
   expect(container.querySelector('[data-ppg-game-feedback]')?.getAttribute('data-ppg-game-feedback-correct')).toBe('true')
   expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(1)
-
-  // Remaining 119 seconds: timeout auto-finishes the run.
   act(() => {
-    vi.advanceTimersByTime(119_000)
+    vi.advanceTimersByTime(5000)
   })
+  expect(timer()?.getAttribute('data-ppg-game-timer')).toBe('14')
+
+  // Next mission resets the per-mission clock to 15.
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('2')
+  expect(timer()?.getAttribute('data-ppg-game-timer')).toBe('15')
+  expect(timer()?.getAttribute('data-ppg-game-timer-low')).toBeNull()
+
+  // Five seconds left: danger state + visible hurry copy + one hurry sound cue.
+  const oscillatorCountAtMissionStart = FakeAudioContext.instances[0].oscillators.length
+  act(() => {
+    vi.advanceTimersByTime(10_000)
+  })
+  expect(timer()?.getAttribute('data-ppg-game-timer')).toBe('5')
+  expect(timer()?.getAttribute('data-ppg-game-timer-low')).toBe('true')
+  expect(timer()?.getAttribute('data-ppg-game-hurry')).toBe('true')
+  expect(timer()?.getAttribute('aria-label')).toBe(
+    fill(text('timerLabelChallengeLow'), { time: forge(5) }),
+  )
+  expect(container.querySelector('[data-ppg-game-hurry-label="true"]')?.textContent).toBe(text('hurry'))
+  expect(FakeAudioContext.instances[0].oscillators.length).toBeGreaterThan(oscillatorCountAtMissionStart)
+
+  // Timer reaches zero: no check was made, so the mission times out as wrong.
+  act(() => {
+    vi.advanceTimersByTime(5_000)
+  })
+  await settleMicrotasks()
+  expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(1)
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
+  const feedback = container.querySelector('[data-ppg-game-feedback]')!
+  expect(feedback.getAttribute('data-ppg-game-feedback-correct')).toBe('false')
+  expect(feedback.getAttribute('data-ppg-game-feedback-timeout')).toBe('true')
+  expect(feedback.getAttribute('data-ppg-game-heart-lost')).toBe('true')
+  expect(feedback.querySelector('[data-ppg-mascot-mood="oops"]')).toBeTruthy()
+  expect(feedback.querySelector('[data-ppg-mascot-bubble]')?.textContent).toBe(text('mascotCheckTimeout'))
+  expect(feedback.querySelector('h2')?.textContent).toBe(text('feedbackTimeoutTitle'))
+  expect(feedback.textContent).toContain(text('feedbackTimeoutBody'))
+  expect(feedback.textContent).toContain(text('timeoutNote'))
+  expect(feedback.textContent).toContain(text('heartLost'))
+  expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('2')
+  expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-ppg-game-combo')).toBe('0')
+  expect(container.querySelector('[data-ppg-game-dot="2"]')?.getAttribute('data-ppg-game-dot-state')).toBe('wrong')
+  expect(container.querySelector('[data-ppg-game-score-projection]')?.getAttribute('data-ppg-game-score-projection')).toBe('600')
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
+    fill(text('checkLiveTimeout'), { current: 2, total: 2, hearts: 2 }),
+  )
+  // Screen feedback: timeout shake/flash layer on the round.
+  expect(container.querySelector('[data-ppg-game-player]')?.getAttribute('data-ppg-game-fx')).toBe('timeout')
+  expect(container.querySelector('[data-ppg-game-round]')?.getAttribute('data-ppg-game-shake')).toBe('true')
+  expect(container.querySelector('[data-ppg-game-fx-layer="timeout"]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-game-feedback-next]')?.textContent).toBe(text('feedbackFinish'))
+
+  // Next (finish) submits the timeout placeholder without calling check.
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
   await settleMicrotasks()
   expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
   expect(submitBody).toEqual({
     game_key: 'chapter-04-text-doctor',
     answers: { '1': 'z1=b|z2=a', '2': 'z1=__wrong|z2=__wrong' },
     mode: 'challenge',
-    duration_ms: 120_000,
+    duration_ms: expect.any(Number),
   })
   expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(1)
   expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
-  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe('time')
-  // Hearts/time ran out, but the server marked the run passed: celebrate it.
+  expect(container.querySelector('[data-ppg-game-auto-finish]')).toBeNull()
   expect(container.querySelector('[data-ppg-mascot-mood="win"]')).toBeTruthy()
   expect(container.querySelector('[data-ppg-game-confetti]')).toBeTruthy()
-  expect(container.querySelector('[data-ppg-game-auto-note]')?.textContent).toBe(
-    text('resultAutoFinishTimePassed'),
-  )
   const review2 = container.querySelector('[data-ppg-review-item="2"]')!
   expect(review2.textContent).toContain(text('unknownAnswer'))
   expect(review2.textContent).not.toContain('__wrong')
-  expect(review2.textContent).not.toContain('z1=__wrong')
   const review1 = container.querySelector('[data-ppg-review-item="1"]')!
   expect(review1.textContent).toContain('Tool B')
 })
@@ -1025,8 +1088,9 @@ test('replay resets answers, check state, hearts, combo, timer, result and confe
   expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-ppg-game-combo')).toBe('0')
   expect(container.querySelector('[data-ppg-game-score-projection]')?.getAttribute('data-ppg-game-score-projection')).toBe('0')
   const timer = container.querySelector('[data-ppg-game-timer]')
-  expect(timer?.getAttribute('data-ppg-game-timer')).toBe('120')
-  expect(timer?.textContent).toContain('02:00')
+  expect(timer?.getAttribute('data-ppg-game-timer')).toBe('15')
+  expect(timer?.textContent).toContain(fill(text('timerSecondsText'), { time: 15 }))
+  expect(container.querySelector('[data-ppg-game-fever]')?.getAttribute('data-ppg-game-fever')).toBe('false')
   expect(document.activeElement?.getAttribute('data-ppg-game-question')).toBe('1')
 
   chartAnswer(container, 'column')
@@ -1390,7 +1454,7 @@ test('double submit is blocked while the request is in flight', async () => {
   expect(container.querySelector('[data-ppg-game-score]')?.getAttribute('data-ppg-game-score')).toBe('1000')
 })
 
-test('mode radiogroup has roving tabIndex and Arrow/Home/End keyboard selection', () => {
+test('mode radiogroup has roving tabIndex and Arrow/Home/End keyboard selection with Arcade Rush first by default', () => {
   const { container } = renderPlayer(chartStart())
   const practice = container.querySelector<HTMLButtonElement>(
     '[data-ppg-game-mode-option="practice"]',
@@ -1401,40 +1465,41 @@ test('mode radiogroup has roving tabIndex and Arrow/Home/End keyboard selection'
   const group = container.querySelector<HTMLElement>('[role="radiogroup"]')!
   expect(group.getAttribute('aria-labelledby')).toBe('ppg-game-mode-label')
   expect(group.querySelectorAll('[role="radio"]')).toHaveLength(2)
+  expect(challenge.getAttribute('aria-checked')).toBe('true')
+  expect(challenge.tabIndex).toBe(0)
+  expect(practice.getAttribute('aria-checked')).toBe('false')
+  expect(practice.tabIndex).toBe(-1)
+
+  challenge.focus()
+  fireEvent.keyDown(challenge, { key: 'ArrowRight' })
   expect(practice.getAttribute('aria-checked')).toBe('true')
+  expect(challenge.getAttribute('aria-checked')).toBe('false')
   expect(practice.tabIndex).toBe(0)
   expect(challenge.tabIndex).toBe(-1)
-
-  practice.focus()
-  fireEvent.keyDown(practice, { key: 'ArrowRight' })
-  expect(challenge.getAttribute('aria-checked')).toBe('true')
-  expect(practice.getAttribute('aria-checked')).toBe('false')
-  expect(challenge.tabIndex).toBe(0)
-  expect(practice.tabIndex).toBe(-1)
-  expect(document.activeElement).toBe(challenge)
+  expect(document.activeElement).toBe(practice)
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(text('modeSelectedLive'), { mode: text('modeChallenge') }),
+    fill(text('modeSelectedLive'), { mode: text('modePractice') }),
   )
 
-  fireEvent.keyDown(challenge, { key: 'ArrowLeft' })
-  expect(practice.getAttribute('aria-checked')).toBe('true')
-  expect(document.activeElement).toBe(practice)
-
-  fireEvent.keyDown(practice, { key: 'ArrowDown' })
-  expect(challenge.getAttribute('aria-checked')).toBe('true')
-  fireEvent.keyDown(challenge, { key: 'ArrowUp' })
-  expect(practice.getAttribute('aria-checked')).toBe('true')
-
-  fireEvent.keyDown(practice, { key: 'End' })
+  fireEvent.keyDown(practice, { key: 'ArrowLeft' })
   expect(challenge.getAttribute('aria-checked')).toBe('true')
   expect(document.activeElement).toBe(challenge)
-  fireEvent.keyDown(challenge, { key: 'Home' })
+
+  fireEvent.keyDown(challenge, { key: 'ArrowDown' })
+  expect(practice.getAttribute('aria-checked')).toBe('true')
+  fireEvent.keyDown(practice, { key: 'ArrowUp' })
+  expect(challenge.getAttribute('aria-checked')).toBe('true')
+
+  fireEvent.keyDown(challenge, { key: 'End' })
   expect(practice.getAttribute('aria-checked')).toBe('true')
   expect(document.activeElement).toBe(practice)
+  fireEvent.keyDown(practice, { key: 'Home' })
+  expect(challenge.getAttribute('aria-checked')).toBe('true')
+  expect(document.activeElement).toBe(challenge)
 
   // Non-navigation keys do not change the selection.
-  fireEvent.keyDown(practice, { key: 'a' })
-  expect(practice.getAttribute('aria-checked')).toBe('true')
+  fireEvent.keyDown(challenge, { key: 'a' })
+  expect(challenge.getAttribute('aria-checked')).toBe('true')
 })
 
 test('result replay mode picker defaults to the played mode and replays in the chosen mode', async () => {
@@ -1521,6 +1586,9 @@ test('result replay mode picker defaults to the played mode and replays in the c
   expect(challenge.getAttribute('aria-checked')).toBe('true')
   expect(document.activeElement).toBe(challenge)
   fireEvent.keyDown(challenge, { key: 'Home' })
+  expect(challenge.getAttribute('aria-checked')).toBe('true')
+  expect(document.activeElement).toBe(challenge)
+  fireEvent.keyDown(challenge, { key: 'ArrowLeft' })
   expect(practice.getAttribute('aria-checked')).toBe('true')
   expect(document.activeElement).toBe(practice)
 
@@ -1547,7 +1615,7 @@ test('result replay mode picker defaults to the played mode and replays in the c
   expect(bodies[1].mode).toBe('practice')
 })
 
-test('auto-finish announces auto-finish + submitting once, and a failed auto-finish submit retries with the same checked answers', async () => {
+test('Arcade Rush heartbreak by timeout auto-finishes with placeholders, announces once and retries with the same answers', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(3_000_000)
   let resolveFirst: (value: unknown) => void = () => undefined
@@ -1564,26 +1632,35 @@ test('auto-finish announces auto-finish + submitting once, and a failed auto-fin
     accuracy: 0,
     stars: 1,
     correct_count: 0,
-    total_items: 2,
+    total_items: 4,
     longest_streak: 0,
     passed: false,
-    feedback: [
-      { order_index: 1, correct: false, correct_answer: 'z1=b|z2=a', explanation_th: 'Explanation 1' },
-      { order_index: 2, correct: false, correct_answer: 'z1=e|z2=d', explanation_th: 'Explanation 2' },
-    ],
+    feedback: [1, 2, 3, 4].map((order_index) => ({
+      order_index,
+      correct: false,
+      correct_answer: order_index === 1 ? 'z1=b|z2=a' : 'z1=e|z2=d',
+      explanation_th: `Explanation ${order_index}`,
+    })),
     best: { score: 550, stars: 1, is_personal_best: true },
     reward: { xp_awarded: 0, daily_xp: 10, daily_cap: 50, reason: 'not_cleared' },
   }
   let submitCount = 0
   const fetchMock = apiMock({
-    check: () => checkOk('z1=b|z2=a', true, 'Because B and A are right'),
+    check: (body) => {
+      const order = Number(body.order_index)
+      return checkOk('z1=b|z2=a', order === 1, `Explanation ${order}`)
+    },
     submit: () => {
       submitCount += 1
       return submitCount === 1 ? firstPending : secondPending
     },
   })
-  const { container } = renderPlayer(slideStart())
+  const { container } = renderPlayer(
+    slideStart({ items: [slideItem(1), slideItem(2), slideItem(3), slideItem(4)] }),
+  )
   clickStart(container, 'challenge')
+
+  // Mission 1 correct (hearts stay 3).
   slideAssign(container, 'b', 'z1')
   slideAssign(container, 'a', 'z2')
   clickCheck(container)
@@ -1591,21 +1668,52 @@ test('auto-finish announces auto-finish + submitting once, and a failed auto-fin
   expect(container.querySelector('[data-ppg-game-feedback]')?.getAttribute('data-ppg-game-feedback-correct')).toBe(
     'true',
   )
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('2')
 
+  // Missions 2 and 3 wrong: hearts drop to 1, the run continues.
+  for (const order of [2, 3]) {
+    slideAssign(container, 'c', 'z1')
+    slideAssign(container, 'd', 'z2')
+    clickCheck(container)
+    await settleMicrotasks()
+    expect(container.querySelector('[data-ppg-game-feedback]')?.getAttribute('data-ppg-game-feedback-correct')).toBe(
+      'false',
+    )
+    expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe(
+      String(4 - order),
+    )
+    fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+    await settleMicrotasks()
+  }
+  expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('4')
+  expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('1')
+
+  // Mission 4 times out unreached: the last heart drains and the run auto-finishes.
   act(() => {
-    vi.advanceTimersByTime(120_000)
+    vi.advanceTimersByTime(15_000)
   })
   await settleMicrotasks()
+  expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(3)
   expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
-  const expectedLive = `${text('autoFinishTime')} ${text('submitting')}`
+  const expectedLive = `${text('autoFinishHearts')} ${text('submitting')}`
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(expectedLive)
-  const expectedAnswers = { '1': 'z1=b|z2=a', '2': 'z1=__wrong|z2=__wrong' }
+  const expectedAnswers = {
+    '1': 'z1=b|z2=a',
+    '2': 'z1=c|z2=d',
+    '3': 'z1=c|z2=d',
+    '4': 'z1=__wrong|z2=__wrong',
+  }
   expect(callBody(callsFor(fetchMock, '/api/games/submit')[0])).toEqual({
     game_key: 'chapter-04-text-doctor',
     answers: expectedAnswers,
     mode: 'challenge',
-    duration_ms: 120_000,
+    duration_ms: 15_000,
   })
+  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe(
+    'hearts',
+  )
 
   // First submit fails with a Thai not-configured error; retry keeps the run.
   resolveFirst({
@@ -1627,19 +1735,24 @@ test('auto-finish announces auto-finish + submitting once, and a failed auto-fin
     game_key: 'chapter-04-text-doctor',
     answers: expectedAnswers,
     mode: 'challenge',
-    duration_ms: 120_000,
+    duration_ms: 15_000,
   })
 
   resolveSecond({ ok: true, status: 200, json: async () => failedSlideResult })
   await settleMicrotasks()
   expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
-  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe('time')
-  expect(container.querySelector('[data-ppg-game-auto-note]')?.textContent).toBe(text('resultAutoFinishTime'))
+  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe(
+    'hearts',
+  )
+  expect(container.querySelector('[data-ppg-game-auto-note]')?.textContent).toBe(text('resultAutoFinishHearts'))
   expect(container.querySelector('[data-ppg-mascot-mood="lose"]')).toBeTruthy()
   expect(container.querySelector('[data-ppg-game-confetti]')).toBeNull()
+  const review4 = container.querySelector('[data-ppg-review-item="4"]')!
+  expect(review4.textContent).toContain(text('unknownAnswer'))
+  expect(review4.textContent).not.toContain('__wrong')
 })
 
-test('timeout while a check is in flight defers auto-finish until the check resolves and keeps the checked answer', async () => {
+test('timer expiry while a check is in flight waits for the check; a correct result is kept and the next mission resets the clock', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(5_000_000)
   let resolveCheck: (value: unknown) => void = () => undefined
@@ -1676,14 +1789,17 @@ test('timeout while a check is in flight defers auto-finish until the check reso
   clickCheck(container)
   expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(1)
 
-  // The 120s tick fires while the check is still pending: no premature submit.
+  // The 15s mission tick fires while the check is still pending: no premature
+  // timeout or submit, and no timeout feedback yet.
   act(() => {
-    vi.advanceTimersByTime(120_000)
+    vi.advanceTimersByTime(15_000)
   })
   await settleMicrotasks()
   expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
+  expect(container.querySelector('[data-ppg-game-feedback]')).toBeNull()
   expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
 
+  // The in-flight check resolves correct: its server result stays authoritative.
   resolveCheck({
     ok: true,
     status: 200,
@@ -1695,24 +1811,44 @@ test('timeout while a check is in flight defers auto-finish until the check reso
     }),
   })
   await settleMicrotasks()
-  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
+  const feedback = container.querySelector('[data-ppg-game-feedback]')!
+  expect(feedback.getAttribute('data-ppg-game-feedback-correct')).toBe('true')
+  expect(feedback.getAttribute('data-ppg-game-feedback-timeout')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('3')
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
+  expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(1)
+
+  // Next mission resets the clock; letting mission 2 expire times it out.
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('2')
+  expect(container.querySelector('[data-ppg-game-timer]')?.getAttribute('data-ppg-game-timer')).toBe('15')
+  act(() => {
+    vi.advanceTimersByTime(15_000)
+  })
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-feedback]')?.getAttribute('data-ppg-game-feedback-timeout')).toBe(
+    'true',
+  )
+  expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('2')
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
   expect(submitBody).toEqual({
     game_key: 'chapter-04-text-doctor',
     answers: { '1': 'z1=b|z2=a', '2': 'z1=__wrong|z2=__wrong' },
     mode: 'challenge',
-    duration_ms: 120_000,
+    duration_ms: 30_000,
   })
-  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
-  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe('time')
-  expect(container.querySelector('[data-ppg-game-auto-note]')?.textContent).toBe(
-    text('resultAutoFinishTimePassed'),
-  )
+  expect(container.querySelector('[data-ppg-game-auto-finish]')).toBeNull()
   expect(container.querySelector('[data-ppg-mascot-mood="win"]')).toBeTruthy()
   const review1 = container.querySelector('[data-ppg-review-item="1"]')!
   expect(review1.textContent).toContain('Tool B')
+  const review2 = container.querySelector('[data-ppg-review-item="2"]')!
+  expect(review2.textContent).toContain(text('unknownAnswer'))
 })
 
-test('a check resolving on the expiry tick is kept before auto-finish submits placeholders', async () => {
+test('a wrong check resolving on the expiry tick is kept; the next mission times out separately', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(6_000_000)
   let resolveCheck: (value: unknown) => void = () => undefined
@@ -1732,7 +1868,7 @@ test('a check resolving on the expiry tick is kept before auto-finish submits pl
         longest_streak: 0,
         passed: false,
         feedback: [
-          { order_index: 1, correct: false, correct_answer: 'z1=b|z2=a', explanation_th: 'Explanation 1' },
+          { order_index: 1, correct: false, correct_answer: 'z1=e|z2=d', explanation_th: 'Explanation 1' },
           { order_index: 2, correct: false, correct_answer: 'z1=e|z2=d', explanation_th: 'Explanation 2' },
         ],
         best: { score: 200, stars: 1, is_personal_best: true },
@@ -1745,12 +1881,14 @@ test('a check resolving on the expiry tick is kept before auto-finish submits pl
   slideAssign(container, 'a', 'z2')
   clickCheck(container)
   act(() => {
-    vi.advanceTimersByTime(119_000)
+    vi.advanceTimersByTime(14_000)
   })
   await settleMicrotasks()
   expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
+  expect(container.querySelector('[data-ppg-game-timer]')?.getAttribute('data-ppg-game-timer')).toBe('1')
 
-  // Resolve the check and fire the 120s tick together: the answer must survive.
+  // Resolve the check wrong and fire the 15s tick together: the checked answer
+  // must survive (no second timeout heart loss for the same mission).
   act(() => {
     resolveCheck({
       ok: true,
@@ -1765,13 +1903,73 @@ test('a check resolving on the expiry tick is kept before auto-finish submits pl
     vi.advanceTimersByTime(1_000)
   })
   await settleMicrotasks()
-  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
+  const feedback = container.querySelector('[data-ppg-game-feedback]')!
+  expect(feedback.getAttribute('data-ppg-game-feedback-correct')).toBe('false')
+  expect(feedback.getAttribute('data-ppg-game-feedback-timeout')).toBeNull()
+  expect(feedback.textContent).toContain('Because E and D are right')
+  expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('2')
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
+  expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(1)
+
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('2')
+  act(() => {
+    vi.advanceTimersByTime(15_000)
+  })
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-feedback]')?.getAttribute('data-ppg-game-feedback-timeout')).toBe(
+    'true',
+  )
+  expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('1')
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
   expect(callBody(callsFor(fetchMock, '/api/games/submit')[0]).answers).toEqual({
     '1': 'z1=b|z2=a',
     '2': 'z1=__wrong|z2=__wrong',
   })
-  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
-  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe('time')
+  expect(container.querySelector('[data-ppg-game-auto-finish]')).toBeNull()
+  const review1 = container.querySelector('[data-ppg-review-item="1"]')!
+  expect(review1.textContent).toContain('Tool B')
+  expect(review1.textContent).toContain('Tool E')
+  expect(review1.textContent).not.toContain('z1=b')
+})
+
+test('a check failing after the mission clock expired falls through to the timeout instead of a retry dead end', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(7_000_000)
+  let rejectCheck: (reason?: unknown) => void = () => undefined
+  const pendingCheck = new Promise((_, reject) => {
+    rejectCheck = reject
+  })
+  const fetchMock = apiMock({
+    check: () => pendingCheck,
+    submit: () => ({} as never),
+  })
+  const { container } = renderPlayer(slideStart())
+  clickStart(container, 'challenge')
+  slideAssign(container, 'b', 'z1')
+  slideAssign(container, 'a', 'z2')
+  clickCheck(container)
+  act(() => {
+    vi.advanceTimersByTime(15_000)
+  })
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-feedback]')).toBeNull()
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
+
+  rejectCheck(new Error('socket hang up'))
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-error]')).toBeNull()
+  const feedback = container.querySelector('[data-ppg-game-feedback]')!
+  expect(feedback.getAttribute('data-ppg-game-feedback-timeout')).toBe('true')
+  expect(feedback.getAttribute('data-ppg-game-feedback-correct')).toBe('false')
+  expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('2')
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
+    fill(text('checkLiveTimeout'), { current: 1, total: 2, hearts: 2 }),
+  )
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
 })
 
 test('a check response resolving after unmount is ignored and creates no audio', async () => {
@@ -1860,6 +2058,243 @@ test('a submit response resolving after unmount is ignored and creates no audio'
   await settleMicrotasks()
   expect(FakeAudioContext.instances).toHaveLength(1)
   expect(FakeAudioContext.instances[0].oscillators.length).toBe(baseline)
+})
+
+test('per-template themed screens expose theme attrs, theme labels and READY/GO wave presentation', () => {
+  const cases: Array<{ start: GameStartOk; template: string; themeKey: string }> = [
+    { start: slideStart(), template: 'slide_clinic', themeKey: 'themeSlideClinic' },
+    { start: chartStart(), template: 'chart_lab', themeKey: 'themeChartLab' },
+    { start: stageStart(), template: 'stage_cue', themeKey: 'themeStageCue' },
+  ]
+  for (const entry of cases) {
+    const { container, unmount } = renderPlayer(entry.start)
+    expect(container.querySelector('[data-ppg-game-player]')?.getAttribute('data-ppg-game-theme')).toBe(
+      entry.template,
+    )
+    expect(container.querySelector('[data-ppg-game-template]')?.getAttribute('data-ppg-game-template')).toBe(
+      entry.template,
+    )
+    clickStart(container, 'practice')
+    const round = container.querySelector('[data-ppg-game-round]')
+    expect(round?.getAttribute('data-ppg-game-theme')).toBe(entry.template)
+    expect(round?.getAttribute('data-ppg-game-fever')).toBe('false')
+    expect(round?.getAttribute('data-ppg-game-fx')).toBeNull()
+    expect(round?.getAttribute('data-ppg-game-shake')).toBeNull()
+    expect(
+      container.querySelector('[data-ppg-game-theme-fx]')?.getAttribute('data-ppg-game-theme-fx'),
+    ).toBe(entry.template)
+    expect(container.querySelector('[data-ppg-game-theme-tag]')?.getAttribute('data-ppg-game-theme-tag')).toBe(
+      entry.template,
+    )
+    expect(container.querySelector('[data-ppg-game-theme-tag]')?.textContent).toBe(text(entry.themeKey))
+    expect(container.querySelector('[data-ppg-game-mission]')?.getAttribute('data-ppg-game-wave')).toBe('1')
+    expect(container.querySelector('[data-ppg-game-wave-tag]')?.textContent).toBe(
+      fill(text('waveLabel'), { current: 1 }),
+    )
+    const ready = container.querySelector('[data-ppg-game-ready="true"]')
+    expect(ready).toBeTruthy()
+    expect(ready?.textContent).toContain(text('ready'))
+    expect(ready?.textContent).toContain(text('go'))
+    unmount()
+  }
+})
+
+test('Arcade Rush Combo Fever turns on at a 3-mission streak, drives the HUD/mascot/fx, and resets with hurt feedback when the combo breaks', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(8_000_000)
+  FakeAudioContext.instances = []
+  ;(window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext
+  const fetchMock = apiMock({
+    check: (body) => {
+      const order = Number(body.order_index)
+      return checkOk('type=pie|elements=legend', order <= 3, `Explanation ${order}`)
+    },
+    submit: () => ({} as never),
+  })
+  const { container } = renderPlayer(chartStart({ items: [chartItem(1), chartItem(2), chartItem(3), chartItem(4)] }))
+  clickStart(container, 'challenge')
+  const root = () => container.querySelector('[data-ppg-game-player]')!
+  const hud = () => container.querySelector('[data-ppg-game-hud]')!
+  const runCorrect = async (order: number) => {
+    chartAnswer(container, 'column')
+    clickCheck(container)
+    await settleMicrotasks()
+    expect(container.querySelector('[data-ppg-game-feedback]')?.getAttribute('data-ppg-game-feedback-correct')).toBe(
+      'true',
+    )
+    expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-ppg-game-combo')).toBe(String(order))
+  }
+
+  await runCorrect(1)
+  expect(root().getAttribute('data-ppg-game-fx')).toBe('correct')
+  expect(container.querySelector('[data-ppg-game-round]')?.getAttribute('data-ppg-game-fx')).toBe('correct')
+  expect(container.querySelector('[data-ppg-game-round]')?.getAttribute('data-ppg-game-shake')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-fx-layer="correct"]')).toBeTruthy()
+  expect(container.querySelectorAll('.ppg-game-spark')).toHaveLength(10)
+  expect(container.querySelector('[data-ppg-game-fever]')?.getAttribute('data-ppg-game-fever')).toBe('false')
+  expect(container.querySelector('[data-ppg-game-fever-badge]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-fever-banner]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
+    fill(text('checkLiveCorrect'), { current: 1, total: 4, combo: 1 }),
+  )
+
+  // Advancing clears the previous screen feedback and resets the mission wave.
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('2')
+  expect(root().getAttribute('data-ppg-game-fx')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-fx-layer]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-mission]')?.getAttribute('data-ppg-game-wave')).toBe('2')
+
+  await runCorrect(2)
+  expect(container.querySelector('[data-ppg-game-fever]')?.getAttribute('data-ppg-game-fever')).toBe('false')
+  expect(container.querySelector('[data-ppg-game-fever-badge]')).toBeNull()
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('3')
+
+  // Third correct in a row: FEVER.
+  await runCorrect(3)
+  expect(root().getAttribute('data-ppg-game-fever')).toBe('true')
+  expect(hud().getAttribute('data-ppg-game-fever')).toBe('true')
+  expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-ppg-game-combo-fever')).toBe('true')
+  expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('aria-label')).toBe(
+    fill(text('comboAria'), { count: 3 }),
+  )
+  const badge = container.querySelector('[data-ppg-game-fever-badge="true"]')
+  expect(badge).toBeTruthy()
+  expect(badge?.textContent).toBe(text('feverBadge'))
+  expect(badge?.getAttribute('aria-label')).toBe(fill(text('feverAria'), { count: 3 }))
+  const banner = container.querySelector('[data-ppg-game-fever-banner="true"]')
+  expect(banner).toBeTruthy()
+  expect(banner?.textContent).toContain(text('feverTitle'))
+  expect(banner?.textContent).toContain(fill(text('feverDesc'), { count: 3 }))
+  expect(banner?.querySelector('[data-ppg-mascot-mood="happy"]')).toBeTruthy()
+  expect(banner?.querySelector('[data-ppg-mascot-bubble]')?.textContent).toBe(text('feverMascot'))
+  expect(container.querySelectorAll('.ppg-game-fever-spark')).toHaveLength(10)
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
+    `${fill(text('checkLiveCorrect'), { current: 3, total: 4, combo: 3 })} ${text('feverStart')}`,
+  )
+  // Fever sound is the last cue after the correct chime (ends at 1318.51Hz).
+  const feverOscillators = FakeAudioContext.instances[0].oscillators
+  expect(feverOscillators[feverOscillators.length - 1]?.frequency.value).toBe(1318.51)
+  fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-question]')?.getAttribute('data-ppg-game-question')).toBe('4')
+  // Fever persists into the next mission until the combo breaks.
+  expect(container.querySelector('[data-ppg-game-fever-badge="true"]')).toBeTruthy()
+
+  // Fourth wrong: combo resets, fever ends, screen shakes, a heart is lost.
+  chartAnswer(container, 'line')
+  clickCheck(container)
+  await settleMicrotasks()
+  const feedback = container.querySelector('[data-ppg-game-feedback]')!
+  expect(feedback.getAttribute('data-ppg-game-feedback-correct')).toBe('false')
+  expect(feedback.getAttribute('data-ppg-game-heart-lost')).toBe('true')
+  expect(feedback.textContent).toContain(text('heartLost'))
+  expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-ppg-game-combo')).toBe('0')
+  expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-ppg-game-combo-fever')).toBe('false')
+  expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('2')
+  expect(root().getAttribute('data-ppg-game-fever')).toBe('false')
+  expect(hud().getAttribute('data-ppg-game-fever')).toBe('false')
+  expect(container.querySelector('[data-ppg-game-fever-badge]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-fever-banner]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-fever-spark]')).toBeNull()
+  expect(root().getAttribute('data-ppg-game-fx')).toBe('wrong')
+  expect(container.querySelector('[data-ppg-game-round]')?.getAttribute('data-ppg-game-shake')).toBe('true')
+  expect(container.querySelector('[data-ppg-game-fx-layer="wrong"]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
+    `${fill(text('checkLiveWrong'), { current: 4, total: 4, hearts: 2 })} ${text('feverEnd')}`,
+  )
+  // Wrong buzzer then the hurt tone (130.81Hz) played for the lost heart.
+  const wrongOscillators = FakeAudioContext.instances[0].oscillators
+  expect(wrongOscillators[wrongOscillators.length - 1]?.frequency.value).toBe(130.81)
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
+})
+
+test('result arcade replay resets fever/hearts/timer and replaying in Training runs with no mission limit', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(4_000_000)
+  const passedResult: GameSubmitOk = {
+    ok: true,
+    score: 1000,
+    accuracy: 1,
+    stars: 3,
+    correct_count: 3,
+    total_items: 3,
+    longest_streak: 3,
+    passed: true,
+    feedback: [1, 2, 3].map((order_index) => ({
+      order_index,
+      correct: true,
+      correct_answer: 'type=column|elements=',
+      explanation_th: `Explanation ${order_index}`,
+    })),
+    best: { score: 1000, stars: 3, is_personal_best: true },
+    reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+  }
+  const fetchMock = apiMock({
+    check: (body) => checkOk('type=column|elements=', Number(body.order_index) <= 3),
+    submit: () => jsonResponse(passedResult),
+  })
+  const { container } = renderPlayer(
+    chartStart({ items: [chartItem(1), chartItem(2), chartItem(3)] }),
+  )
+  clickStart(container, 'challenge')
+  for (let order = 1; order <= 3; order += 1) {
+    chartAnswer(container, 'column')
+    clickCheck(container)
+    await settleMicrotasks()
+    expect(container.querySelector('[data-ppg-game-feedback]')?.getAttribute('data-ppg-game-feedback-correct')).toBe(
+      'true',
+    )
+    if (order < 3) {
+      fireEvent.click(container.querySelector('[data-ppg-game-feedback-next]')!)
+      await settleMicrotasks()
+    }
+  }
+  expect(container.querySelector('[data-ppg-game-fever-badge="true"]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-game-live]')?.textContent).toContain(text('feverStart'))
+  fireEvent.click(container.querySelector('[data-ppg-game-submit]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  expect(container.querySelector('[data-ppg-game-result-marquee="true"]')?.textContent).toBe(
+    text('pressStartAgain'),
+  )
+  expect(container.querySelector('[data-ppg-game-replay]')?.textContent).toBe(text('replayArcade'))
+  expect(container.querySelector('[data-ppg-game-replay-mode-option="challenge"]')?.getAttribute('aria-checked')).toBe(
+    'true',
+  )
+  expect(container.querySelector('[data-ppg-game-fever]')).toBeNull()
+
+  fireEvent.click(container.querySelector('[data-ppg-game-replay-mode-option="practice"]')!)
+  expect(container.querySelector('[data-ppg-game-replay]')?.textContent).toBe(text('replayTraining'))
+  fireEvent.click(container.querySelector('[data-ppg-game-replay]')!)
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
+  expect(container.querySelector('[data-ppg-game-player]')?.getAttribute('data-ppg-game-mode')).toBe('practice')
+  expect(container.querySelector('[data-ppg-game-round]')?.getAttribute('data-ppg-game-fever')).toBe('false')
+  expect(container.querySelector('[data-ppg-game-fever-badge]')).toBeNull()
+  expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('3')
+  expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-ppg-game-combo')).toBe('0')
+  expect(container.querySelector('[data-ppg-game-fx]')).toBeNull()
+  const timer = container.querySelector('[data-ppg-game-timer]')
+  expect(timer?.getAttribute('data-ppg-game-timer-kind')).toBe('practice')
+  expect(timer?.getAttribute('data-ppg-game-timer')).toBe('0')
+  expect(timer?.querySelector('[data-ppg-game-timer-ring]')).toBeNull()
+
+  // Training keeps counting up well past 15s with no timeout and no extra submit.
+  act(() => {
+    vi.advanceTimersByTime(20_000)
+  })
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
+  expect(container.querySelector('[data-ppg-game-feedback]')).toBeNull()
+  expect(timer?.getAttribute('data-ppg-game-timer')).toBe('20')
+  expect(timer?.textContent).toContain('00:20')
+  expect(timer?.getAttribute('data-ppg-game-timer-low')).toBeNull()
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
+  expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(3)
 })
 
 test('error copy keys stay present for submit errors', () => {
