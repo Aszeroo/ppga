@@ -1,11 +1,15 @@
-# Learning Arcade MVP design (GAME-01, GAME-02, GAME-04 backend)
+# Learning Arcade MVP design (GAME-01, GAME-02, GAME-04)
 
-Status: backend design and data model implemented on `feat/arcade-interactive-backend`,
-with the interactive mini-game redesign after owner feedback. Not deployed.
-Owner sign-off is still pending for D7 (content review), D8 (reward policy), and
-D9 (MVP game scope). Everything below marked provisional is a working default for
-review, not an approved decision. Games are optional practice. They do not change
-Pre-Test, Post-Test, Final Test, Survey, chapter unlocks, or research exports.
+Status: Phase 3 Game Feel upgrade implemented on `phase-3-arcade` (not yet
+deployed). It covers the interactive backend (immediate per-item check RPC,
+per-caller cabinet statistics, check-route throttle, shared result grade
+contract) and the shipped UI (Practice and Challenge modes, game HUD, result
+polish, mascot, sounds, confetti, reduced motion, `/arcade` cabinet lobby,
+dashboard preview, and back-to-arcade links). Owner sign-off is still pending
+for D7 (content review), D8 (reward policy), and D9 (MVP game scope).
+Everything below marked provisional is a working default for review, not an
+approved decision. Games are optional practice. They do not change Pre-Test,
+Post-Test, Final Test, Survey, chapter unlocks, or research exports.
 
 Publication gate (D7): the content migration seeds all three games as
 `publication_state = 'draft'` so applying migrations never exposes unreviewed
@@ -16,15 +20,30 @@ admin step after D7 content review and D8/D9 sign-off.
 Game Feel backend upgrade: additive migration
 `supabase/migrations/20261226000100_arcade_gamefeel.sql` adds the immediate
 per-item check RPC (`ppg_game_check_item`) and per-caller cabinet statistics on
-`ppg_game_catalog`. Local migrations total 56 files. Neither change writes
-attempts or the XP ledger.
+`ppg_game_catalog`. Local migrations total 56 files. The migration itself
+writes neither attempts nor the XP ledger, and the check path
+(`ppg_game_check_item` and `POST /api/games/check`) is read-only: it writes no
+attempt and no ledger row. The check route adds a per-IP fixed-window throttle
+in `lib/gameCheckLimit.ts` so the read-only check cannot be used for rapid
+answer probing; the grade thresholds live in `lib/games.ts` as
+`GAME_GRADE_CONTRACT` and `gameGradeForScore`.
 
 ## Scope and game concepts
 
 The MVP uses three reusable interactive templates across three chapters. Each
-game has six items, one clear skill focus, and a round aimed at 60 to 120 seconds.
-The games stay in practice mode with no timer. Challenge mode is reserved in the
-schema and API but uses the same scoring formula in this MVP.
+game has six items and one clear skill focus. The player chooses one of two
+modes before a round starts:
+
+- Practice: an elapsed count-up timer with no time limit. A wrong check
+  removes a heart from the HUD, but reaching zero hearts does not end a
+  Practice round; the player can keep going at their own pace.
+- Challenge: a 120-second countdown and 3 hearts. A wrong check removes one
+  heart. When hearts reach zero, or when the countdown reaches zero, the round
+  auto-finishes immediately: every unchecked mission is filled with a
+  syntactically valid wrong placeholder answer, and the result is submitted.
+
+Both modes use the same server scoring formula. `duration_ms` is display data
+and never changes score, stars, or rewards.
 
 | Game key | Chapter | Template | Concept | Items |
 |---|---|---|---|---|
@@ -198,8 +217,12 @@ endpoint. The Game Feel upgrade adds an immediate per-item check through
 `POST /api/games/check` (`ppg_game_check_item`) for the HUD. The check is
 read-only and reveals the submitted item's canonical answer and explanation;
 the final score, stars, streak, attempt and reward still come only from
-`ppg_game_submit`. The server validates the per-template answer syntax before
-exact-match comparison with `check_answer_key`:
+`ppg_game_submit`. The check route applies a per-IP fixed-window throttle
+(default 60 checks per 60 seconds) before parsing the body or calling the RPC;
+over-limit calls return 429 `{ "ok": false, "detail": "rate_limited" }` with
+`Retry-After`. The RPC itself stays read-only and unthrottled. The server
+validates the per-template answer syntax before exact-match comparison with
+`check_answer_key`:
 
 - `slide_clinic`: `^z[1-9][0-9]*=[a-z0-9_]+(\|z[1-9][0-9]*=[a-z0-9_]+)*$`
 - `chart_lab`: `^type=[a-z0-9_]+\|elements=([a-z0-9_]+(\+[a-z0-9_]+)*)?$`
@@ -246,6 +269,15 @@ non-negative values), clamps answered to `0..total`, correct to
 gives 1000, 0/6 answered gives 200, 3/6 with a 3-streak gives 600, 5/6 with a
 5-streak gives 867, and 3/6 with a 1-streak gives 567.
 
+The result screen's letter grade uses a shared presentation contract in
+`lib/games.ts`: `GAME_GRADE_CONTRACT = { sMinScore: 900, aMinScore: 800,
+bMinScore: 700 }` and `gameGradeForScore(score)` returns `S` at 900 or above,
+`A` at 800 or above, `B` at 700 or above, otherwise `C`. Non-finite scores fall
+back to `C`; negative scores fall below every threshold and return `C`; 1000 is
+`S`, and values above 1000 stay `S` because the thresholds are the only
+decision. The grade is presentation only and is never submitted, stored, or
+used for stars, pass state, or rewards.
+
 `gameWrongPlaceholderAnswer(template, payload)` builds a syntactically valid
 canonical wrong answer for an unsubmitted item when Challenge mode auto-finishes
 on timeout or heartbreak. It uses the payload's real keys: slide_clinic uses
@@ -279,18 +311,40 @@ XP ledger, with no new currency.
 The ledger event list keeps every existing type and adds `game_clear`.
 
 D8 remains open. Alternatives are game score and badges only, or a separate
-Arcade board. None of those are built in this backend slice. If the owner rejects
-XP rewards, disable the reward branch or set the cap to 0 in a follow-up
-migration; the attempt records and score contract stay unchanged.
+Arcade board. None of those are built. If the owner rejects XP rewards, disable
+the reward branch or set the cap to 0 in a follow-up migration; the attempt
+records and score contract stay unchanged.
 
-Post-submit review shows each item's correct answer and explanation. A learner
-can submit once, read that feedback, then replay and clear for the first-clear
-+10 XP. The current backend keeps this behavior because the reward policy is
-still provisional. If the owner wants to prevent this farming path, the options
-are to withhold answers and explanations until after the XP-bearing attempt is
-settled, or to grant first-clear XP only when the first attempt passes. Changing
-either rule needs an owner D8 decision and a follow-up change to the submit RPC
-and UI.
+Post-submit review shows each item's correct answer and explanation, so a
+learner can submit once, read that feedback, then replay and clear for the
+first-clear +10 XP.
+
+Game Feel adds a second answer-oracle path: `ppg_game_check_item` returns the
+submitted item's canonical answer and Thai explanation, so a learner can check
+each of the six items before submitting and then submit a perfect first attempt
+for the +10 XP clear. The backend keeps this behavior because D8 is still
+provisional. The owner decision on withholding answers until after the
+XP-bearing attempt is settled, granting first-clear XP only when the first
+attempt passes, or removing XP is still pending.
+
+Mitigations shipped with the Game Feel backend:
+
+- `/api/games/check` has a per-IP fixed-window throttle (default 60 checks per
+  60 seconds; `PPGA_GAME_CHECK_MAX_CHECKS` and
+  `PPGA_GAME_CHECK_WINDOW_SECONDS`). Over-limit calls return 429
+  `rate_limited` with `Retry-After`. The limiter lives in process memory, so
+  serverless or multi-instance deployments count per instance; it slows rapid
+  probing while leaving normal play unaffected.
+- A check response reveals only the canonical answer and explanation for the
+  item just submitted. The start payload still carries no answer keys or
+  explanations, and the check writes no attempt or ledger row.
+- These controls do not close the path for a patient learner: six checks fit
+  well inside the default budget, so an owner D8 decision is still required.
+
+Daily cap observation: the cap is 50 XP per learner per Asia/Bangkok day, but
+the three MVP games award at most 3 x 10 = 30 XP per day through first clears.
+The 50 cap is currently unreachable and leaves headroom only if D8 adds more
+games or other game XP events.
 
 ## Availability, publication, and chapter gating
 
@@ -612,17 +666,22 @@ Validation order follows `ppg_game_submit`: caller/gate, game-key format,
 order-index range, answer blank/length/control-character checks, availability
 and published game lookup, item count and template regex, trimmed answer syntax,
 then item lookup and exact-match comparison against `check_answer_key`. The
-answer is trimmed before syntax validation and comparison. The RPC has no
-throttle because it is read-only. It inserts no `ppg_game_attempts` row and no
-`ppg_xp_ledger` row, and it does not change personal best, attempt count, clear
-state or daily XP.
+answer is trimmed before syntax validation and comparison. The RPC itself has no
+throttle because it is read-only; the route applies the per-IP throttle before
+calling it (see `lib/gameCheckLimit.ts` and the route notes below). It inserts no
+`ppg_game_attempts` row and no `ppg_xp_ledger` row, and it does not change
+personal best, attempt count, clear state or daily XP.
 
 ## Library and API surface
 
 `lib/games.ts` (pure, client-safe):
 
-- Template, mode, MVP game key, and reward contract constants
-- `gameStarsForScore`, `gamePassed`, `gameResultBand`
+- Template, mode, MVP game key, reward contract, and
+  `GAME_GRADE_CONTRACT` constants
+- `gameStarsForScore`, `gamePassed`, `gameResultBand`,
+  `gameGradeForScore` (returns `S` at 900+, `A` at 800+, `B` at 700+, else
+  `C`; presentation only; non-finite and negative scores return `C`, 1000 and
+  above return `S`; tested at the 700/800/900 boundaries)
 - `gameScoreForProgress(progress)` HUD score projection matching the server
   formula, with integer half-up rounding and defensive clamping
 - `gameWrongPlaceholderAnswer(template, payload)` syntactic wrong answer for
@@ -639,6 +698,26 @@ state or daily XP.
   `GameCheckResult`, `GameCheckFailureStatus`, `GameCheckRequest`)
 - `gameSlideClinicPayload`, `gameChartLabPayload`, `gameStageCuePayload` payload
   guards replacing the old option/card extractors
+
+`lib/gameCheckLimit.ts` (server only):
+
+- Per-IP fixed-window throttle for `POST /api/games/check`. Defaults:
+  `GAME_CHECK_LIMIT_DEFAULTS = { maxChecks: 60, windowSeconds: 60 }`, overridable
+  with `PPGA_GAME_CHECK_MAX_CHECKS` and `PPGA_GAME_CHECK_WINDOW_SECONDS`
+  (positive integers; invalid values fall back to defaults).
+- `createGameCheckLimiter` wraps the shared `createRateLimiter` with optional
+  injected limits, clock, and store. `consumeGameCheckQuota(limiter, key)` allows
+  the first `maxChecks` calls in a window and denies the next with
+  `retryAfterSeconds`. `gameCheckThrottleKey(clientIp)` scopes the bucket to
+  `games-check:ip:<ip>`.
+- `getGameCheckLimiter()` returns the process-local limiter and rebuilds it when
+  configured limits change; `resetGameCheckLimiter()` clears it for tests/hot
+  reload.
+- Limitation: the default store is a `Map` in the app instance's memory, so a
+  serverless or multi-instance deployment counts per instance. A shared store
+  can be injected into `createRateLimiter` later without changing the route.
+  This is an abuse guard keyed by IP, not a per-learner quota; the submit RPC
+  throttle remains the authoritative attempt/reward limit.
 
 `lib/sup/gameCatalog.ts` (server only, session client):
 
@@ -701,7 +780,14 @@ state or daily XP.
 `app/api/games/check/route.ts`:
 
 - `POST` only, `force-dynamic`
-- Calls `rejectCrossOrigin` first (403 `origin_not_allowed`)
+- Calls `rejectCrossOrigin` first (403 `origin_not_allowed`); rejected foreign
+  Origins do not consume a throttle slot
+- Consumes one slot from the per-IP fixed-window bucket
+  (`PPGA_GAME_CHECK_MAX_CHECKS` / `PPGA_GAME_CHECK_WINDOW_SECONDS`, default 60
+  checks per 60 seconds) before parsing the body or calling the RPC. The first
+  `maxChecks` calls in a window pass; the next returns 429
+  `{ ok: false, detail: "rate_limited" }` with `Retry-After` and `private,
+  no-store`. This covers malformed bodies too and stops before `checkGameItem`
 - Requires `Content-Type: application/json` (parameters such as `charset` are
   allowed); other or missing media types return 415
   `{ ok: false, detail: "unsupported_media_type" }` before parsing
@@ -719,33 +805,60 @@ state or daily XP.
 
 Game submit rate limiting is enforced in the RPC per learner (30 accepted
 attempts per rolling 60 seconds) and mapped to 429; GAME-07 covers remaining
-adversarial pace and abuse checks. The check route is read-only and has no
-attempt/XP writes, so the submit throttle remains the only rate gate. The
+adversarial pace and abuse checks. The check route also has the per-IP throttle
+described above, while the check RPC itself remains read-only with no attempt/XP
+writes. The submit throttle remains the authoritative attempt/reward gate. The
 learner-scoped transaction advisory lock prevents duplicate reward races and
 daily-cap races across games.
 
 ## Accessibility and anti-cheat rules
 
-UI implementation belongs to GAME-03 and GAME-04 follow-up work. These rules are
-part of the contract:
+The Game Feel UI implements the interactive players, HUD, modes, feedback,
+result and review screens. The rules and shipped behavior are:
 
 - All controls work by keyboard and touch. Slide Clinic and Stage Cue provide
   tap or select controls in addition to drag and drop. Chart Lab toggles are
-  buttons or checkboxes.
+  buttons.
 - Chart Lab previews update live when the chart type or elements change. Stage
   Cue has a Play button that replays the placed cue sequence with the cue's CSS
-  effect; preview is client-side only and carries no correctness signal.
+  effect; the preview is client-side only and carries no correctness signal.
+- The HUD shows mission progress and mission dots (correct, wrong, current,
+  upcoming, each with a text label), the projected score from
+  `gameScoreForProgress`, the combo streak, a 3-heart meter, and a mode timer.
+  Practice counts elapsed time up with no limit; Challenge counts down from 120
+  seconds and flags the last 10 seconds. Both modes show the hearts meter, but
+  only Challenge auto-finishes when hearts reach zero.
+- Per-mission feedback appears after the immediate check; the player advances
+  only after checking the current mission. Challenge timeout or heartbreak
+  fills unchecked missions with `gameWrongPlaceholderAnswer` and submits
+  immediately.
 - Feedback uses `aria-live` announcements and keeps focus in a predictable place
-  after each answer and after submit.
-- Motion respects `prefers-reduced-motion`. Feedback never relies on color alone.
-- Thai-only copy, with answer text and explanation text shown after submit (and
-  for the checked item after an immediate check).
+  after each answer, check feedback, error, and result.
+- Motion respects `prefers-reduced-motion`: CSS animations are disabled, the
+  confetti burst is hidden, and the result score count-up snaps to the final
+  value. Timers and gameplay continue.
+- Sound uses short Web Audio oscillator cues (correct, wrong, click, win, lose,
+  coin) with no external audio assets. It starts only after a user gesture, has
+  a visible HUD/intro toggle, stores the mute preference in `localStorage` under
+  `ppg-game-sound-muted`, and fails silently when Web Audio is unavailable.
+- The feedback and result screens use a mascot reaction (idle, happy, oops, win,
+  lose). The result screen shows decorative confetti on a pass or new personal
+  best. Feedback never relies on color alone.
+- The result screen shows the S/A/B/C grade from `gameGradeForScore`, stars,
+  result band, score, correct count, best/new-best state, attempts, reward and
+  daily XP, the practice-only note, a replay button, a link back to the chapter,
+  and a link back to `/arcade`. Per-item review shows the submitted answer, the
+  correct answer, and the Thai explanation.
+- Thai-only copy, with answer text and explanation text shown after submit and
+  for the checked item after an immediate check.
 - The result screen states that the game is practice and does not count toward
   exams or research.
 - Answer keys and explanations are never sent in the start payload. Direct table
   reads of `ppg_game_items` are denied. The immediate check response reveals
   only the answer and explanation for the item the learner just submitted; it
-  writes no attempt or XP.
+  writes no attempt or XP. The check route applies the per-IP throttle before
+  the RPC, but the limiter is process-local and a six-check round still fits
+  inside the default budget, so the D8 answer-oracle risk remains open.
 - Client scores are ignored. The server recomputes correctness, score, stars,
   streak, and reward.
 - Malformed or tampered answers return stable 400 errors instead of exceptions,
@@ -755,24 +868,35 @@ part of the contract:
 - Replays improve the personal best only. XP is idempotent per game and capped per
   day.
 
-## Entry points for the UI follow-up
+## Shipped UI surfaces and entry points
 
-The backend exposes the data needed for both entry points; no pages, layouts, or
-message files changed in this slice.
-
-- Chapter overview: show a game card for chapters 4, 6, and 8 when a playable game
-  exists for the chapter (published game, published chapter, active course). The
-  card links to the chapter game route, which calls `readGameStart`.
-- Learner dashboard: catalog listing of playable games (title, description,
-  link) from `listPublishedGames()`. Catalog rows now also carry the caller's
-  per-game cabinet stats (`best`, `attempts`, `cleared`) for cabinet-style cards.
-  Daily XP is still read from the start payload on the game page.
-- Game HUD: per-mission immediate check via `checkGameItem` / `POST
-  /api/games/check`, live score projection via `gameScoreForProgress`, and
-  Challenge timeout/heartbreak auto-finish answers via
-  `gameWrongPlaceholderAnswer`.
-- Result screen: score, stars, pass state, per-item feedback with explanation,
-  reward outcome, replay button, and a link back to the lesson or chapter.
+- Chapter overview (`/course/[moduleKey]`): a game card renders for chapters 4,
+  6, and 8 when a playable game exists (published game, published chapter,
+  active course) and the learner gate is open. The card links to
+  `/course/[moduleKey]/game`, which reads the chapter catalog and start payload
+  and renders `GamePlayer`. Closed-gate or unavailable states show the Thai
+  unavailable surface with links to the chapter and course map.
+- Arcade Cabinet lobby (`/arcade`): a gated learner gets the cabinet room with
+  the mascot hero, the practice-only note, the caller's summary counts (played,
+  cleared, stars), and one full `ArcadeCabinet` per published game showing best
+  score, stars, attempts, and cleared state from `ppg_game_catalog`. Staff see a
+  Thai staff surface; unconsented learners go home; Pre-Test-pending learners go
+  to `/pre-test`. Empty and error states are Thai surfaces with retry, home, and
+  course links. Middleware enforces the same session, consent, and Pre-Test
+  gates.
+- Learner dashboard (`/`): `ArcadeHubSection` renders a preview for an open-gate
+  learner when at least one published game exists. It shows up to three compact
+  cabinet cards with the caller's real stats plus a link to `/arcade`, and
+  renders nothing for other callers or when the catalog is empty.
+- Game player (`/course/[moduleKey]/game`): the intro offers Practice and
+  Challenge modes, shows best/attempts, reward and daily XP, the practice-only
+  note, a sound toggle, and a back-to-arcade link. During a round the HUD shows
+  the mission dots, projected score, combo, hearts, timer, and sound toggle;
+  each mission is checked through `POST /api/games/check` before the player
+  advances. Challenge timeout or heartbreak auto-finishes through
+  `gameWrongPlaceholderAnswer`. The result screen includes score count-up, grade,
+  stars, band, reward, mascot, confetti, per-item review, replay,
+  back-to-chapter, and back-to-arcade links.
 - Teacher and admin views (GAME-06, not built): attempts are readable by staff via
   RLS for a future participation and accuracy summary. No grading semantics
   attach to game attempts.
@@ -787,7 +911,7 @@ The backend supports measurement for a later pilot decision:
 - First-time clear conversion and daily cap reach.
 - Item difficulty: per-item correct rate from feedback in a future reporting
   query (attempts currently store aggregate scores; item-level logs are not
-  stored in this slice).
+  stored today).
 - Learner feedback on fun and perceived learning from a small pilot, as described
   in GAME-01 and GAME-08.
 
@@ -802,16 +926,22 @@ needs owner approval under D8 or GAME-06.
   publication requires a separate owner-approved migration or admin step after
   D7/D8/D9 sign-off.
 - D8: XP reward policy is provisional, including the +10 XP first-clear reward,
-  50 XP daily Asia/Bangkok cap, no XP on replay, and no public board.
+  50 XP daily Asia/Bangkok cap, no XP on replay, and no public board. The 50 XP
+  cap cannot be reached through first clears alone today: the three MVP games
+  award at most 30 XP/day (3 x 10).
 - D8 (open risk): post-submit review reveals correct answers and explanations,
   so a learner can submit, read the feedback, replay, and clear for the
-  first-clear XP. The Game Feel immediate check makes this easier: a learner can
-  call `/api/games/check` for each item before submitting and then submit a
-  perfect first attempt for the +10 XP clear. The check RPC is read-only and the
-  reward behavior is unchanged; this practice-only answer-reveal risk remains
-  pending an owner D8 decision on withholding answers until after submit, or
-  limiting first-clear XP to a first-attempt pass. The check endpoint itself
-  does not grant XP or write attempts.
+  first-clear XP. The Game Feel immediate check adds a second answer-oracle
+  path: a learner can call `/api/games/check` for each item before submitting
+  and then submit a perfect first attempt for the +10 XP clear. Mitigations
+  shipped now are the per-IP check throttle (default 60 checks per 60 seconds,
+  process-local per instance) and the fact that a check reveals only the
+  canonical answer and explanation for the submitted item (the start payload
+  still has none). The check writes no attempt or XP, and the reward behavior is
+  unchanged. Six checks per game fit inside the throttle budget, so this
+  practice-only answer-reveal risk still needs an owner D8 decision on
+  withholding answers until after submit, limiting first-clear XP to a
+  first-attempt pass, or removing XP.
 - D7 (updated content): the chart preview labels and Stage Cue `object_key`
   fields are new seed content and remain part of the pending owner/advisor D7
   review.

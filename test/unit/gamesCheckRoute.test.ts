@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 
 vi.mock('server-only', () => ({}))
 
@@ -9,6 +10,7 @@ vi.mock('../../lib/sup/games', () => ({
 
 import { NextRequest } from 'next/server'
 
+import { resetGameCheckLimiter } from '../../lib/gameCheckLimit'
 import { POST as checkPost } from '../../app/api/games/check/route'
 
 const validBody = {
@@ -42,12 +44,25 @@ function requestWithContentType(
   })
 }
 
+const savedEnv = {
+  max: process.env.PPGA_GAME_CHECK_MAX_CHECKS,
+  window: process.env.PPGA_GAME_CHECK_WINDOW_SECONDS,
+}
+
 beforeEach(() => {
   checkGameItem.mockReset()
   delete process.env.PPGA_ALLOWED_ORIGINS
+  delete process.env.PPGA_GAME_CHECK_MAX_CHECKS
+  delete process.env.PPGA_GAME_CHECK_WINDOW_SECONDS
+  resetGameCheckLimiter()
 })
 
 afterEach(() => {
+  resetGameCheckLimiter()
+  if (savedEnv.max === undefined) delete process.env.PPGA_GAME_CHECK_MAX_CHECKS
+  else process.env.PPGA_GAME_CHECK_MAX_CHECKS = savedEnv.max
+  if (savedEnv.window === undefined) delete process.env.PPGA_GAME_CHECK_WINDOW_SECONDS
+  else process.env.PPGA_GAME_CHECK_WINDOW_SECONDS = savedEnv.window
   vi.restoreAllMocks()
 })
 
@@ -172,6 +187,107 @@ test('successful check returns the server result with private no-store', async (
     orderIndex: 1,
     answer: 'type=line|elements=axis_titles+title',
   })
+})
+
+const okPayload = {
+  ok: true,
+  correct: false,
+  correct_answer: 'type=line|elements=axis_titles+title',
+  explanation_th: 'why',
+}
+
+test('default per-IP budget allows a 35-call rapid check burst', async () => {
+  checkGameItem.mockResolvedValue(okPayload)
+  const ip = { 'x-forwarded-for': '203.0.113.35' }
+  for (let index = 0; index < 35; index += 1) {
+    const res = await checkPost(request(validBody, ip))
+    expect(res.status, `call ${index + 1}`).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+  }
+  expect(checkGameItem).toHaveBeenCalledTimes(35)
+})
+
+test('over-limit checks return 429 rate_limited with Retry-After and never call the RPC', async () => {
+  process.env.PPGA_GAME_CHECK_MAX_CHECKS = '3'
+  process.env.PPGA_GAME_CHECK_WINDOW_SECONDS = '45'
+  resetGameCheckLimiter()
+  checkGameItem.mockResolvedValue(okPayload)
+  const ip = { 'x-forwarded-for': '203.0.113.9' }
+
+  for (let index = 0; index < 3; index += 1) {
+    const res = await checkPost(request(validBody, ip))
+    expect(res.status, `call ${index + 1}`).toBe(200)
+  }
+  expect(checkGameItem).toHaveBeenCalledTimes(3)
+
+  const blocked = await checkPost(request(validBody, ip))
+  expect(blocked.status).toBe(429)
+  expect(blocked.headers.get('cache-control')).toBe('private, no-store')
+  const retryAfter = Number(blocked.headers.get('retry-after'))
+  expect(Number.isInteger(retryAfter)).toBe(true)
+  expect(retryAfter).toBeGreaterThanOrEqual(1)
+  expect(retryAfter).toBeLessThanOrEqual(45)
+  await expect(blocked.json()).resolves.toEqual({ ok: false, detail: 'rate_limited' })
+
+  // The blocked request stops before the database helper; even a malformed
+  // body from the same IP is rejected by the limiter first.
+  expect(checkGameItem).toHaveBeenCalledTimes(3)
+  const blockedMalformed = await checkPost(request({}, ip))
+  expect(blockedMalformed.status).toBe(429)
+  await expect(blockedMalformed.json()).resolves.toEqual({
+    ok: false,
+    detail: 'rate_limited',
+  })
+  expect(checkGameItem).toHaveBeenCalledTimes(3)
+})
+
+test('resetting the limiter bucket allows the IP to check again', async () => {
+  process.env.PPGA_GAME_CHECK_MAX_CHECKS = '1'
+  resetGameCheckLimiter()
+  checkGameItem.mockResolvedValue(okPayload)
+  const ip = { 'x-forwarded-for': '203.0.113.10' }
+
+  expect((await checkPost(request(validBody, ip))).status).toBe(200)
+  expect((await checkPost(request(validBody, ip))).status).toBe(429)
+  expect(checkGameItem).toHaveBeenCalledTimes(1)
+
+  resetGameCheckLimiter()
+  const afterReset = await checkPost(request(validBody, ip))
+  expect(afterReset.status).toBe(200)
+  expect(checkGameItem).toHaveBeenCalledTimes(2)
+})
+
+test('per-IP buckets are independent and cross-origin rejections do not consume a slot', async () => {
+  process.env.PPGA_GAME_CHECK_MAX_CHECKS = '1'
+  resetGameCheckLimiter()
+  checkGameItem.mockResolvedValue(okPayload)
+  const firstIp = { 'x-forwarded-for': '198.51.100.1' }
+  const secondIp = { 'x-forwarded-for': '198.51.100.2' }
+
+  // A foreign Origin is rejected before the limiter, so the first IP still has
+  // its one slot.
+  const foreign = await checkPost(
+    request(validBody, { ...firstIp, origin: 'https://evil.example' }),
+  )
+  expect(foreign.status).toBe(403)
+  expect(checkGameItem).not.toHaveBeenCalled()
+
+  expect((await checkPost(request(validBody, firstIp))).status).toBe(200)
+  expect((await checkPost(request(validBody, firstIp))).status).toBe(429)
+  expect((await checkPost(request(validBody, secondIp))).status).toBe(200)
+  expect(checkGameItem).toHaveBeenCalledTimes(2)
+})
+
+test('check route keeps throttling in memory with no database write path', () => {
+  const route = readFileSync(
+    `${process.cwd()}/app/api/games/check/route.ts`,
+    'utf8',
+  )
+  expect(route).not.toMatch(/\.insert\(|\.update\(|\.delete\(|\.upsert\(/)
+  expect(route).not.toContain('service_role')
+  expect(route).not.toContain('createSupabase')
+  expect(route).toContain('checkGameItem')
+  expect(route).toContain("detail: 'rate_limited'")
 })
 
 test('failure statuses map to safe HTTP codes and detail tokens', async () => {

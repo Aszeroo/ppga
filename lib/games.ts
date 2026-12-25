@@ -42,6 +42,19 @@ export const GAME_PASS_SCORE = GAME_REWARD_CONTRACT.passScore
 export const GAME_XP_PER_CLEAR = GAME_REWARD_CONTRACT.xpPerClear
 export const GAME_DAILY_XP_CAP = GAME_REWARD_CONTRACT.dailyCap
 
+/**
+ * Result-screen letter-grade thresholds (Phase 3 Game Feel, Game Feel QA).
+ * S >= 900, A >= 800, B >= 700, otherwise C. Presentation only: the grade is
+ * never submitted, stored, or used for stars, pass state, or rewards.
+ */
+export const GAME_GRADE_CONTRACT = {
+  sMinScore: 900,
+  aMinScore: 800,
+  bMinScore: 700,
+} as const
+
+export type GameGrade = 'S' | 'A' | 'B' | 'C'
+
 /** Request bounds mirrored by the route Zod schema, server helper and RPC. */
 export const GAME_MAX_ANSWER_KEYS = 50
 export const GAME_MAX_ANSWER_LENGTH = 512
@@ -86,6 +99,24 @@ export function gameResultBand(score: number): GameResultBand {
   if (score >= GAME_REWARD_CONTRACT.starTwoScore) return 'two_stars'
   if (score >= GAME_PASS_SCORE) return 'cleared'
   return 'not_cleared'
+}
+
+/**
+ * Map a server score (contract 0..1000) to its result-screen letter grade
+ * using `GAME_GRADE_CONTRACT`: S >= 900, A >= 800, B >= 700, otherwise C.
+ * Presentation only; stars, pass state and rewards remain server-derived.
+ *
+ * Defensive out-of-range handling: non-finite values (NaN, +/-Infinity) fall
+ * back to C; negative scores are below every threshold and return C; 1000 is
+ * S, and values above 1000 stay S because the thresholds are the only
+ * decision.
+ */
+export function gameGradeForScore(score: number): GameGrade {
+  if (!Number.isFinite(score)) return 'C'
+  if (score >= GAME_GRADE_CONTRACT.sMinScore) return 'S'
+  if (score >= GAME_GRADE_CONTRACT.aMinScore) return 'A'
+  if (score >= GAME_GRADE_CONTRACT.bMinScore) return 'B'
+  return 'C'
 }
 
 export interface GameScoreProgress {

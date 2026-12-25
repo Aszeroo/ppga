@@ -9,6 +9,7 @@ vi.mock('../../lib/sup/sessionClient', () => ({
 
 import {
   GAME_DAILY_XP_CAP,
+  GAME_GRADE_CONTRACT,
   GAME_PASS_SCORE,
   GAME_REWARD_CONTRACT,
   GAME_TEMPLATES,
@@ -20,6 +21,7 @@ import {
   formatStageCueAnswer,
   gameAnswerSyntaxValid,
   gameChartLabPayload,
+  gameGradeForScore,
   gamePassed,
   gameResultBand,
   gameScoreForProgress,
@@ -33,6 +35,7 @@ import {
   parseSlideClinicAnswer,
   parseStageCueAnswer,
   type ChartLabPayload,
+  type GameGrade,
   type GameItemPayload,
   type SlideClinicPayload,
   type StageCuePayload,
@@ -87,6 +90,34 @@ test('stars, pass state, and result band follow the score thresholds', () => {
   expect(gameResultBand(600)).toBe('cleared')
   expect(gameResultBand(700)).toBe('two_stars')
   expect(gameResultBand(900)).toBe('three_stars')
+})
+
+test('result grade contract and helper map S/A/B/C thresholds defensively', () => {
+  expect(GAME_GRADE_CONTRACT).toEqual({
+    sMinScore: 900,
+    aMinScore: 800,
+    bMinScore: 700,
+  })
+  // Exact boundaries: 900 -> S, 800 -> A, 700 -> B, 699 -> C.
+  expect(gameGradeForScore(1000)).toBe('S')
+  expect(gameGradeForScore(900)).toBe('S')
+  expect(gameGradeForScore(899)).toBe('A')
+  expect(gameGradeForScore(800)).toBe('A')
+  expect(gameGradeForScore(799)).toBe('B')
+  expect(gameGradeForScore(700)).toBe('B')
+  expect(gameGradeForScore(699)).toBe('C')
+  expect(gameGradeForScore(600)).toBe('C')
+  expect(gameGradeForScore(0)).toBe('C')
+  // Out-of-range handling: negative and non-finite scores fall back to C;
+  // scores above the 0..1000 server contract saturate at S.
+  expect(gameGradeForScore(-1)).toBe('C')
+  expect(gameGradeForScore(-1000)).toBe('C')
+  expect(gameGradeForScore(1001)).toBe('S')
+  expect(gameGradeForScore(Number.NaN)).toBe('C')
+  expect(gameGradeForScore(Number.POSITIVE_INFINITY)).toBe('C')
+  expect(gameGradeForScore(Number.NEGATIVE_INFINITY)).toBe('C')
+  const grades: GameGrade[] = ['S', 'A', 'B', 'C']
+  expect(grades).toContain(gameGradeForScore(950))
 })
 
 test('slide_clinic answer helpers sort assignments by zone key', () => {

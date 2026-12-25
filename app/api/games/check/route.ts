@@ -1,7 +1,12 @@
 import { NextRequest } from 'next/server'
 
-import { rejectCrossOrigin } from '../../../../lib/authGuard'
+import { getClientIp, rejectCrossOrigin } from '../../../../lib/authGuard'
 import { jsonNoStore } from '../../../../lib/apiResponse'
+import {
+  consumeGameCheckQuota,
+  gameCheckThrottleKey,
+  getGameCheckLimiter,
+} from '../../../../lib/gameCheckLimit'
 import { z } from '../../../../lib/zodSafe'
 import {
   GAME_MAX_ANSWER_KEYS,
@@ -19,9 +24,12 @@ import { checkGameItem } from '../../../../lib/sup/games'
  * re-checks the active learner + content gate + publication state + answer
  * syntax and returns whether the item is correct plus its canonical answer and
  * Thai explanation. The call is read-only: no attempt or XP row is written.
- * The route only rejects foreign Origins, validates the request shape and maps
- * stable status tokens to HTTP statuses. No raw upstream error reaches the
- * client.
+ * The route rejects foreign Origins, applies a cheap per-IP fixed-window
+ * throttle before parsing or calling the RPC (default 60 checks per 60s; 429
+ * `rate_limited` with Retry-After), validates the request shape and maps
+ * stable status tokens to HTTP statuses. The limiter is process-local memory
+ * (see `lib/gameCheckLimit.ts` and the design doc for the per-instance
+ * limitation). No raw upstream error reaches the client.
  */
 export const dynamic = 'force-dynamic'
 
@@ -52,6 +60,26 @@ function failureHttpStatus(result: GameCheckError): number {
 export async function POST(req: NextRequest) {
   const crossOrigin = rejectCrossOrigin(req)
   if (crossOrigin) return crossOrigin
+
+  // Cheap per-IP fixed-window throttle before body parsing and the read-only
+  // RPC. Cross-origin rejections above do not consume a slot. Normal play
+  // (6 checks per game) and a 35-call rapid burst stay well under the default
+  // 60/60s budget.
+  const quota = consumeGameCheckQuota(
+    getGameCheckLimiter(),
+    gameCheckThrottleKey(getClientIp(req)),
+  )
+  if (!quota.allowed) {
+    return jsonNoStore(
+      { ok: false, detail: 'rate_limited' },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(Math.max(1, Math.ceil(quota.retryAfterSeconds))),
+        },
+      },
+    )
+  }
 
   const mediaType = (req.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
   if (mediaType !== 'application/json') {
