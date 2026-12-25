@@ -22,7 +22,7 @@ import { applySecurityHeaders } from './lib/securityHeaders'
 // ADMIN-06 (decision D3): `/health` now requires a signed-in session like
 // the rest of the framed pages; the public probe stays at `/api/health`
 // (minimal `{status}` payload, used by scripts/verify-production.sh).
-const protectedRoutes = ['/profile', '/change-password', '/logout', '/health', '/admin/users', '/admin/audit', '/admin/provisioning', '/pre-test', '/post-test', '/survey', '/course', '/admin/publication', '/admin/export', '/content', '/teacher/progress', '/teacher/students', '/teacher/attendance', '/teacher/review']
+const protectedRoutes = ['/profile', '/change-password', '/logout', '/health', '/admin/users', '/admin/audit', '/admin/provisioning', '/pre-test', '/post-test', '/survey', '/course', '/arcade', '/admin/publication', '/admin/export', '/content', '/teacher/progress', '/teacher/students', '/teacher/attendance', '/teacher/review']
 const sessionCookie = 'ppga_session'
 const mustChangeCookie = 'ppga_must_change_password'
 const consentCookie = 'ppga_consent'
@@ -197,7 +197,14 @@ async function handleRequest(req: NextRequest) {
     if (!consent && !pathname.startsWith('/login') && !pathname.startsWith('/logout') && !pathname.startsWith('/content') && pathname !== '/') {
       return withNoStore(NextResponse.redirect(new URL('/', req.url)))
     }
-    if (consent && !unlockedGateOpen && (pathname.startsWith('/content') || pathname.startsWith('/course'))) {
+    if (
+      consent &&
+      !unlockedGateOpen &&
+      (pathname.startsWith('/content') ||
+        pathname.startsWith('/course') ||
+        pathname === '/arcade' ||
+        pathname.startsWith('/arcade/'))
+    ) {
       return withNoStore(NextResponse.redirect(new URL('/pre-test', req.url)))
     }
   }

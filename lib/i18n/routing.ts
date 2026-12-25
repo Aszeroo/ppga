@@ -30,6 +30,7 @@ export const routing = defineRouting({
     '/content': '/content',
     '/gallery': '/gallery',
     '/course': '/course',
+    '/arcade': '/arcade',
     '/course/[moduleKey]': '/course/[moduleKey]',
     '/course/[moduleKey]/chapter-test/[phase]': '/course/[moduleKey]/chapter-test/[phase]',
     '/course/[moduleKey]/[lessonKey]': '/course/[moduleKey]/[lessonKey]',

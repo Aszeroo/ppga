@@ -104,9 +104,12 @@ test('learner dashboard lists published games only when the gate is open for a l
   expect(page).toContain('<ArcadeHubSection')
   expect(page).toContain('gate={gate}')
   expect(page).toContain('role={role}')
-  expect(page).toContain("tG('dashboardHeading')")
-  expect(page).toContain("tG('dashboardCta')")
-  expect(page).toContain("tG('dashboardIntro')")
+  expect(page).toContain("tG('arcadeTitle')")
+  expect(page).toContain("tG('arcadeIntro')")
+  expect(page).toContain("tG('enterArcade')")
+  expect(page).toContain("tG('arcadePracticeNote')")
+  expect(page).toContain("tG('machineLabel')")
+  expect(page).toContain("tG('starsEarned')")
   // The games section lives inside LearnerHub, before the StaffHome component.
   const learnerStart = page.indexOf('async function LearnerHub(')
   const staffStart = page.indexOf('async function StaffHome(')
@@ -121,11 +124,26 @@ test('learner dashboard lists published games only when the gate is open for a l
   const arcade = read('components/games/ArcadeHubSection.tsx')
   expect(arcade).toContain('canShowArcadeHub(gate, role)')
   expect(arcade).toContain('data-ppg-hub="games"')
-  expect(arcade).toContain('data-ppg-game-link={game.game_key}')
-  expect(arcade).toContain("pathname: '/course/[moduleKey]/game'")
+  expect(arcade).toContain('data-ppg-arcade-link="true"')
+  expect(arcade).toContain('href="/arcade"')
+  expect(arcade).toContain('<ArcadeCabinet')
+  expect(arcade).toContain('variant="compact"')
+  expect(arcade).toContain('games.slice(0, HUB_PREVIEW_LIMIT)')
   expect(arcade).toContain('{copy.heading}')
   expect(arcade).toContain('{copy.intro}')
-  expect(arcade).toContain('{copy.cta}')
+  expect(arcade).toContain('{copy.enterLabel}')
+  expect(arcade).toContain('{copy.practiceNote}')
+
+  const cabinet = read('components/games/ArcadeCabinet.tsx')
+  expect(cabinet).toContain('data-ppg-cabinet={game.game_key}')
+  expect(cabinet).toContain('data-ppg-game-card={game.game_key}')
+  expect(cabinet).toContain('data-ppg-game-link={game.game_key}')
+  expect(cabinet).toContain("pathname: '/course/[moduleKey]/game'")
+  expect(cabinet).toContain('copy.bestScore')
+  expect(cabinet).toContain('copy.notPlayed')
+  expect(cabinet).toContain('copy.attemptsCount')
+  expect(cabinet).toContain('copy.clearedBadge')
+  expect(cabinet).toContain('copy.starsEarned')
 
   // No new navigation entry was added for the arcade.
   const nav = read('components/Nav.tsx')
@@ -239,9 +257,32 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'entryTitle',
     'entryCta',
     'entryPracticeNote',
-    'dashboardHeading',
-    'dashboardCta',
-    'dashboardIntro',
+    'arcadeTitle',
+    'arcadeIntro',
+    'arcadePracticeNote',
+    'play',
+    'playAria',
+    'machineLabel',
+    'cabinetScreenLabel',
+    'bestScore',
+    'notPlayed',
+    'attemptsCount',
+    'clearedBadge',
+    'starsEarned',
+    'enterArcade',
+    'backToArcade',
+    'arcadeEmpty',
+    'arcadeError',
+    'arcadeRetry',
+    'arcadeBackHome',
+    'arcadeBackCourse',
+    'arcadeStaffTitle',
+    'arcadeStaffBody',
+    'arcadeSummaryLabel',
+    'arcadeSummaryPlayed',
+    'arcadeSummaryCleared',
+    'arcadeSummaryStars',
+    'arcadeBackLabel',
     'unavailableTitle',
     'unavailableBody',
     'unavailableGateBody',
@@ -313,6 +354,10 @@ test('the games namespace is in the client message subset and carries Thai copy 
   expect(games.positionLabel).toBeUndefined()
   expect(games.entryBest).toBeUndefined()
   expect(games.metadata).toBeUndefined()
+  // The old dashboard-only catalog copy was replaced by the arcade lobby keys.
+  expect(games.dashboardHeading).toBeUndefined()
+  expect(games.dashboardCta).toBeUndefined()
+  expect(games.dashboardIntro).toBeUndefined()
   // Old quiz-review template copy was replaced by the interactive mini-game copy.
   for (const oldKey of [
     'chooseOne',
@@ -379,7 +424,7 @@ test('the games namespace is in the client message subset and carries Thai copy 
   // dashboard intro reads as a complete sentence ("is a practice exercise").
   const gateBefore = String(games.unavailableGateBody).match(/\u0e01\u0e48\u0e2d\u0e19/g) ?? []
   expect(gateBefore).toHaveLength(1)
-  expect(String(games.dashboardIntro)).toContain(
+  expect(String(games.arcadePracticeNote)).toContain(
     '\u0e40\u0e1b\u0e47\u0e19\u0e41\u0e1a\u0e1a\u0e1d\u0e36\u0e01\u0e2b\u0e31\u0e14\u0e40\u0e17\u0e48\u0e32\u0e19\u0e31\u0e49\u0e19',
   )
   // Distinct empty-game copy (not the per-item unavailable line).
@@ -387,6 +432,9 @@ test('the games namespace is in the client message subset and carries Thai copy 
   const pages = thMessages.metadata.pages as Record<string, { title: string; description: string }>
   expect(hasThai(pages.game?.title)).toBe(true)
   expect(hasThai(pages.game?.description)).toBe(true)
+  expect(hasThai(pages.arcade?.title)).toBe(true)
+  expect(hasThai(pages.arcade?.description)).toBe(true)
+  expect(pages.arcade?.title).not.toBe(pages.game?.title)
 })
 
 test('game components are client-safe, token-only and never compute a score; validation is shared', () => {
@@ -401,6 +449,8 @@ test('game components are client-safe, token-only and never compute a score; val
       'components/games/gameReview.ts',
       'components/games/gameValidation.ts',
       'components/games/ArcadeHubSection.tsx',
+      'components/games/ArcadeCabinet.tsx',
+      'components/games/arcadeLobby.ts',
       'components/games/MascotReaction.tsx',
       'components/games/GameConfetti.tsx',
       'components/games/useGameSound.ts',
@@ -533,6 +583,15 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
     '.ppg-game-grade',
     '.ppg-game-sound-toggle',
     '.ppg-game-confetti',
+    '.ppg-cabinet',
+    '.ppg-cabinet-marquee',
+    '.ppg-cabinet-screen',
+    '.ppg-cabinet-deck',
+    '.ppg-cabinet-play',
+    '.ppg-cabinet--compact',
+    '.ppg-arcade-hero',
+    '.ppg-arcade-grid',
+    '.ppg-arcade-enter',
   ]) {
     expect(block, selector).toContain(selector)
   }
@@ -552,6 +611,8 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
     '.ppg-game-stage-slot',
     '.ppg-game-stage-cue',
     '.ppg-game-btn',
+    '.ppg-cabinet-play',
+    '.ppg-arcade-enter',
   ]) {
     expect(block).toMatch(new RegExp(`${target.replace('.', '\\.')}\\s*\\{[^}]*min-height:\\s*44px`))
   }
@@ -561,6 +622,7 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toMatch(
     /\.ppg-game-player \.ppg-link,\s*\.ppg-page-wrap\[data-ppg-game-unavailable\] \.ppg-link\s*\{[^}]*min-height:\s*44px/,
   )
+  expect(block).toMatch(/\.ppg-arcade-page \.ppg-link\s*\{[^}]*min-height:\s*44px/)
   expect(block).toContain(':focus-visible')
   expect(block).toContain('prefers-reduced-motion')
   expect(block).toContain('@media (forced-colors: active)')
@@ -572,6 +634,7 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toContain('@keyframes ppg-game-flame-pulse')
   expect(block).toContain('@keyframes ppg-game-mascot-jump')
   expect(block).toContain('@keyframes ppg-game-confetti-fall')
+  expect(block).toContain('@keyframes ppg-arcade-screen-glow')
   expect(block).toContain('var(--ppg-')
   expect(block).toMatch(/@media \(min-width: 700px\)/)
   expect(block).toMatch(/@media \(max-width: 480px\)/)
@@ -608,9 +671,15 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   const reducedBlock = block.slice(reducedStart, printStart)
   expect(forcedBlock).toContain('.ppg-game-hud')
   expect(forcedBlock).toContain('.ppg-game-confetti')
+  expect(forcedBlock).toContain('.ppg-cabinet')
+  expect(forcedBlock).toContain('.ppg-cabinet-screen')
+  expect(forcedBlock).toContain('.ppg-cabinet-play')
+  expect(forcedBlock).toContain('.ppg-arcade-enter')
   expect(reducedBlock).toContain('.ppg-game-confetti')
   expect(reducedBlock).toContain('.ppg-game-stage-object[data-ppg-stage-effect]')
   expect(reducedBlock).toMatch(/\.ppg-game-chart-line\s*\{[^}]*stroke-dashoffset:\s*0/)
+  expect(reducedBlock).toContain('.ppg-cabinet-screen::before')
+  expect(reducedBlock).toContain('.ppg-cabinet-play')
 
   // Print: overrides stage preview/object/hint to light tokens + ink text.
   const printBlock = block.slice(printStart)
@@ -620,4 +689,6 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(printBlock).toMatch(/\.ppg-game-stage-object\s*\{[^}]*background-color:\s*var\(--ppg-cream\)/)
   expect(printBlock).toMatch(/\.ppg-game-stage-object\s*\{[^}]*color:\s*var\(--ppg-fg-heading\)/)
   expect(printBlock).toMatch(/\.ppg-game-stage-preview-hint\s*\{[^}]*color:\s*var\(--ppg-muted\)/)
+  expect(printBlock).toContain('.ppg-cabinet-screen')
+  expect(printBlock).toMatch(/\.ppg-cabinet-marquee,\s*\.ppg-cabinet-screen\s*\{[^}]*background-color:\s*var\(--ppg-bg-surface\)/)
 })

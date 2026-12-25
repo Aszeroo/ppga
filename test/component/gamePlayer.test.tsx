@@ -425,6 +425,10 @@ test('intro shows mascot, mode selector, best state and starts the round in prac
   expect(container.textContent).toContain(fill(tGames.rewardNote as string, { xp: '10', cap: '50' }))
   expect(container.textContent).toContain(fill(tGames.dailyProgress, { daily: '0', cap: '50' }))
   expect(container.textContent).toContain(tGames.notPlayedYet as string)
+  expect(container.querySelector('[data-ppg-game-back-arcade="true"]')?.getAttribute('href')).toBe('/arcade')
+  expect(container.querySelector('[data-ppg-game-back-arcade="true"]')?.textContent).toBe(
+    String(tGames.backToArcade),
+  )
 
   // Mascot + mode selector (practice selected by default).
   expect(container.querySelector('[data-ppg-mascot-mood]')?.getAttribute('data-ppg-mascot-mood')).toBe('idle')
@@ -746,6 +750,10 @@ test('Slide Clinic linear flow: immediate check per mission, HUD hearts/combo/pr
     fill(tGames.resultLive as string, { score: '600', stars: '1' }),
   )
   expect(container.querySelector('[data-ppg-game-back]')?.getAttribute('href')).toContain('/course/chapter-04')
+  expect(container.querySelector('[data-ppg-game-back-arcade="true"]')?.getAttribute('href')).toBe('/arcade')
+  expect(container.querySelector('[data-ppg-game-back-arcade="true"]')?.textContent).toBe(
+    String(tGames.backToArcade),
+  )
 })
 
 test('Chart Lab: immediate check, correct feedback, summary submit, empty-elements review, grade S and confetti', async () => {

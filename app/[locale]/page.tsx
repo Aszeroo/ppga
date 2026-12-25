@@ -381,9 +381,21 @@ async function LearnerHub({ role }: { role: string | null | undefined }) {
         role={role}
         games={publishedGames}
         copy={{
-          heading: tG('dashboardHeading'),
-          intro: tG('dashboardIntro'),
-          cta: tG('dashboardCta'),
+          heading: tG('arcadeTitle'),
+          intro: tG('arcadeIntro'),
+          enterLabel: tG('enterArcade'),
+          practiceNote: tG('arcadePracticeNote'),
+          cabinet: {
+            machineLabel: tG('machineLabel'),
+            screenLabel: tG('cabinetScreenLabel'),
+            play: tG('play'),
+            playAria: tG('playAria'),
+            bestScore: tG('bestScore'),
+            notPlayed: tG('notPlayed'),
+            attemptsCount: tG('attemptsCount'),
+            clearedBadge: tG('clearedBadge'),
+            starsEarned: tG('starsEarned'),
+          },
         }}
       />
       <HubStatusView

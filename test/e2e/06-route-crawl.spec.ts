@@ -30,6 +30,7 @@ const PROTECTED_ROUTES = [
   '/post-test',
   '/survey',
   '/course',
+  '/arcade',
   '/admin/publication',
   '/admin/export',
   '/content',
@@ -163,6 +164,11 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
 
     const routes: CrawlRoute[] = [
       { path: '/', titleKey: 'home', snippet: ['home', 'nextAction'] },
+      {
+        path: '/arcade',
+        titleKey: 'arcade',
+        snippet: ['games', 'arcadeTitle'],
+      },
       { path: '/course', titleKey: 'course', snippet: ['course', 'title'] },
       { path: '/course/chapter-01', titleKey: 'chapter', snippet: ['lesson', 'list'] },
       {
@@ -200,6 +206,16 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
       { path: '/health', titleKey: 'health', snippet: ['health', 'systemTitle'] },
     ]
     for (const route of routes) await expectCrawlPage(page, route)
+
+    // Gated learner lobby: the hero plus one full cabinet per published game,
+    // each linking into its chapter game route, with clean Thai copy.
+    await page.goto('/arcade')
+    await expect(page.locator('[data-ppg-arcade="lobby"]')).toBeVisible()
+    await expect(page.locator('[data-ppg-arcade-hero="true"]')).toBeVisible()
+    await expect(page.locator('[data-ppg-arcade-practice-note="true"]')).toBeVisible()
+    await expect(page.locator('[data-ppg-cabinet]')).toHaveCount(3)
+    await expect(page.locator('[data-ppg-game-link]')).toHaveCount(3)
+    expectCleanCopy(await page.locator('main').first().innerText(), '/arcade cabinets')
 
     // The arcade start payload never ships answer keys or explanations to
     // the browser: the intro page HTML/flight data stays client-safe. Check

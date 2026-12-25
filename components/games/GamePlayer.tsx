@@ -1014,6 +1014,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
               {t('backToChapter')}
             </Link>
           ) : null}
+          <Link className="ppg-link" data-ppg-game-back-arcade="true" href="/arcade">
+            {t('backToArcade')}
+          </Link>
         </div>
         <h3 className="ppg-list-title">{t('reviewHeading')}</h3>
         <ol className="ppg-game-review-list" role="list">
@@ -1184,6 +1187,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             >
               {t('start')}
             </button>
+            <Link className="ppg-link" data-ppg-game-back-arcade="true" href="/arcade">
+              {t('backToArcade')}
+            </Link>
           </div>
         </section>
       )}
