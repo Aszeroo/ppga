@@ -51,11 +51,18 @@ the checks are enforced in CI with `--strict`:
     `sN=<card>|...` answer using every card once), and hotspot (surface
     ribbon|smartart|table|delivery, headline, 1-3 groups with 4-8 unique
     hotspots total, canonical `pick=<hotspot>` answer naming a real hotspot).
-    Every game has at least one item, payloads carry no answer-key/explanation
-    fields, and no seed-marker shapes remain. The 9 arcade roster game keys
-    with 54 items must exist; migration-only replay asserts they are seeded
-    draft (D7 gate), while the local seed publishes them for live scans.
-    `--self-test` runs synthetic checks for these game rules without a DB.
+    GAME-05 content also rejects Thai-char + single space + Thai-char (word-by-
+    word Thai spacing; spaces around English/digits stay allowed) and answer-
+    pattern leaks: story_order cards presentation order must differ from the
+    decoded answer order and must not be a predictable sequential key order;
+    answer keys must vary across a game's items; slide_clinic answers must
+    vary; hotspot answers must not consistently be the first hotspot and their
+    positions must vary across items. Every game has at least one item,
+    payloads carry no answer-key/explanation fields, and no seed-marker shapes
+    remain. The 9 arcade roster game keys with 54 items must exist; migration-
+    only replay asserts they are seeded draft (D7 gate), while the local seed
+    publishes them for live scans. `--self-test` runs synthetic checks for
+    these game rules without a DB.
   * A static scan rejects learner-readable RPC projections that expose
     `is_correct`, `answer_key` or `check_answer_key` (the discipline
     `test/unit/chapterTestGuard.test.ts` pins for the chapter bank).
@@ -201,6 +208,19 @@ ARCADE_GAME_SHAPES = {
     "chapter-09-presentation-day": ("chapter-09", "hotspot", 6),
 }
 ARCADE_GAME_ITEM_COUNT = 54
+# GAME-05 content (the six new chapter games) uses natural Thai without
+# inserted spaces between Thai words. The three pre-GAME-05 MVP games keep
+# their original reviewed clause spacing, so the spacing rule targets the
+# GAME-05 roster; mixed spacing around English/digit tokens is always allowed
+# because only a Thai char + single space + Thai char sequence is rejected.
+GAME05_GAME_KEYS = (
+    "chapter-01-slide-storyline",
+    "chapter-02-storyboard-builder",
+    "chapter-03-ribbon-rush",
+    "chapter-05-object-fixer",
+    "chapter-07-diagram-detective",
+    "chapter-09-presentation-day",
+)
 
 # The seed-marker shapes (case-insensitive), matching the seam's POSIX
 # classes: placeholder-02 / placeholder question / option-a (placeholder…
@@ -244,6 +264,27 @@ def marker_findings(value: str):
         f"seed-marker: '{m.group(0)}' is a placeholder seed shape"
         for m in MARKER_RE.finditer(value)
     ]
+
+
+def thai_word_spacing_reason(value: str):
+    """Reason when a Thai char + single space + Thai char appears in copy.
+
+    Spaces around English tokens, digits, punctuation, or line starts are
+    legitimate mixed spacing and do not trigger; only a literal space with a
+    Thai character on both sides is rejected.
+    """
+    for index in range(1, len(value) - 1):
+        if (
+            value[index] == " "
+            and THAI.is_thai(value[index - 1])
+            and THAI.is_thai(value[index + 1])
+        ):
+            snippet = value[max(0, index - 12): index + 13]
+            return (
+                f"thai-word-spacing: single space between Thai characters at "
+                f"index {index}: {snippet!r}"
+            )
+    return None
 
 
 def walk_json_strings(node, path=()):
@@ -1815,6 +1856,24 @@ def check_game_item(game_key, template, item, source):
                 f"FAILED {source}: {common} column=payload.{key_path} value=forbidden-field: "
                 "payload must not contain answer-key or explanation fields"
             )
+    if game_key in GAME05_GAME_KEYS:
+        for column in ("prompt_th", "explanation_th"):
+            value = item.get(column)
+            if isinstance(value, str):
+                reason = thai_word_spacing_reason(value)
+                if reason:
+                    findings.append(
+                        f"FAILED {source}: {common} column={column}: "
+                        f"{reason}: {value!r}"
+                    )
+        for path, text in walk_json_strings(payload):
+            reason = thai_word_spacing_reason(text)
+            if reason:
+                column = f"payload.{path}" if path else "payload"
+                findings.append(
+                    f"FAILED {source}: {common} column={column}: "
+                    f"{reason}: {text!r}"
+                )
     answer_key = item.get("check_answer_key")
     if not nonempty_str(answer_key):
         findings.append(
@@ -2224,6 +2283,107 @@ def check_game_item(game_key, template, item, source):
     return findings
 
 
+def parse_anchor_pairs(answer_key):
+    """Parse `anchor=value|...` into a dict, or None when malformed."""
+    if not isinstance(answer_key, str):
+        return None
+    pairs = {}
+    for token in answer_key.split("|"):
+        if "=" not in token:
+            return None
+        anchor, value = token.split("=", 1)
+        if not anchor or not value:
+            return None
+        pairs[anchor] = value
+    return pairs
+
+
+def check_game_answer_patterns(game_key, template, items, source):
+    """Anti-leak checks over a game's decoded answer patterns."""
+    findings = []
+    parsed = []
+    for item in sorted(items, key=lambda row: str(row.get("order_index"))):
+        payload, _error = parse_game_payload(item.get("payload"))
+        answer = item.get("check_answer_key")
+        if isinstance(payload, dict) and nonempty_str(answer):
+            parsed.append((item, payload, answer))
+
+    if len(parsed) > 1:
+        answers = [answer for _item, _payload, answer in parsed]
+        if len(set(answers)) == 1:
+            noun = "slide_clinic answers" if template == "slide_clinic" else "answer keys"
+            findings.append(
+                f"FAILED {source}: game={game_key} item=- column=check_answer_key "
+                f"value={answers[0]!r}: {noun} must vary across items in a game"
+            )
+
+    if template == "story_order":
+        for item, payload, answer in parsed:
+            order = item.get("order_index")
+            common = f"game={game_key} item={order}"
+            cards = payload.get("cards")
+            card_keys = []
+            if isinstance(cards, list):
+                card_keys = [
+                    card.get("key") for card in cards if isinstance(card, dict)
+                ]
+            pairs = parse_anchor_pairs(answer)
+            if not card_keys or pairs is None:
+                continue
+            sequence = [
+                pairs[anchor]
+                for anchor in sorted(pairs, key=anchor_sort_key)
+            ]
+            if sequence == card_keys:
+                findings.append(
+                    f"FAILED {source}: {common} column=payload.cards "
+                    f"value={','.join(str(key) for key in card_keys)}: "
+                    "story_order cards presentation order must differ from the "
+                    "correct answer order"
+                )
+            if len(sequence) > 1 and sequence == sorted(sequence):
+                findings.append(
+                    f"FAILED {source}: {common} column=check_answer_key "
+                    f"value={answer!r}: story_order answer must not follow a "
+                    "predictable sequential card-key order"
+                )
+
+    elif template == "hotspot":
+        positions = []
+        for item, payload, answer in parsed:
+            flat_keys = []
+            groups = payload.get("groups")
+            if isinstance(groups, list):
+                for group in groups:
+                    if not isinstance(group, dict):
+                        continue
+                    hotspots = group.get("hotspots")
+                    if not isinstance(hotspots, list):
+                        continue
+                    for hotspot in hotspots:
+                        if isinstance(hotspot, dict) and isinstance(
+                            hotspot.get("key"), str
+                        ):
+                            flat_keys.append(hotspot["key"])
+            pick = answer[len("pick="):] if answer.startswith("pick=") else ""
+            if pick in flat_keys:
+                positions.append((item.get("order_index"), flat_keys.index(pick) + 1))
+        if len(positions) > 1:
+            values = [position for _order, position in positions]
+            if all(position == 1 for position in values):
+                findings.append(
+                    f"FAILED {source}: game={game_key} item=- column=check_answer_key: "
+                    "hotspot answer must not consistently be the first hotspot"
+                )
+            elif len(set(values)) == 1:
+                findings.append(
+                    f"FAILED {source}: game={game_key} item=- column=check_answer_key: "
+                    f"hotspot answer positions must vary across items (always "
+                    f"position {values[0]})"
+                )
+    return findings
+
+
 def check_games(model, source):
     findings = []
     pendings = []
@@ -2272,6 +2432,16 @@ def check_games(model, source):
                 f"FAILED {source}: {common} column=description_th value=empty: "
                 "description_th must be a non-empty string"
             )
+        if key in GAME05_GAME_KEYS:
+            for column in ("title_th", "description_th"):
+                value = game.get(column)
+                if isinstance(value, str):
+                    reason = thai_word_spacing_reason(value)
+                    if reason:
+                        findings.append(
+                            f"FAILED {source}: {common} column={column}: "
+                            f"{reason}: {value!r}"
+                        )
         checked += 1
 
     items_by_game = {}
@@ -2341,6 +2511,9 @@ def check_games(model, source):
         checked += 1
         for item in sorted(items, key=lambda row: str(row.get("order_index"))):
             findings.extend(check_game_item(game_key, template, item, source))
+        findings.extend(
+            check_game_answer_patterns(game_key, template, items, source)
+        )
     return findings, pendings, checked
 
 
@@ -2626,7 +2799,7 @@ def self_test_game_model():
                         {"key": "e", "label_th": "tool e"},
                     ],
                 }
-                answer = "z1=b|z2=c"
+                answer = "z1=b|z2=c" if order % 2 else "z1=a|z2=d"
             elif template == "chart_lab":
                 payload = {
                     "kind": "chart_lab",
@@ -2649,8 +2822,16 @@ def self_test_game_model():
                         {"key": "axis_titles", "label_th": "axis titles"},
                     ],
                 }
-                answer = "type=line|elements=axis_titles+title"
+                answer = (
+                    "type=line|elements=axis_titles+title"
+                    if order % 2
+                    else "type=pie|elements=legend+title"
+                )
             elif template == "story_order":
+                answer_sequence = (
+                    ["c", "a", "d", "b"] if order % 2 else ["b", "d", "a", "c"]
+                )
+                presentation = list(reversed(answer_sequence))
                 payload = {
                     "kind": "story_order",
                     "scene_title_th": "scene",
@@ -2661,13 +2842,14 @@ def self_test_game_model():
                         {"key": "s4", "label_th": "slot four"},
                     ],
                     "cards": [
-                        {"key": "a", "text_th": "card a"},
-                        {"key": "b", "text_th": "card b"},
-                        {"key": "c", "text_th": "card c"},
-                        {"key": "d", "text_th": "card d"},
+                        {"key": key, "text_th": f"card {key}"}
+                        for key in presentation
                     ],
                 }
-                answer = "s1=a|s2=b|s3=c|s4=d"
+                answer = "|".join(
+                    f"s{index + 1}={key}"
+                    for index, key in enumerate(answer_sequence)
+                )
             elif template == "hotspot":
                 surface = {
                     "chapter-03": "ribbon",
@@ -2697,7 +2879,7 @@ def self_test_game_model():
                         },
                     ],
                 }
-                answer = "pick=h2"
+                answer = f"pick={['h2', 'h3', 'h4'][(order - 1) % 3]}"
             else:
                 payload = {
                     "kind": "stage_cue",
@@ -2720,7 +2902,11 @@ def self_test_game_model():
                         {"key": "exit_zoom", "label_th": "exit", "effect": "exit"},
                     ],
                 }
-                answer = "s1=fade_in|s2=pulse|s3=exit_zoom"
+                answer = (
+                    "s1=fade_in|s2=pulse|s3=exit_zoom"
+                    if order % 2
+                    else "s1=slide_in|s2=fade_in|s3=pulse"
+                )
             game_items.append(
                 {
                     "game_key": game_key,
@@ -3041,6 +3227,112 @@ def run_self_tests():
     hotspot_unknown = self_test_game_model()
     first_item(hotspot_unknown, "chapter-03-ribbon-rush")["check_answer_key"] = "pick=h9"
     expect_finding("hotspot unknown key", hotspot_unknown, "unknown hotspot key")
+
+    spaced_title = self_test_game_model()
+    for game in spaced_title["games"]:
+        if game["game_key"] == "chapter-01-slide-storyline":
+            game["title_th"] = "\u0e40\u0e23\u0e37\u0e48\u0e2d\u0e07 \u0e40\u0e25\u0e48\u0e32"
+    expect_finding(
+        "game title Thai word spacing",
+        spaced_title,
+        "column=title_th: thai-word-spacing",
+    )
+
+    spaced_prompt = self_test_game_model()
+    first_item(spaced_prompt, "chapter-01-slide-storyline")["prompt_th"] = (
+        "\u0e40\u0e23\u0e35\u0e22\u0e07 \u0e01\u0e32\u0e23\u0e4c\u0e14"
+    )
+    expect_finding(
+        "game prompt Thai word spacing",
+        spaced_prompt,
+        "column=prompt_th: thai-word-spacing",
+    )
+
+    spaced_payload = self_test_game_model()
+    spaced_item = first_item(spaced_payload, "chapter-01-slide-storyline")
+    spaced_item["payload"]["cards"][0]["text_th"] = (
+        "\u0e40\u0e23\u0e37\u0e48\u0e2d\u0e07 \u0e40\u0e25\u0e48\u0e32"
+    )
+    expect_finding(
+        "game payload Thai word spacing",
+        spaced_payload,
+        "column=payload.cards.0.text_th",
+    )
+
+    mixed_spacing = self_test_game_model()
+    mixed_item = first_item(mixed_spacing, "chapter-01-slide-storyline")
+    mixed_item["prompt_th"] = (
+        "\u0e43\u0e0a\u0e49 PowerPoint 2 \u0e41\u0e1c\u0e48\u0e19"
+    )
+    expect_no_findings("mixed Thai/English/digit spacing allowed", mixed_spacing)
+
+    leaky_cards = self_test_game_model()
+    leaky_item = first_item(leaky_cards, "chapter-01-slide-storyline")
+    leaky_pairs = parse_anchor_pairs(leaky_item["check_answer_key"])
+    leaky_sequence = [
+        leaky_pairs[anchor]
+        for anchor in sorted(leaky_pairs, key=anchor_sort_key)
+    ]
+    cards_by_key = {
+        card["key"]: card for card in leaky_item["payload"]["cards"]
+    }
+    leaky_item["payload"]["cards"] = [
+        cards_by_key[key] for key in leaky_sequence
+    ]
+    expect_finding(
+        "story_order card order leak",
+        leaky_cards,
+        "cards presentation order must differ from the correct answer order",
+    )
+
+    sequential_story = self_test_game_model()
+    sequential_item = first_item(sequential_story, "chapter-01-slide-storyline")
+    sequential_item["check_answer_key"] = "s1=a|s2=b|s3=c|s4=d"
+    expect_finding(
+        "story_order sequential answer order",
+        sequential_story,
+        "predictable sequential card-key order",
+    )
+
+    same_story = self_test_game_model()
+    for item in same_story["game_items"]:
+        if item["game_key"] == "chapter-01-slide-storyline":
+            item["check_answer_key"] = "s1=a|s2=c|s3=b|s4=d"
+    expect_finding(
+        "story_order answers must vary",
+        same_story,
+        "answer keys must vary across items in a game",
+    )
+
+    same_slide = self_test_game_model()
+    for item in same_slide["game_items"]:
+        if item["game_key"] == "chapter-04-text-doctor":
+            item["check_answer_key"] = "z1=b|z2=c"
+    expect_finding(
+        "slide_clinic answers must vary",
+        same_slide,
+        "slide_clinic answers must vary",
+    )
+
+    first_hotspot = self_test_game_model()
+    for item in first_hotspot["game_items"]:
+        if item["game_key"] == "chapter-03-ribbon-rush":
+            item["check_answer_key"] = "pick=h1"
+    expect_finding(
+        "hotspot must not always be first",
+        first_hotspot,
+        "first hotspot",
+    )
+
+    fixed_hotspot = self_test_game_model()
+    for item in fixed_hotspot["game_items"]:
+        if item["game_key"] == "chapter-03-ribbon-rush":
+            item["check_answer_key"] = "pick=h2"
+    expect_finding(
+        "hotspot answer positions must vary",
+        fixed_hotspot,
+        "positions must vary",
+    )
 
     return failures
 

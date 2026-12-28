@@ -1,7 +1,8 @@
 # Learning Arcade MVP design (GAME-01, GAME-02, GAME-04)
 
 Status: Phase 3 Game Feel upgrade and the GAME-05 chapter roster backend are
-implemented on `feat/arcade-chapters-backend` (not yet deployed). The Game Feel
+implemented on `feat/arcade-chapters-backend`, with GAME-05 QA fixes on
+`fix/arcade-chapters-backend-qa` (not yet deployed). The Game Feel
 upgrade covers the interactive backend (immediate per-item check RPC,
 per-caller cabinet statistics, check-route throttle, shared result grade
 contract) and the shipped UI (Practice and Challenge modes, game HUD, result
@@ -28,8 +29,10 @@ per-item check RPC (`ppg_game_check_item`) and per-caller cabinet statistics on
 `ppg_game_catalog`. The GAME-05 roster migration
 `supabase/migrations/20261228000100_learning_arcade_chapter_games.sql` extends
 the template constraint, adds the two new answer-syntax branches to
-`ppg_game_submit`/`ppg_game_check_item`, and seeds the six new draft games and
-36 items. Local migrations total 57 files. Neither migration writes attempts or
+`ppg_game_submit`/`ppg_game_check_item`, seeds the six new draft games and
+36 items, and updates the catalog `cleared` badge to pass-based semantics
+(see the catalog contract below). Local migrations total 57 files. Neither
+migration writes attempts or
 the XP ledger; the check path (`ppg_game_check_item` and `POST /api/games/check`)
 is read-only and writes no attempt and no ledger row. The check route adds a
 per-IP fixed-window throttle in `lib/gameCheckLimit.ts` so the read-only check
@@ -126,16 +129,48 @@ GAME-05 content uses the same grounding rules for the six new games:
   Set Up Slide Show options, and online-meeting preparation from chapter 9.
 - The three existing MVP games/items (chapter 4, 6, 8) are unchanged.
 
+GAME-05 QA content corrections:
+
+- All 36 new items and six new titles/descriptions use natural Thai copy with
+  no inserted spaces between Thai words; spaces appear only around English
+  words and numbers as natural. `scripts/validate-content.py` enforces a
+  Thai-char + single space + Thai-char rule on GAME-05 game copy in replay and
+  live modes (the three legacy MVP games keep their earlier reviewed clause
+  spacing; mixed spaces around English/digit tokens stay allowed) and covers
+  the rule and its allowed mixed-spacing case in `--self-test`.
+- Answer-pattern leakage is removed and validated. `story_order` items use
+  varied non-sequential card keys per item and a shuffled card presentation
+  order that never equals the correct answer order; `slide_clinic` chapter 5
+  items use varied tool keys, tool order and correct mappings across the six
+  items (not always `z1=a|z2=b`); hotspot groups and hotspots are shuffled so
+  the correct answer is not consistently the first hotspot and positions vary
+  across items. The validator checks all of these in replay/live mode and
+  self-test, and answer correctness is unchanged.
+- Chapter 2 item 2 now aligns four slots/cards to the two storyboard parts
+  (image and sound) plus character/scene and camera angle, removing the
+  overlapping speech/music-vs-sound-card mismatch. Chapter 2 item 3 replaces
+  the arbitrarily ordered language principles with the inherently ordered
+  storyboard creation workflow and meaningful slot labels; chapter 2 items 1
+  and 4 also use meaningful ordered slot labels.
+- Chapter 3 item 3 removes the keyboard F5/Shift+F5 group so only the Slide
+  Show tab command From Beginning answers "start from slide 1"; item 6 asks
+  which window component combines the command tabs (Ribbon), not "which tab".
+  Chapter 7 item 3 asks which command moves a newly added org-chart shape
+  below the selected position (Demote), matching the lesson. Chapter 9 item 5
+  asks which command opens the Set Up Slide Show settings dialog and removes
+  the conflicting delivery-option labels so only Set Up Slide Show is correct.
+
 D7 content review remains pending for all nine games. The owner or advisor
 must still approve the Thai wording, the mock content, and the explanations
 before production publication. Seed content lives in
 `supabase/migrations/20261225000200_learning_arcade_mvp_content.sql` (three MVP
 games) and
 `supabase/migrations/20261228000100_learning_arcade_chapter_games.sql` (six
-GAME-05 games) and is seeded as draft; see the publication gate above.
-`scripts/validate-content.py` validates the 9-game/54-item roster, game
-catalog, item copy, nested payload JSON, template payload shapes, and canonical
-answer keys in replay and live modes.
+GAME-05 games) and is seeded as draft; see the publication gate above. The
+nine-game/54-item roster (six items per game) is validated by
+`scripts/validate-content.py` together with the game catalog, item copy,
+nested payload JSON, template payload shapes, canonical answer keys, natural
+Thai spacing, and answer-pattern anti-leak checks in replay and live modes.
 
 ## Item and template schemas
 
@@ -278,8 +313,12 @@ mission instruction. Each item uses 4-6 slots (`sN` keys, sorted numerically)
 and the same number of cards with unique lowercase `[a-z0-9_]+` keys and
 non-empty `text_th`. The learner places one card in each slot. The canonical
 answer is `s1=<card>|s2=<card>|...`, sorted by slot key; each card must be used
-exactly once in the correct answer, for example `s1=a|s2=b|s3=c|s4=d`.
-`check_answer_key` stores that string.
+exactly once in the correct answer. GAME-05 items vary card keys per item and
+shuffle the `payload.cards` presentation order so it never equals the decoded
+answer order, and no answer is a predictable sequential key order (for example
+not `s1=a|s2=b|s3=c|s4=d`); the validator enforces both the presentation/answer
+difference and the non-sequential key rule. `check_answer_key` stores that
+string.
 
 ### `hotspot`
 
@@ -308,6 +347,10 @@ each hotspot key is unique within the mission and matches `[a-z0-9_]+`). The
 learner taps one hotspot for the mission task in `prompt_th`. The canonical
 answer is `pick=<hotspotKey>` and must name a real hotspot in the payload, for
 example `pick=table` or `pick=view`; `check_answer_key` stores that string.
+GAME-05 hotspot items shuffle group/hotspot presentation order and vary the
+correct answer positions across the six items; the validator rejects a game
+whose answers are consistently the first hotspot or always at the same
+position.
 
 ### Answer formats and preview UI
 
@@ -330,7 +373,12 @@ validates the per-template answer syntax before exact-match comparison with
 - `hotspot`: `^pick=[a-z0-9_]+$`
 
 Invalid syntax returns `invalid_answer_format`; a valid string that does not
-match the key is scored as incorrect. `lib/games.ts` exports
+match the key is scored as incorrect. `scripts/validate-content.py` also
+checks the seeded answer-pattern anti-leak rules in replay and live modes and
+`--self-test`: story_order cards order differs from the decoded answer order
+and is not a predictable sequential card-key order, answer keys vary across a
+game's items, slide_clinic answers vary across items, and hotspot answers are
+not consistently first with varied positions. `lib/games.ts` exports
 `gameAnswerSyntaxValid`, the format and parse helpers for each template, and
 payload guards. The preview is client-side only: chart type and element toggles
 render a live chart preview, and stage cue cards animate with the mapped CSS
@@ -450,7 +498,10 @@ the three original MVP games it was unreachable through first clears alone
 first clears can award up to 9 x 10 = 90 XP/day: the 50 XP cap is now
 meaningful and is reached after five distinct first clears (the sixth through
 ninth clears on the same Asia/Bangkok day return `daily_cap` and award 0 XP).
-The server cap logic is unchanged.
+The server cap logic is unchanged. Catalog `cleared` is pass-based (any
+attempt with score >= 600 or a `game_clear` ledger row), so a passed attempt
+capped out of XP still shows the cleared badge; the XP reward itself remains
+ledger/cap based.
 
 ## Availability, publication, and chapter gating
 
@@ -564,8 +615,13 @@ Stats are scoped to the calling learner (`auth.uid()`):
 - `best`: `{score, stars}` for the learner's best attempt on that game, ordered
   by `score desc, created_at asc, id asc`. No attempts gives `{score: 0, stars: 0}`.
 - `attempts`: the learner's attempt count for that game.
-- `cleared`: true when a `game_clear` XP ledger row exists for the learner and
-  game.
+- `cleared`: true when the learner has any passed attempt for that game
+  (score >= 600) OR a `game_clear` XP ledger row exists. This is a pass-based
+  cleared badge: a passed attempt that received no XP because the 50 XP daily
+  cap was already full still reports `cleared: true`. XP rewards remain
+  ledger/cap based, and `ppg_game_start.reward.cleared` below still reports
+  whether the `game_clear` ledger row exists; `best` and `attempts` are
+  unchanged.
 
 Teacher and admin calls receive neutral zero stats (`best {score: 0, stars: 0}`,
 `attempts: 0`, `cleared: false`). No learner's statistics are ever computed for
@@ -612,8 +668,10 @@ Success:
 
 `best` is `{score: 0, stars: 0}` when the learner has no attempts for that game.
 `attempts` is the learner's attempt count for that game. `daily_xp` is the
-learner's game_clear XP already granted today in Asia/Bangkok. `cleared` means a
-`game_clear` ledger row exists for this game.
+learner's game_clear XP already granted today in Asia/Bangkok. In this start
+reward object, `cleared` means a `game_clear` ledger row exists for this game
+(the XP ledger flag; the catalog `cleared` badge is pass-based as described
+above).
 
 Failure shapes: `{ "status": "unauthorized", "detail": "unauthorized" }`,
 `{ "status": "denied", "detail": "forbidden" | "gate_closed" }`,
@@ -1027,7 +1085,10 @@ needs owner approval under D8 or GAME-06.
 ## Open decisions and assumptions
 
 - D7: owner or advisor review of the seeded Thai game copy, mock slides, chart
-  data stories, stage scenes, and explanations is pending. Migrations seed the
+  data stories, stage scenes, and explanations is pending. All nine games
+  (6 items each, 54 items) remain draft in migrations; GAME-05 QA fixed the
+  Thai spacing, answer-pattern leakage, and chapter 2/3/7/9 wording against the
+  lessons, but D7 sign-off is still required. Migrations seed the
   games as draft and `supabase/seed.sql` publishes them only locally; production
   publication requires a separate owner-approved migration or admin step after
   D7/D8/D9 sign-off.
@@ -1052,10 +1113,13 @@ needs owner approval under D8 or GAME-06.
 - D7 (updated content): the chart preview labels and Stage Cue `object_key`
   fields are new seed content and remain part of the pending owner/advisor D7
   review.
+- D8 (cleared badge note): `ppg_game_catalog.cleared` is pass-based (passed
+  attempt score >= 600 OR `game_clear` ledger row), while the +10 XP reward
+  stays ledger/cap based; `ppg_game_start.reward.cleared` still reflects the
+  `game_clear` ledger row. A daily-cap pass therefore shows cleared in the
+  catalog with `xp_awarded: 0`.
 - D9: the original three-game MVP scope was provisional; GAME-05 adds the six
   remaining chapter games (9 games / 54 items) as draft content pending D7.
-  templates and chapter choices. The owner may swap one game for Ribbon Rush or
-  Slide Storyline before implementation ships to learners.
 - No production deploy or production migration apply is part of this task. A
   backed-up production apply remains required before rollout.
 - Research exports are unchanged and do not read the XP ledger or game attempts.

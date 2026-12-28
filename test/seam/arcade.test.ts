@@ -84,20 +84,20 @@ const CORRECT = {
     '6': 's1=audio_pop|s2=video_trigger_fade|s3=slide_exit',
   },
   storyOrder: {
-    '1': 's1=a|s2=b|s3=c|s4=d|s5=e',
-    '2': 's1=a|s2=b|s3=c|s4=d',
-    '3': 's1=a|s2=b|s3=c|s4=d|s5=e',
-    '4': 's1=a|s2=b|s3=c|s4=d|s5=e',
-    '5': 's1=a|s2=b|s3=c|s4=d',
-    '6': 's1=a|s2=b|s3=c|s4=d|s5=e',
+    '1': 's1=opening|s2=problem|s3=evidence|s4=solution|s5=closing',
+    '2': 's1=audience|s2=goal|s3=content|s4=check',
+    '3': 's1=cover|s2=purpose|s3=outline|s4=details|s5=wrapup',
+    '4': 's1=goal|s2=data|s3=tool|s4=design|s5=rehearse',
+    '5': 's1=background|s2=type|s3=image|s4=amount',
+    '6': 's1=structure|s2=detail|s3=media|s4=rehearse|s5=present',
   },
   storyboard: {
-    '1': 's1=a|s2=b|s3=c|s4=d|s5=e',
-    '2': 's1=a|s2=b|s3=c|s4=d|s5=e',
-    '3': 's1=a|s2=b|s3=c|s4=d',
-    '4': 's1=a|s2=b|s3=c|s4=d|s5=e',
-    '5': 's1=a|s2=b|s3=c|s4=d',
-    '6': 's1=a|s2=b|s3=c|s4=d',
+    '1': 's1=content|s2=characters|s3=board|s4=animate|s5=review',
+    '2': 's1=image|s2=sound|s3=cast|s4=camera',
+    '3': 's1=goal|s2=gather|s3=select|s4=draft|s5=check',
+    '4': 's1=theme|s2=scene|s3=synopsis|s4=message|s5=character',
+    '5': 's1=content|s2=visuals|s3=audio|s4=motion',
+    '6': 's1=readthrough|s2=flow|s3=dialogue|s4=pages',
   },
   ribbonRush: {
     '1': 'pick=table',
@@ -108,12 +108,12 @@ const CORRECT = {
     '6': 'pick=ribbon',
   },
   objectFixer: {
-    '1': 'z1=a|z2=b',
-    '2': 'z1=a|z2=b',
-    '3': 'z1=a|z2=b',
-    '4': 'z1=a|z2=b',
-    '5': 'z1=a|z2=b',
-    '6': 'z1=a|z2=b',
+    '1': 'z1=corrections|z2=crop',
+    '2': 'z1=picture_layout|z2=picture_border',
+    '3': 'z1=shape_fill|z2=shape_outline',
+    '4': 'z1=bring_forward|z2=send_to_back',
+    '5': 'z1=group|z2=change_shape',
+    '6': 'z1=picture_effects|z2=reset_picture',
   },
   diagramDetective: {
     '1': 'pick=hierarchy',
@@ -1788,6 +1788,73 @@ test(
         cleared: false,
       })
     }
+  },
+)
+
+test(
+  'Catalog cleared badge is pass-based: a daily-cap pass with no ledger row is still cleared, while XP stays ledger/cap gated',
+  { skip: !hasLocalStack },
+  () => {
+    const wrongChart = {
+      '4': 'type=column|elements=',
+      '5': 'type=column|elements=',
+      '6': 'type=column|elements=',
+    }
+    const out = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        INSERT INTO public.ppg_xp_ledger (learner_id, event_type, event_ref, amount, created_at) VALUES
+          ('${ids.learner2}', 'game_clear', 'cap-fill-1', 10, ${nowBangkokNoon}),
+          ('${ids.learner2}', 'game_clear', 'cap-fill-2', 10, ${nowBangkokNoon}),
+          ('${ids.learner2}', 'game_clear', 'cap-fill-3', 10, ${nowBangkokNoon}),
+          ('${ids.learner2}', 'game_clear', 'cap-fill-4', 10, ${nowBangkokNoon}),
+          ('${ids.learner2}', 'game_clear', 'cap-fill-5', 10, ${nowBangkokNoon});
+        ${asRole('learner', ids.learner2)}
+        SELECT 'start_daily=' || (ppg_game_start('${GAME.chartMatch}') -> 'reward' ->> 'daily_xp');
+        ${submit('cap_pass', GAME.chartMatch, {
+          '1': CORRECT.chartMatch['1'],
+          '2': CORRECT.chartMatch['2'],
+          '3': CORRECT.chartMatch['3'],
+          ...wrongChart,
+        })}
+        SELECT 'chart=' || (SELECT to_jsonb(c)::text FROM ppg_game_catalog() c WHERE c.game_key = '${GAME.chartMatch}');
+        RESET ROLE;
+        SELECT 'chart_ledger=' || count(*) FROM public.ppg_xp_ledger
+          WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear'
+            AND event_ref = '${GAME.chartMatch}';
+        SELECT 'ledger_total=' || count(*) || ':' || coalesce(sum(amount), 0) FROM public.ppg_xp_ledger
+          WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear';
+        SELECT 'attempts=' || count(*) FROM public.ppg_game_attempts
+          WHERE learner_id = '${ids.learner2}' AND game_key = '${GAME.chartMatch}';
+      ROLLBACK;`,
+    )
+    expect(lineValue(out, 'start_daily')).toBe('50')
+    const capPass = jsonProbe(out, 'cap_pass')
+    expect(capPass).toMatchObject({
+      ok: true,
+      score: 600,
+      stars: 1,
+      passed: true,
+    })
+    expect(capPass.reward).toEqual({
+      xp_awarded: 0,
+      daily_xp: 50,
+      daily_cap: 50,
+      reason: 'daily_cap',
+    })
+    const chart = jsonProbe(out, 'chart')
+    expect({
+      best: chart.best,
+      attempts: chart.attempts,
+      cleared: chart.cleared,
+    }).toEqual({
+      best: { score: 600, stars: 1 },
+      attempts: 1,
+      cleared: true,
+    })
+    expect(lineValue(out, 'chart_ledger')).toBe('0')
+    expect(lineValue(out, 'ledger_total')).toBe('5:50')
+    expect(lineValue(out, 'attempts')).toBe('1')
   },
 )
 

@@ -385,6 +385,28 @@ test('catalog rows carry per-caller cabinet stats alongside existing fields', as
   })
 })
 
+test('catalog passes through the pass-based cleared badge independently of best score', async () => {
+  const passedWithoutReward = {
+    ...row,
+    game_key: 'chapter-06-chart-match',
+    chapter_key: 'chapter-06',
+    template: 'chart_lab',
+    best: { score: 600, stars: 1 },
+    attempts: 1,
+    cleared: true,
+  }
+  const passedClearedFalse = { ...passedWithoutReward, cleared: false }
+  const client = fakeClient({
+    data: [passedWithoutReward, passedClearedFalse],
+    error: null,
+  })
+  createSupaSessionClient.mockResolvedValueOnce(client.sup)
+  await expect(listPublishedGames()).resolves.toEqual({
+    status: 'ok',
+    games: [passedWithoutReward, passedClearedFalse],
+  })
+})
+
 test('catalog rows reject malformed, partial or inconsistent stats', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   const valid = {

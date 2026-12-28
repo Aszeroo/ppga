@@ -30,7 +30,10 @@ import {
  * are surfaced. scenario_branch stays hidden until its player exists. Game Feel cabinet
  * stats (`best`, `attempts`, `cleared`) are validated when present and passed
  * through for the calling learner; they are scoped to auth.uid() in the RPC
- * and staff receive neutral zeros. A non-array RPC payload is treated as an
+ * and staff receive neutral zeros. `cleared` is a pass-based badge (the RPC
+ * sets it when any attempt reached score >= 600 or a game_clear ledger row
+ * exists), so the client never recomputes it from `best` or `attempts`. A
+ * non-array RPC payload is treated as an
  * upstream error (logged), not as an empty catalog.
  */
 
