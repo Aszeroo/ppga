@@ -13,6 +13,7 @@ import {
 } from '../../../components/games/ArcadeCabinet'
 import {
   arcadeLobbyCatalogState,
+  orderArcadeGames,
   resolveArcadeLobbyAccess,
   summarizeArcadeLobby,
 } from '../../../components/games/arcadeLobby'
@@ -159,7 +160,8 @@ async function ArcadeLobby() {
     )
   }
 
-  const summary = summarizeArcadeLobby(games)
+  const orderedGames = orderArcadeGames(games)
+  const summary = summarizeArcadeLobby(orderedGames)
   const cabinetCopy: ArcadeCabinetCopy = {
     machineLabel: t('machineLabel'),
     screenLabel: t('cabinetScreenLabel'),
@@ -170,6 +172,15 @@ async function ArcadeLobby() {
     attemptsCount: t('attemptsCount'),
     clearedBadge: t('clearedBadge'),
     starsEarned: t('starsEarned'),
+    themeLabels: {
+      slide_clinic: t('themeSlideClinic'),
+      chart_lab: t('themeChartLab'),
+      stage_cue: t('themeStageCue'),
+      storybook: t('themeStorybook'),
+      command_deck: t('themeCommandDeck'),
+      puzzle_lab: t('themePuzzleLab'),
+      event_stage: t('themeEventStage'),
+    },
   }
 
   return (
@@ -195,6 +206,9 @@ async function ArcadeLobby() {
             role="group"
             aria-label={t('arcadeSummaryLabel')}
           >
+            <p className="ppg-arcade-summary-chip" data-ppg-arcade-summary="total">
+              {t('arcadeSummaryTotal', { total: String(summary.total) })}
+            </p>
             <p className="ppg-arcade-summary-chip" data-ppg-arcade-summary="played">
               {t('arcadeSummaryPlayed', {
                 played: String(summary.played),
@@ -250,7 +264,7 @@ async function ArcadeLobby() {
           aria-label={t('arcadeCabinetsHeading')}
           data-ppg-arcade-grid="true"
         >
-          {games.map((game, index) => (
+          {orderedGames.map((game, index) => (
             <li key={game.game_key} className="ppg-arcade-grid-item">
               <ArcadeCabinet
                 game={game}

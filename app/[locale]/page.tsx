@@ -395,6 +395,15 @@ async function LearnerHub({ role }: { role: string | null | undefined }) {
             attemptsCount: tG('attemptsCount'),
             clearedBadge: tG('clearedBadge'),
             starsEarned: tG('starsEarned'),
+            themeLabels: {
+              slide_clinic: tG('themeSlideClinic'),
+              chart_lab: tG('themeChartLab'),
+              stage_cue: tG('themeStageCue'),
+              storybook: tG('themeStorybook'),
+              command_deck: tG('themeCommandDeck'),
+              puzzle_lab: tG('themePuzzleLab'),
+              event_stage: tG('themeEventStage'),
+            },
           },
         }}
       />

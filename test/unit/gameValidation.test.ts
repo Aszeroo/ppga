@@ -703,3 +703,145 @@ test('isGameAnswerComplete requires every payload zone/slot or a chart type, not
   expect(isGameAnswerComplete({ payload: null as never }, 'z1=a|z2=b')).toBe(false)
   expect(isGameAnswerComplete(null, 'z1=a|z2=b')).toBe(false)
 })
+
+const storyOrderItem = (order = 1): GameItem => ({
+  order_index: order,
+  prompt_th: `Prompt ${order}`,
+  payload: {
+    kind: 'story_order',
+    scene_title_th: 'Story scene',
+    slots: [
+      { key: 's1', label_th: 'Opening' },
+      { key: 's2', label_th: 'Problem' },
+      { key: 's3', label_th: 'Evidence' },
+      { key: 's4', label_th: 'Closing' },
+    ],
+    cards: [
+      { key: 'a', text_th: 'Card A' },
+      { key: 'b', text_th: 'Card B' },
+      { key: 'c', text_th: 'Card C' },
+      { key: 'd', text_th: 'Card D' },
+    ],
+  },
+})
+
+const hotspotItem = (order = 1, surface: 'ribbon' | 'smartart' | 'table' | 'delivery' = 'ribbon'): GameItem => ({
+  order_index: order,
+  prompt_th: `Prompt ${order}`,
+  payload: {
+    kind: 'hotspot',
+    surface,
+    headline_th: 'Ribbon headline',
+    groups: [
+      {
+        key: 'insert',
+        label_th: 'Insert tab',
+        hotspots: [
+          { key: 'pictures', label_th: 'Pictures' },
+          { key: 'table', label_th: 'Table' },
+        ],
+      },
+      {
+        key: 'home',
+        label_th: 'Home tab',
+        hotspots: [
+          { key: 'new_slide', label_th: 'New Slide' },
+          { key: 'layout', label_th: 'Layout' },
+        ],
+      },
+    ],
+  },
+})
+
+function storyStart(overrides: Partial<GameStartOk> = {}): GameStartOk {
+  return {
+    ...slideStart(),
+    game: {
+      game_key: 'chapter-01-slide-storyline',
+      chapter_key: 'chapter-01',
+      template: 'story_order',
+      title_th: 'Story Order',
+      description_th: 'Order the story cards',
+    },
+    items: [storyOrderItem(1)],
+    ...overrides,
+  }
+}
+
+function hotspotStart(overrides: Partial<GameStartOk> = {}): GameStartOk {
+  return {
+    ...slideStart(),
+    game: {
+      game_key: 'chapter-03-ribbon-rush',
+      chapter_key: 'chapter-03',
+      template: 'hotspot',
+      title_th: 'Ribbon Rush',
+      description_th: 'Find the ribbon command',
+    },
+    items: [hotspotItem(1)],
+    ...overrides,
+  }
+}
+
+test('validateGameStart accepts valid story_order and hotspot payloads and readGamePayload guards their kind', () => {
+  expect(validateGameStart(storyStart())).toBe('ok')
+  expect(validateGameStart(hotspotStart())).toBe('ok')
+  for (const surface of ['ribbon', 'smartart', 'table', 'delivery'] as const) {
+    expect(validateGameStart(hotspotStart({ items: [hotspotItem(1, surface)] }))).toBe('ok')
+  }
+  const story = storyOrderItem(1)
+  const hotspot = hotspotItem(1)
+  expect(readGamePayload('story_order', story.payload)).not.toBeNull()
+  expect(readGamePayload('hotspot', hotspot.payload)).not.toBeNull()
+  expect(readGamePayload('story_order', hotspot.payload)).toBeNull()
+  expect(readGamePayload('hotspot', story.payload)).toBeNull()
+  expect(readGamePayload('slide_clinic', story.payload)).toBeNull()
+  expect(itemIsPlayable(story, 'story_order')).toBe(true)
+  expect(itemIsPlayable(hotspot, 'hotspot')).toBe(true)
+  expect(itemIsPlayable(story, 'hotspot')).toBe(false)
+  expect(itemIsPlayable(hotspot, 'story_order')).toBe(false)
+  // Malformed payloads reject the whole round.
+  expect(validateGameStart(storyStart({ items: [{ ...story, payload: { ...story.payload, cards: [] } } as never] }))).toBe('invalid')
+  expect(
+    validateGameStart(
+      hotspotStart({
+        items: [
+          {
+            ...hotspot,
+            payload: {
+              ...(hotspot.payload as unknown as Record<string, unknown>),
+              surface: 'canvas',
+            },
+          } as never,
+        ],
+      }),
+    ),
+  ).toBe('invalid')
+})
+
+test('isValidGameAnswer and isGameAnswerComplete cover story_order and hotspot', () => {
+  const story = storyOrderItem(1)
+  expect(isValidGameAnswer('story_order', 's1=a|s2=b|s3=c|s4=d')).toBe(true)
+  expect(isValidGameAnswer('story_order', 's1=a')).toBe(true)
+  expect(isValidGameAnswer('story_order', 'pick=a')).toBe(false)
+  expect(isGameAnswerComplete(story, 's1=a|s2=b|s3=c|s4=d')).toBe(true)
+  expect(isGameAnswerComplete(story, 's4=d|s2=b|s1=a|s3=c')).toBe(true)
+  expect(isGameAnswerComplete(story, 's1=a|s2=b|s3=c')).toBe(false)
+  expect(isGameAnswerComplete(story, 's1=a|s2=b|s3=c|s4=d|s5=a')).toBe(false)
+  expect(isGameAnswerComplete(story, 's1=a|s2=b|s3=c|s4=a')).toBe(false)
+  expect(isGameAnswerComplete(story, 's1=a|s2=a|s3=b|s4=c')).toBe(false)
+  expect(isGameAnswerComplete(story, 's1=a|s2=b|s3=c|s4=zz')).toBe(false)
+  expect(isGameAnswerComplete(story, 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong')).toBe(false)
+  expect(isGameAnswerComplete(story, '')).toBe(false)
+
+  const hotspot = hotspotItem(1)
+  expect(isValidGameAnswer('hotspot', 'pick=table')).toBe(true)
+  expect(isValidGameAnswer('hotspot', 'pick=')).toBe(false)
+  expect(isValidGameAnswer('hotspot', 's1=a')).toBe(false)
+  expect(isGameAnswerComplete(hotspot, 'pick=table')).toBe(true)
+  expect(isGameAnswerComplete(hotspot, 'pick=pictures')).toBe(true)
+  expect(isGameAnswerComplete(hotspot, 'pick=missing')).toBe(false)
+  expect(isGameAnswerComplete(hotspot, 'pick=__wrong')).toBe(false)
+  expect(isGameAnswerComplete(hotspot, 'pick=table|pick=pictures')).toBe(false)
+  expect(isGameAnswerComplete(hotspot, '')).toBe(false)
+})

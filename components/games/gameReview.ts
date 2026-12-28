@@ -1,11 +1,15 @@
 import {
   gameAnswerSyntaxValid,
   gameChartLabPayload,
+  gameHotspotPayload,
   gameSlideClinicPayload,
   gameStageCuePayload,
+  gameStoryOrderPayload,
   parseChartLabAnswer,
+  parseHotspotAnswer,
   parseSlideClinicAnswer,
   parseStageCueAnswer,
+  parseStoryOrderAnswer,
   type GameItem,
   type GameTemplate,
 } from '../../lib/games'
@@ -93,6 +97,47 @@ export function describeGameAnswer(
     }
     if (pairs.length === 0) return { kind: 'unknown' }
     return { kind: 'pairs', pairs }
+  }
+
+  if (template === 'story_order') {
+    const payload = gameStoryOrderPayload(item.payload)
+    if (!payload) return { kind: 'unknown' }
+    const parsed = parseStoryOrderAnswer(trimmed)
+    const slotMap = new Map(payload.slots.map((slot) => [slot.key, slot.label_th]))
+    const cardMap = new Map(payload.cards.map((card) => [card.key, card.text_th]))
+    const parsedKeys = Object.keys(parsed)
+    if (parsedKeys.length === 0) return { kind: 'unknown' }
+    if (parsedKeys.some((key) => !slotMap.has(key))) return { kind: 'unknown' }
+    const pairs: Array<{ key: string; label: string; value: string }> = []
+    const usedCards = new Set<string>()
+    for (const slot of payload.slots) {
+      const cardKey = parsed[slot.key]
+      if (!cardKey) continue
+      if (usedCards.has(cardKey)) return { kind: 'unknown' }
+      const cardText = cardMap.get(cardKey)
+      if (!cardText) return { kind: 'unknown' }
+      usedCards.add(cardKey)
+      pairs.push({ key: slot.key, label: slot.label_th, value: cardText })
+    }
+    if (pairs.length === 0) return { kind: 'unknown' }
+    return { kind: 'pairs', pairs }
+  }
+
+  if (template === 'hotspot') {
+    const payload = gameHotspotPayload(item.payload)
+    if (!payload) return { kind: 'unknown' }
+    const pick = parseHotspotAnswer(trimmed)
+    if (!pick) return { kind: 'unknown' }
+    for (const group of payload.groups) {
+      const hotspot = group.hotspots.find((entry) => entry.key === pick)
+      if (hotspot) {
+        return {
+          kind: 'pairs',
+          pairs: [{ key: hotspot.key, label: group.label_th, value: hotspot.label_th }],
+        }
+      }
+    }
+    return { kind: 'unknown' }
   }
 
   return { kind: 'unknown' }

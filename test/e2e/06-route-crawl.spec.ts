@@ -213,15 +213,31 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
     await expect(page.locator('[data-ppg-arcade="lobby"]')).toBeVisible()
     await expect(page.locator('[data-ppg-arcade-hero="true"]')).toBeVisible()
     await expect(page.locator('[data-ppg-arcade-practice-note="true"]')).toBeVisible()
-    await expect(page.locator('[data-ppg-cabinet]')).toHaveCount(3)
-    await expect(page.locator('[data-ppg-game-link]')).toHaveCount(3)
+    await expect(page.locator('[data-ppg-cabinet]')).toHaveCount(9)
+    await expect(page.locator('[data-ppg-game-link]')).toHaveCount(9)
+    await expect(page.locator('[data-ppg-arcade-summary="total"]')).toContainText('9')
+    await expect(page.locator('[data-ppg-arcade-summary="stars"]')).toContainText('27')
+    const cabinetLinks = await page.locator('[data-ppg-game-link]').evaluateAll((links) =>
+      links.map((link) => link.getAttribute('data-ppg-game-link')),
+    )
+    expect(cabinetLinks).toEqual([
+      'chapter-01-slide-storyline',
+      'chapter-02-storyboard-builder',
+      'chapter-03-ribbon-rush',
+      'chapter-04-text-doctor',
+      'chapter-05-object-fixer',
+      'chapter-06-chart-match',
+      'chapter-07-diagram-detective',
+      'chapter-08-timing-director',
+      'chapter-09-presentation-day',
+    ])
     expectCleanCopy(await page.locator('main').first().innerText(), '/arcade cabinets')
 
     // The arcade start payload never ships answer keys or explanations to
     // the browser: the intro page HTML/flight data stays client-safe. Check
     // the unquoted key names (so escaped JSON keys cannot slip through) and
     // decode the RSC flight to assert the exact interactive template payload
-    // shapes for all three games.
+    // shapes for all nine chapter games.
     const forbiddenKeys = [
       'check_answer_key',
       'explanation_th',
@@ -230,14 +246,23 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
       'is_correct',
     ]
     const gameRoutes = [
+      { path: '/course/chapter-01/game', template: 'story_order' },
+      { path: '/course/chapter-02/game', template: 'story_order' },
+      { path: '/course/chapter-03/game', template: 'hotspot' },
       { path: '/course/chapter-04/game', template: 'slide_clinic' },
+      { path: '/course/chapter-05/game', template: 'slide_clinic' },
       { path: '/course/chapter-06/game', template: 'chart_lab' },
+      { path: '/course/chapter-07/game', template: 'hotspot' },
       { path: '/course/chapter-08/game', template: 'stage_cue' },
+      { path: '/course/chapter-09/game', template: 'hotspot' },
     ] as const
+    const hotspotSurfaces = ['ribbon', 'smartart', 'table', 'delivery']
     const stageEffects = ['fade', 'slide', 'zoom', 'pop', 'pulse', 'exit']
     for (const route of gameRoutes) {
       await page.goto(route.path)
       await expect(page.locator('[data-ppg-game-phase="intro"]')).toBeVisible()
+      await expect(page.locator('[data-ppg-game-start]')).toBeVisible()
+      expectCleanCopy(await page.locator('main').first().innerText(), `${route.path} intro`)
       const gameHtml = await page.content()
       for (const key of forbiddenKeys) {
         expect(gameHtml, `${route.path} game HTML leaks ${key}`).not.toContain(key)
@@ -309,7 +334,7 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
           for (const option of elementOptions) {
             expect(Object.keys(option).sort()).toEqual(['key', 'label_th'])
           }
-        } else {
+        } else if (route.template === 'stage_cue') {
           expect(Object.keys(payload).sort()).toEqual(['cueOptions', 'kind', 'scene', 'slots'])
           const scene = payload.scene as Record<string, unknown>
           expect(Object.keys(scene).sort()).toEqual(['objects', 'title_th'])
@@ -336,6 +361,60 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
             expect(Object.keys(cue).sort()).toEqual(['effect', 'key', 'label_th'])
             expect(stageEffects).toContain(cue.effect)
           }
+        } else if (route.template === 'story_order') {
+          expect(Object.keys(payload).sort()).toEqual([
+            'cards',
+            'kind',
+            'scene_title_th',
+            'slots',
+          ])
+          expect(typeof payload.scene_title_th).toBe('string')
+          expect((payload.scene_title_th as string).trim().length).toBeGreaterThan(0)
+          const slots = payload.slots as Record<string, unknown>[]
+          const cards = payload.cards as Record<string, unknown>[]
+          expect(slots.length).toBeGreaterThanOrEqual(4)
+          expect(slots.length).toBeLessThanOrEqual(6)
+          expect(cards).toHaveLength(slots.length)
+          for (const slot of slots) {
+            expect(Object.keys(slot).sort()).toEqual(['key', 'label_th'])
+            expect(typeof slot.key).toBe('string')
+            expect((slot.label_th as string).trim().length).toBeGreaterThan(0)
+          }
+          for (const card of cards) {
+            expect(Object.keys(card).sort()).toEqual(['key', 'text_th'])
+            expect(typeof card.key).toBe('string')
+            expect((card.text_th as string).trim().length).toBeGreaterThan(0)
+          }
+        } else {
+          expect(Object.keys(payload).sort()).toEqual([
+            'groups',
+            'headline_th',
+            'kind',
+            'surface',
+          ])
+          expect(hotspotSurfaces).toContain(payload.surface)
+          expect(typeof payload.headline_th).toBe('string')
+          expect((payload.headline_th as string).trim().length).toBeGreaterThan(0)
+          const groups = payload.groups as Record<string, unknown>[]
+          expect(groups.length).toBeGreaterThanOrEqual(1)
+          expect(groups.length).toBeLessThanOrEqual(3)
+          let hotspotCount = 0
+          for (const group of groups) {
+            expect(Object.keys(group).sort()).toEqual(['hotspots', 'key', 'label_th'])
+            expect(typeof group.key).toBe('string')
+            expect((group.label_th as string).trim().length).toBeGreaterThan(0)
+            const hotspots = group.hotspots as Record<string, unknown>[]
+            expect(hotspots.length).toBeGreaterThanOrEqual(1)
+            expect(hotspots.length).toBeLessThanOrEqual(8)
+            hotspotCount += hotspots.length
+            for (const hotspot of hotspots) {
+              expect(Object.keys(hotspot).sort()).toEqual(['key', 'label_th'])
+              expect(typeof hotspot.key).toBe('string')
+              expect((hotspot.label_th as string).trim().length).toBeGreaterThan(0)
+            }
+          }
+          expect(hotspotCount).toBeGreaterThanOrEqual(4)
+          expect(hotspotCount).toBeLessThanOrEqual(8)
         }
       }
     }

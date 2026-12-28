@@ -4,14 +4,18 @@ import {
   GAME_XP_PER_CLEAR,
   gameAnswerSyntaxValid,
   gameChartLabPayload,
+  gameHotspotPayload,
   gamePassed,
   gameSlideClinicPayload,
   gameStageCuePayload,
   gameStarsForScore,
+  gameStoryOrderPayload,
   isGameKey,
   parseChartLabAnswer,
+  parseHotspotAnswer,
   parseSlideClinicAnswer,
   parseStageCueAnswer,
+  parseStoryOrderAnswer,
   type GameFeedback,
   type GameItem,
   type GameItemPayload,
@@ -60,7 +64,13 @@ export const GAME_CHECK_EXPIRY_GRACE_MS = 1500
  */
 export { gameGradeForScore, type GameGrade } from '../../lib/games'
 
-const SUPPORTED_TEMPLATES = new Set(['slide_clinic', 'chart_lab', 'stage_cue'])
+const SUPPORTED_TEMPLATES = new Set([
+  'slide_clinic',
+  'chart_lab',
+  'stage_cue',
+  'story_order',
+  'hotspot',
+])
 const REWARD_REASONS: readonly GameRewardReason[] = [
   'first_clear',
   'replay',
@@ -99,6 +109,8 @@ export function readGamePayload(template: unknown, payload: unknown): GameItemPa
   if (template === 'slide_clinic') return gameSlideClinicPayload(payload)
   if (template === 'chart_lab') return gameChartLabPayload(payload)
   if (template === 'stage_cue') return gameStageCuePayload(payload)
+  if (template === 'story_order') return gameStoryOrderPayload(payload)
+  if (template === 'hotspot') return gameHotspotPayload(payload)
   return null
 }
 
@@ -120,6 +132,9 @@ export function isValidGameAnswer(template: GameTemplate, answer: unknown): answ
  * - slide_clinic: every payload zone is assigned a known tool
  * - chart_lab: a chart type is selected and the canonical syntax is valid
  * - stage_cue: every payload slot is assigned a known cue
+ * - story_order: every payload slot is assigned a known card key, each card
+ *   used exactly once (a full permutation)
+ * - hotspot: the picked key is one of the payload's hotspot keys
  * Malformed payloads fail closed. The server still validates syntax and
  * completeness on submit.
  */
@@ -160,6 +175,32 @@ export function isGameAnswerComplete(
       const cueKey = parsed[slot.key]
       return typeof cueKey === 'string' && cueKeys.has(cueKey)
     })
+  }
+  if (payload.kind === 'story_order') {
+    const parsedPayload = gameStoryOrderPayload(payload)
+    if (!parsedPayload || !gameAnswerSyntaxValid('story_order', trimmed)) return false
+    const parsed = parseStoryOrderAnswer(trimmed)
+    const slotKeys = new Set(parsedPayload.slots.map((slot) => slot.key))
+    const cardKeys = new Set(parsedPayload.cards.map((card) => card.key))
+    if (Object.keys(parsed).some((key) => !slotKeys.has(key))) return false
+    const usedCards = new Set<string>()
+    for (const slot of parsedPayload.slots) {
+      const cardKey = parsed[slot.key]
+      if (typeof cardKey !== 'string' || !cardKeys.has(cardKey) || usedCards.has(cardKey)) {
+        return false
+      }
+      usedCards.add(cardKey)
+    }
+    return usedCards.size === parsedPayload.cards.length
+  }
+  if (payload.kind === 'hotspot') {
+    const parsedPayload = gameHotspotPayload(payload)
+    if (!parsedPayload || !gameAnswerSyntaxValid('hotspot', trimmed)) return false
+    const pick = parseHotspotAnswer(trimmed)
+    const hotspotKeys = new Set(
+      parsedPayload.groups.flatMap((group) => group.hotspots.map((hotspot) => hotspot.key)),
+    )
+    return pick.length > 0 && hotspotKeys.has(pick)
   }
   return false
 }

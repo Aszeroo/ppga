@@ -1,5 +1,6 @@
 import { Link } from '../../lib/i18n/routing'
 import { Icon, type IconName } from '../Icon'
+import { gameThemeFor, type GameTheme } from './gameIdentity'
 
 /**
  * Learning Arcade cabinet card (Phase 3 Game Feel, Arcade Cabinet lobby).
@@ -35,6 +36,9 @@ export interface ArcadeCabinetCopy {
   attemptsCount: string
   clearedBadge: string
   starsEarned: string
+  /** Optional translated theme labels keyed by game theme (slide_clinic,
+   * chart_lab, stage_cue, storybook, command_deck, puzzle_lab, event_stage). */
+  themeLabels?: Partial<Record<GameTheme, string>>
 }
 
 export type ArcadeCabinetVariant = 'full' | 'compact'
@@ -43,6 +47,8 @@ const TEMPLATE_ICONS: Record<string, IconName> = {
   slide_clinic: 'palette',
   chart_lab: 'chart',
   stage_cue: 'clock',
+  story_order: 'book',
+  hotspot: 'target',
 }
 
 /** Fill `{name}` placeholders in the copy templates passed from the server
@@ -100,6 +106,12 @@ export function ArcadeCabinet({
   const playAria = fillArcadeCopy(copy.playAria, { title: game.title_th })
   const state = played ? (cleared ? 'cleared' : 'played') : 'new'
   const icon = (game.template && TEMPLATE_ICONS[game.template]) || 'sparkles'
+  const theme = gameThemeFor({
+    template: game.template,
+    gameKey: game.game_key,
+    chapterKey: game.chapter_key,
+  })
+  const themeLabel = copy.themeLabels?.[theme]
 
   return (
     <article
@@ -108,12 +120,19 @@ export function ArcadeCabinet({
       data-ppg-game-card={game.game_key}
       data-ppg-cabinet-variant={variant}
       data-ppg-cabinet-state={state}
+      data-ppg-cabinet-template={game.template}
+      data-ppg-cabinet-theme={theme}
       aria-labelledby={titleId}
     >
       <header className="ppg-cabinet-marquee">
         <div className="ppg-cabinet-marquee-main">
           <p className="ppg-cabinet-machine">{machineText}</p>
           <h3 id={titleId} className="ppg-cabinet-title">{game.title_th}</h3>
+          {themeLabel ? (
+            <p className="ppg-cabinet-theme" data-ppg-cabinet-theme-label={theme}>
+              {themeLabel}
+            </p>
+          ) : null}
         </div>
         <span className="ppg-cabinet-icon" aria-hidden="true">
           <Icon name={icon} size={20} />

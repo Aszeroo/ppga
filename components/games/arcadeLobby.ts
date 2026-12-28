@@ -99,3 +99,20 @@ export function summarizeArcadeLobby(
   }
   return { total: games.length, played, cleared, stars, maxStars: games.length * 3 }
 }
+
+/** Order cabinet rows by chapter (chapter-01..chapter-09) then game_key so the
+ * lobby and dashboard always read in curriculum order regardless of the
+ * catalog's internal order_index (Gate 1-3 games were seeded after 4/6/8). */
+export function orderArcadeGames<
+  T extends { chapter_key?: string; game_key?: string },
+>(games: readonly T[]): T[] {
+  return games.slice().sort((left, right) => {
+    const leftChapter = left.chapter_key ?? ''
+    const rightChapter = right.chapter_key ?? ''
+    if (leftChapter !== rightChapter) return leftChapter < rightChapter ? -1 : 1
+    const leftKey = left.game_key ?? ''
+    const rightKey = right.game_key ?? ''
+    if (leftKey === rightKey) return 0
+    return leftKey < rightKey ? -1 : 1
+  })
+}

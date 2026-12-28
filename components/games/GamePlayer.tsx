@@ -36,10 +36,19 @@ import {
 } from './BattleStage'
 import { ChartLabItem } from './ChartLabItem'
 import { GameConfetti } from './GameConfetti'
-import { GameEnemy, gameEnemyForTemplate, type EnemyMood } from './GameEnemy'
+import { GameEnemy } from './GameEnemy'
+import { HotspotItem } from './HotspotItem'
 import { MascotReaction, type MascotMood } from './MascotReaction'
 import { SlideClinicItem } from './SlideClinicItem'
 import { StageCueItem } from './StageCueItem'
+import { StoryOrderItem } from './StoryOrderItem'
+import {
+  GAME_THEME_LABEL_KEYS,
+  gameEnemyForGame,
+  gameThemeFor,
+  type EnemyMood,
+  type GameTheme,
+} from './gameIdentity'
 import { describeGameAnswer } from './gameReview'
 import { useGameSound } from './useGameSound'
 import {
@@ -123,12 +132,6 @@ type CheckEntry = ServerCheckEntry | TimeoutCheckResult
 
 function isTimeoutEntry(entry: CheckEntry | undefined): entry is TimeoutCheckResult {
   return Boolean(entry && 'timedOut' in entry)
-}
-
-const THEME_LABEL_KEYS: Partial<Record<GameTemplate, string>> = {
-  slide_clinic: 'themeSlideClinic',
-  chart_lab: 'themeChartLab',
-  stage_cue: 'themeStageCue',
 }
 
 const MODE_OPTIONS: readonly GameMode[] = ['challenge', 'practice']
@@ -562,6 +565,12 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       : []
   const backChapter = chapterKey ?? (typeof game.chapter_key === 'string' ? game.chapter_key : '')
   const total = orderedItems.length
+  const gameSurface = (() => {
+    for (const item of orderedItems) {
+      if (item.payload.kind === 'hotspot') return item.payload.surface
+    }
+    return undefined
+  })()
 
   const [phase, setPhase] = useState<Phase>('intro')
   // Arcade Rush is the default mode; its API value stays `'challenge'`.
@@ -659,7 +668,12 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     longestStreak,
   })
   const fever = combo >= GAME_FEVER_MIN_COMBO
-  const enemyMeta = gameEnemyForTemplate(game.template)
+  const enemyMeta = gameEnemyForGame({
+    template: game.template,
+    gameKey: game.game_key,
+    chapterKey: game.chapter_key,
+    surface: gameSurface,
+  })
   const enemyName = tRaw(enemyMeta.nameKey)
   const enemyTaunt = tRaw(enemyMeta.tauntKey)
   const damagePerHit = total > 0 ? Math.ceil(BATTLE_ENEMY_MAX_HP / total) : 0
@@ -697,7 +711,13 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     Math.max(0, Math.min(1, missionRemaining / GAME_MISSION_SECONDS)) * 360,
   )}deg`
   const showHurry = timerLow && phase === 'round'
-  const themeLabelKey = THEME_LABEL_KEYS[game.template as GameTemplate] ?? ''
+  const themeKey = gameThemeFor({
+    template: game.template,
+    gameKey: game.game_key,
+    chapterKey: game.chapter_key,
+    surface: gameSurface,
+  }) as GameTheme
+  const themeLabelKey = GAME_THEME_LABEL_KEYS[themeKey]
   const feedbackMascotMessage = currentFeedback
     ? currentTimedOut
       ? t(currentFeedback.heartLost ? 'mascotCheckTimeout' : 'mascotCheckTimeoutNoHeart')
@@ -1594,6 +1614,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     if (game.template === 'slide_clinic') return <SlideClinicItem key={item.order_index} {...common} />
     if (game.template === 'chart_lab') return <ChartLabItem key={item.order_index} {...common} />
     if (game.template === 'stage_cue') return <StageCueItem key={item.order_index} {...common} />
+    if (game.template === 'story_order') return <StoryOrderItem key={item.order_index} {...common} />
+    if (game.template === 'hotspot') return <HotspotItem key={item.order_index} {...common} />
     return null
   }
 
@@ -1786,6 +1808,10 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           heroPose={data.passed ? 'victory' : 'defeat'}
           outcome={data.passed ? 'victory' : 'defeat'}
           finalBlow={data.passed && enemyHp > 0}
+          enemy={enemyMeta}
+          gameKey={game.game_key}
+          chapterKey={game.chapter_key}
+          surface={gameSurface}
         />
         <div className="ppg-game-score-row">
           <p className="ppg-game-score" data-ppg-game-score={data.score}>
@@ -1944,7 +1970,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       data-ppg-game-player={game.game_key}
       data-ppg-game-phase={phase}
       data-ppg-game-template={game.template}
-      data-ppg-game-theme={game.template}
+      data-ppg-game-theme={themeKey}
       data-ppg-game-mode={mode}
       data-ppg-game-fever={phase === 'round' ? (fever ? 'true' : 'false') : undefined}
       data-ppg-game-fx={phase === 'round' || phase === 'submitting' ? fx?.kind : undefined}
@@ -1952,8 +1978,16 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     >
       {header}
       {phase === 'intro' && (
-        <section className="ppg-game-intro" data-ppg-game-intro="true">
-          <div className="ppg-game-marquee" data-ppg-game-marquee="true">
+        <section
+          className="ppg-game-intro"
+          data-ppg-game-intro="true"
+          data-ppg-game-theme={themeKey}
+        >
+          <div
+            className="ppg-game-marquee"
+            data-ppg-game-marquee="true"
+            data-ppg-game-marquee-theme={themeKey}
+          >
             <p className="ppg-game-marquee-strip" aria-hidden="true" />
             <p className="ppg-game-marquee-kicker" data-ppg-game-marquee-kicker="true">
               {t('arcadeRushKicker')}
@@ -1974,6 +2008,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             >
               <GameEnemy
                 template={game.template}
+                enemy={enemyMeta}
                 mood="idle"
                 label={tRaw('enemyAria', { name: enemyName })}
                 className="ppg-game-boss-preview-enemy"
@@ -2088,7 +2123,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
         <section
           className="ppg-game-round"
           data-ppg-game-round="true"
-          data-ppg-game-theme={game.template}
+          data-ppg-game-theme={themeKey}
           data-ppg-game-fever={fever ? 'true' : 'false'}
           data-ppg-game-fx={fx?.kind}
           data-ppg-game-shake={fx && fx.kind !== 'correct' ? 'true' : undefined}
@@ -2108,10 +2143,14 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             fx={battleFx}
             fever={fever}
             onFxEnd={clearBattleFx}
+            enemy={enemyMeta}
+            gameKey={game.game_key}
+            chapterKey={game.chapter_key}
+            surface={gameSurface}
           />
           <div
             className="ppg-game-theme-fx"
-            data-ppg-game-theme-fx={game.template}
+            data-ppg-game-theme-fx={themeKey}
             aria-hidden="true"
           >
             <span className="ppg-game-theme-grid" />
@@ -2169,7 +2208,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
                 {tRaw('missionTag', { current: index + 1 })}
               </span>
               {themeLabelKey ? (
-                <span className="ppg-game-theme-tag" data-ppg-game-theme-tag={game.template}>
+                <span className="ppg-game-theme-tag" data-ppg-game-theme-tag={themeKey}>
                   {tRaw(themeLabelKey)}
                 </span>
               ) : null}

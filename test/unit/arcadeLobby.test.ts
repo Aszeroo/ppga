@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import thMessages from '../../messages/th.json'
 import {
   arcadeLobbyCatalogState,
+  orderArcadeGames,
   resolveArcadeLobbyAccess,
   summarizeArcadeLobby,
 } from '../../components/games/arcadeLobby'
@@ -91,6 +92,33 @@ test('resolveArcadeLobbyAccess: staff/closed profiles, expired sessions and upst
   ).toBe('ok')
 })
 
+test('orderArcadeGames orders cabinets by chapter then game key', () => {
+  const input = [
+    { game_key: 'chapter-08-timing-director', chapter_key: 'chapter-08' },
+    { game_key: 'chapter-04-text-doctor', chapter_key: 'chapter-04' },
+    { game_key: 'chapter-06-chart-match', chapter_key: 'chapter-06' },
+    { game_key: 'chapter-03-ribbon-rush', chapter_key: 'chapter-03' },
+    { game_key: 'chapter-01-slide-storyline', chapter_key: 'chapter-01' },
+    { game_key: 'chapter-09-presentation-day', chapter_key: 'chapter-09' },
+    { game_key: 'chapter-02-storyboard-builder', chapter_key: 'chapter-02' },
+    { game_key: 'chapter-07-diagram-detective', chapter_key: 'chapter-07' },
+    { game_key: 'chapter-05-object-fixer', chapter_key: 'chapter-05' },
+  ]
+  const ordered = orderArcadeGames(input)
+  expect(ordered.map((game) => game.chapter_key)).toEqual([
+    'chapter-01', 'chapter-02', 'chapter-03', 'chapter-04', 'chapter-05',
+    'chapter-06', 'chapter-07', 'chapter-08', 'chapter-09',
+  ])
+  // The input array is not mutated.
+  expect(input[0].chapter_key).toBe('chapter-08')
+  expect(
+    orderArcadeGames([
+      { game_key: 'b', chapter_key: 'chapter-01' },
+      { game_key: 'a', chapter_key: 'chapter-01' },
+    ]).map((game) => game.game_key),
+  ).toEqual(['a', 'b'])
+})
+
 test('arcadeLobbyCatalogState maps ready, empty and error reads', () => {
   expect(arcadeLobbyCatalogState('ok', [{ game_key: 'a' }])).toBe('ready')
   expect(arcadeLobbyCatalogState('ok', [])).toBe('empty')
@@ -150,6 +178,8 @@ test('the /arcade page is a dynamic server page with gate redirects, staff/empty
   expect(page).toContain('resolveArcadeLobbyAccess(')
   expect(page).toContain('arcadeLobbyCatalogState(')
   expect(page).toContain('summarizeArcadeLobby(')
+  expect(page).toContain('orderArcadeGames(')
+  expect(page).toContain('orderedGames.map((game, index) =>')
   expect(page).toContain("redirect('/login')")
   expect(page).toContain("redirect('/')")
   expect(page).toContain("redirect('/pre-test')")
@@ -187,6 +217,9 @@ test('the /arcade page is a dynamic server page with gate redirects, staff/empty
   expect(page).toContain('id="ppg-arcade-cabinets-title"')
   expect(page).toContain("t('arcadeCabinetsHeading')")
   expect(page).toContain("t('arcadeSummaryLabel')")
+  expect(page).toContain('data-ppg-arcade-summary="total"')
+  expect(page).toContain("t('arcadeSummaryTotal'")
+  expect(page).toContain('data-ppg-arcade-summary="played"')
   expect(page).toContain("t('arcadeSummaryPlayed'")
   expect(page).toContain("t('arcadeSummaryCleared'")
   expect(page).toContain("t('arcadeSummaryStars'")
@@ -203,6 +236,10 @@ test('the /arcade page is a dynamic server page with gate redirects, staff/empty
   expect(page).toContain("t('cabinetScreenLabel')")
   expect(page).toContain("t('playAria')")
   expect(page).toContain("t('starsEarned')")
+  expect(page).toContain("t('themeStorybook')")
+  expect(page).toContain("t('themeCommandDeck')")
+  expect(page).toContain("t('themePuzzleLab')")
+  expect(page).toContain("t('themeEventStage')")
 
   // Raw backend detail never renders; the catalog is the only list source.
   expect(page).not.toMatch(/\.detail\b/)
@@ -246,6 +283,34 @@ test('new Thai arcade lobby copy and metadata exist and the retired dashboard co
     'arcadeSummaryStars',
     'arcadeBackLabel',
     'arcadeCabinetsHeading',
+    'arcadeSummaryTotal',
+    'themeStorybook',
+    'themeCommandDeck',
+    'themePuzzleLab',
+    'themeEventStage',
+    'enemyPlotName',
+    'enemyPlotTaunt',
+    'enemyCursorName',
+    'enemyCursorTaunt',
+    'enemyClutterName',
+    'enemyClutterTaunt',
+    'enemyDiagramName',
+    'enemyDiagramTaunt',
+    'enemyFrightName',
+    'enemyFrightTaunt',
+    'storySceneLabel',
+    'storySlotsLabel',
+    'storyCardsLabel',
+    'storyHint',
+    'storyClearAll',
+    'hotspotRootLabel',
+    'hotspotHint',
+    'hotspotClear',
+    'hotspotSurfaceRibbon',
+    'hotspotSurfaceSmartart',
+    'hotspotSurfaceTable',
+    'hotspotSurfaceDelivery',
+    'hotspotSurfaceFallback',
   ]
   for (const key of required) {
     expect(hasThai(games[key]), `games.${key}`).toBe(true)
@@ -281,12 +346,23 @@ test('cabinet CSS covers marquee, screen, deck, compact variant, hero/grid, redu
     '.ppg-arcade-preview-head',
     '.ppg-arcade-cabinets',
     '.ppg-arcade-cabinets-title',
+    '.ppg-cabinet-theme',
+    '.ppg-game-story',
+    '.ppg-game-story-slot',
+    '.ppg-game-story-card',
+    '.ppg-game-hotspot',
+    '.ppg-game-hotspot-button',
+    '.ppg-game-hotspot-ribbon',
+    '.ppg-game-hotspot-table',
   ]) {
     expect(block, selector).toContain(selector)
   }
   expect(block).toContain('@keyframes ppg-arcade-screen-glow')
   expect(block).toMatch(/\.ppg-cabinet-play\s*\{[^}]*min-height:\s*44px/)
   expect(block).toMatch(/\.ppg-arcade-enter\s*\{[^}]*min-height:\s*44px/)
+  expect(block).toMatch(/\.ppg-game-story-slot\s*\{[^}]*min-height:\s*44px/)
+  expect(block).toMatch(/\.ppg-game-story-card\s*\{[^}]*min-height:\s*44px/)
+  expect(block).toMatch(/\.ppg-game-hotspot-button\s*\{[^}]*min-height:\s*44px/)
   expect(block).toContain('prefers-reduced-motion')
   expect(block).toContain('@media (forced-colors: active)')
   expect(block).toContain('@media print')

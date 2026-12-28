@@ -64,6 +64,15 @@ const copy = {
     attemptsCount: 'Played {count} times',
     clearedBadge: 'Cleared',
     starsEarned: '{count} of 3 stars',
+    themeLabels: {
+      slide_clinic: 'ER',
+      chart_lab: 'Lab',
+      stage_cue: 'Stage',
+      storybook: 'Storybook',
+      command_deck: 'Command deck',
+      puzzle_lab: 'Puzzle lab',
+      event_stage: 'Event stage',
+    },
   },
 }
 
@@ -184,21 +193,74 @@ test('open gate renders the arcade lobby preview with three compact cabinets and
   }
 })
 
-test('the dashboard preview caps the cabinet list at three games', () => {
+test('the dashboard preview renders every published game (no three-game cap)', () => {
   const four = [
     ...games,
     {
       game_key: 'chapter-09-extra-game',
       chapter_key: 'chapter-09',
-      template: 'slide_clinic',
+      template: 'hotspot',
       title_th: 'Extra Game',
       description_th: 'Extra',
     },
   ]
   const { container } = renderHub({ status: 'ok', consent: true, submitted: true }, 'learner', four)
-  expect(container.querySelectorAll('[data-ppg-cabinet]')).toHaveLength(3)
-  expect(container.querySelectorAll('[data-ppg-game-link]')).toHaveLength(3)
-  expect(container.querySelector('[data-ppg-cabinet="chapter-09-extra-game"]')).toBeNull()
+  expect(container.querySelectorAll('[data-ppg-cabinet]')).toHaveLength(4)
+  expect(container.querySelectorAll('[data-ppg-game-link]')).toHaveLength(4)
+  expect(container.querySelector('[data-ppg-cabinet="chapter-09-extra-game"]')).toBeTruthy()
+})
+
+test('the dashboard preview shows all nine chapter cabinets in catalog order with distinct machine numbers', () => {
+  const roster = [
+    ['chapter-01-slide-storyline', 'chapter-01', 'story_order', 'Storyline'],
+    ['chapter-02-storyboard-builder', 'chapter-02', 'story_order', 'Storyboard'],
+    ['chapter-03-ribbon-rush', 'chapter-03', 'hotspot', 'Ribbon Rush'],
+    ['chapter-04-text-doctor', 'chapter-04', 'slide_clinic', 'Text Doctor'],
+    ['chapter-05-object-fixer', 'chapter-05', 'slide_clinic', 'Object Fixer'],
+    ['chapter-06-chart-match', 'chapter-06', 'chart_lab', 'Chart Match'],
+    ['chapter-07-diagram-detective', 'chapter-07', 'hotspot', 'Diagram Detective'],
+    ['chapter-08-timing-director', 'chapter-08', 'stage_cue', 'Timing Director'],
+    ['chapter-09-presentation-day', 'chapter-09', 'hotspot', 'Presentation Day'],
+  ].map(([game_key, chapter_key, template, title_th]) => ({
+    game_key,
+    chapter_key,
+    template,
+    title_th,
+    description_th: `Desc ${game_key}`,
+  }))
+  const { container } = renderHub(
+    { status: 'ok', consent: true, submitted: true },
+    'learner',
+    roster as never,
+  )
+  const reversed = roster.slice().reverse()
+  const { container: reversedContainer, unmount } = renderHub(
+    { status: 'ok', consent: true, submitted: true },
+    'learner',
+    reversed as never,
+  )
+  expect(
+    Array.from(reversedContainer.querySelectorAll('[data-ppg-cabinet]')).map((cabinet) =>
+      cabinet.getAttribute('data-ppg-cabinet'),
+    ),
+  ).toEqual(roster.map((game) => game.game_key))
+  unmount()
+  const cabinets = Array.from(container.querySelectorAll('[data-ppg-cabinet]'))
+  expect(cabinets).toHaveLength(9)
+  expect(cabinets.map((cabinet) => cabinet.getAttribute('data-ppg-cabinet'))).toEqual(
+    roster.map((game) => game.game_key),
+  )
+  expect(cabinets.map((cabinet) => cabinet.querySelector('.ppg-cabinet-machine')?.textContent)).toEqual(
+    Array.from({ length: 9 }, (_, index) => `Machine ${String(index + 1).padStart(2, '0')}`),
+  )
+  expect(container.querySelectorAll('[data-ppg-game-link]')).toHaveLength(9)
+  expect(container.querySelector('[data-ppg-cabinet="chapter-01-slide-storyline"] .ppg-cabinet-icon [data-ppg-icon="book"]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-cabinet="chapter-03-ribbon-rush"] .ppg-cabinet-icon [data-ppg-icon="target"]')).toBeTruthy()
+  expect(
+    container
+      .querySelector('[data-ppg-cabinet="chapter-03-ribbon-rush"]')
+      ?.getAttribute('data-ppg-cabinet-theme'),
+  ).toBe('command_deck')
 })
 
 test('an open gate with no published games renders nothing (no empty section)', () => {

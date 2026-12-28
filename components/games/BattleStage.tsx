@@ -5,7 +5,13 @@ import { useEffect, useRef, type CSSProperties } from 'react'
 import { useTranslations } from 'next-intl'
 
 import type { GameTemplate } from '../../lib/games'
-import { GameEnemy, gameEnemyForTemplate, type EnemyMood } from './GameEnemy'
+import { GameEnemy } from './GameEnemy'
+import {
+  gameEnemyForGame,
+  gameThemeFor,
+  type EnemyMood,
+  type GameEnemyMeta,
+} from './gameIdentity'
 
 /**
  * Learning Arcade character battle stage (Phase 3 Battle layer).
@@ -43,6 +49,11 @@ export interface BattleStageProps {
   finalBlow?: boolean
   onFxEnd?: () => void
   className?: string
+  /** Per-game identity: chapter/game_key resolve the chapter boss. */
+  gameKey?: string
+  chapterKey?: string
+  surface?: string
+  enemy?: GameEnemyMeta
 }
 
 export const BATTLE_ENEMY_MAX_HP = 100
@@ -113,10 +124,16 @@ export function BattleStage({
   finalBlow = false,
   onFxEnd,
   className,
+  gameKey,
+  chapterKey,
+  surface,
+  enemy,
 }: BattleStageProps) {
   const t = useTranslations('games')
   const tRaw = t as unknown as (key: string, values?: Record<string, string | number>) => string
-  const meta = gameEnemyForTemplate(template)
+  const meta =
+    enemy ?? gameEnemyForGame({ template, gameKey, chapterKey, surface })
+  const theme = gameThemeFor({ template, gameKey, chapterKey, surface })
   const enemyName = tRaw(meta.nameKey)
   const heroName = tRaw('heroName')
   const heroLevel = tRaw('heroLevel')
@@ -186,6 +203,7 @@ export function BattleStage({
       aria-label={rootLabel}
       data-ppg-game-battle="true"
       data-ppg-battle-mode={outcome ? 'result' : 'round'}
+      data-ppg-battle-theme={theme}
       data-ppg-battle-enemy={meta.slug}
       data-ppg-battle-enemy-mood={effectiveEnemyMood}
       data-ppg-battle-hero-pose={effectiveHeroPose}
@@ -259,6 +277,7 @@ export function BattleStage({
           <div className="ppg-game-battle-enemy-wrap">
             <GameEnemy
               template={template}
+              enemy={meta}
               mood={effectiveEnemyMood}
               label={enemyLabel}
               className="ppg-game-battle-enemy-sprite"

@@ -34,6 +34,15 @@ const copy: ArcadeCabinetCopy = {
   attemptsCount: 'Played {count} times',
   clearedBadge: 'Cleared',
   starsEarned: '{count} of 3 stars',
+  themeLabels: {
+    slide_clinic: 'ER',
+    chart_lab: 'Lab',
+    stage_cue: 'Stage',
+    storybook: 'Storybook',
+    command_deck: 'Command deck',
+    puzzle_lab: 'Puzzle lab',
+    event_stage: 'Event stage',
+  },
 }
 
 const baseGame: ArcadeCabinetGame = {
@@ -204,6 +213,15 @@ test('the real Thai message templates fill every placeholder in the cabinet copy
     attemptsCount: g.attemptsCount,
     clearedBadge: g.clearedBadge,
     starsEarned: g.starsEarned,
+    themeLabels: {
+      slide_clinic: g.themeSlideClinic,
+      chart_lab: g.themeChartLab,
+      stage_cue: g.themeStageCue,
+      storybook: g.themeStorybook,
+      command_deck: g.themeCommandDeck,
+      puzzle_lab: g.themePuzzleLab,
+      event_stage: g.themeEventStage,
+    },
   }
   const { container, getByRole } = renderCabinet(
     {
@@ -224,10 +242,87 @@ test('the real Thai message templates fill every placeholder in the cabinet copy
     fillArcadeCopy(g.attemptsCount, { count: 1 }),
   )
   expect(container.querySelector('[data-ppg-cabinet-cleared]')?.textContent).toContain(g.clearedBadge)
+  expect(container.querySelector('.ppg-cabinet-theme')?.textContent).toBe(g.themeChartLab)
   const link = container.querySelector('[data-ppg-game-link="chapter-06-chart-match"]')
   expect(link?.getAttribute('aria-label')).toBe(fillArcadeCopy(g.playAria, { title: 'Chart Match' }))
   expect(link?.textContent).toBe(g.play)
   expect(container.textContent).not.toMatch(/\{[A-Za-z0-9_]+\}/)
+})
+
+test('new chapter templates map to their own icons, themes and theme labels', () => {
+  const cases = [
+    {
+      game: {
+        game_key: 'chapter-01-slide-storyline',
+        chapter_key: 'chapter-01',
+        template: 'story_order',
+        title_th: 'Storyline',
+        description_th: 'Order the story cards',
+      },
+      icon: 'book',
+      theme: 'storybook',
+      label: 'Storybook',
+    },
+    {
+      game: {
+        game_key: 'chapter-03-ribbon-rush',
+        chapter_key: 'chapter-03',
+        template: 'hotspot',
+        title_th: 'Ribbon Rush',
+        description_th: 'Find the ribbon command',
+      },
+      icon: 'target',
+      theme: 'command_deck',
+      label: 'Command deck',
+    },
+    {
+      game: {
+        game_key: 'chapter-07-diagram-detective',
+        chapter_key: 'chapter-07',
+        template: 'hotspot',
+        title_th: 'Diagram Detective',
+        description_th: 'Pick the diagram tool',
+      },
+      icon: 'target',
+      theme: 'puzzle_lab',
+      label: 'Puzzle lab',
+    },
+    {
+      game: {
+        game_key: 'chapter-09-presentation-day',
+        chapter_key: 'chapter-09',
+        template: 'hotspot',
+        title_th: 'Presentation Day',
+        description_th: 'Prepare the delivery',
+      },
+      icon: 'target',
+      theme: 'event_stage',
+      label: 'Event stage',
+    },
+    {
+      game: {
+        game_key: 'chapter-05-object-fixer',
+        chapter_key: 'chapter-05',
+        template: 'slide_clinic',
+        title_th: 'Object Fixer',
+        description_th: 'Fix the slide objects',
+      },
+      icon: 'palette',
+      theme: 'slide_clinic',
+      label: 'ER',
+    },
+  ]
+  for (const entry of cases) {
+    const { container, unmount } = renderCabinet(entry.game as ArcadeCabinetGame, { machineNumber: 1 })
+    const article = container.querySelector('article.ppg-cabinet')
+    expect(article?.getAttribute('data-ppg-cabinet-template')).toBe(entry.game.template)
+    expect(article?.getAttribute('data-ppg-cabinet-theme')).toBe(entry.theme)
+    expect(container.querySelector(`.ppg-cabinet-icon [data-ppg-icon="${entry.icon}"]`)).toBeTruthy()
+    const label = container.querySelector('.ppg-cabinet-theme')
+    expect(label?.textContent).toBe(entry.label)
+    expect(label?.getAttribute('data-ppg-cabinet-theme-label')).toBe(entry.theme)
+    unmount()
+  }
 })
 
 test('fillArcadeCopy fills known keys and leaves unknown placeholders intact', () => {

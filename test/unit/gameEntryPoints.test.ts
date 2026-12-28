@@ -128,7 +128,8 @@ test('learner dashboard lists published games only when the gate is open for a l
   expect(arcade).toContain('href="/arcade"')
   expect(arcade).toContain('<ArcadeCabinet')
   expect(arcade).toContain('variant="compact"')
-  expect(arcade).toContain('games.slice(0, HUB_PREVIEW_LIMIT)')
+  expect(arcade).toContain('orderArcadeGames(games)')
+  expect(arcade).toContain('orderedGames.map((game, index) =>')
   expect(arcade).toContain('{copy.heading}')
   expect(arcade).toContain('{copy.intro}')
   expect(arcade).toContain('{copy.enterLabel}')
@@ -418,6 +419,61 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'battleDefeatBody',
     'battleFinalBlow',
     'battleResultLabel',
+    'themeStorybook',
+    'themeCommandDeck',
+    'themePuzzleLab',
+    'themeEventStage',
+    'enemyPlotName',
+    'enemyPlotTaunt',
+    'enemyCursorName',
+    'enemyCursorTaunt',
+    'enemyClutterName',
+    'enemyClutterTaunt',
+    'enemyDiagramName',
+    'enemyDiagramTaunt',
+    'enemyFrightName',
+    'enemyFrightTaunt',
+    'storySceneLabel',
+    'storySlotsLabel',
+    'storyCardsLabel',
+    'storyHint',
+    'storySlotEmpty',
+    'storySlotDropHint',
+    'storySlotClearHint',
+    'storySlotPlaceHint',
+    'storySlotReplaceHint',
+    'storySlotAria',
+    'storySlotAssignedAria',
+    'storySlotPlaceAria',
+    'storySlotReplaceAria',
+    'storyCardAria',
+    'storyCardUsedAria',
+    'storyCardSelected',
+    'storyAssigned',
+    'storyCleared',
+    'storyClearAll',
+    'storyClearedAll',
+    'storyUsedBadge',
+    'hotspotRootLabel',
+    'hotspotHint',
+    'hotspotClear',
+    'hotspotClearAria',
+    'hotspotSelected',
+    'hotspotCleared',
+    'hotspotSelectedLabel',
+    'hotspotNoneSelected',
+    'hotspotSurfaceRibbon',
+    'hotspotSurfaceSmartart',
+    'hotspotSurfaceTable',
+    'hotspotSurfaceDelivery',
+    'hotspotSurfaceFallback',
+    'hotspotRibbonLabel',
+    'hotspotSmartartLabel',
+    'hotspotTableLabel',
+    'hotspotTableToolbarLabel',
+    'hotspotDeliveryLabel',
+    'hotspotFallbackLabel',
+    'arcadeSummaryTotal',
   ]
   // Arcade marquee labels that are intentionally English-only stage signifiers.
   const englishArcade = [
@@ -597,6 +653,9 @@ test('game components are client-safe, token-only and never compute a score; val
       'components/games/useGameSound.ts',
       'components/games/GameEnemy.tsx',
       'components/games/BattleStage.tsx',
+      'components/games/StoryOrderItem.tsx',
+      'components/games/HotspotItem.tsx',
+      'components/games/gameIdentity.ts',
     ]),
   )
   for (const oldFile of ['SlideDoctorItem.tsx', 'QuickMatchItem.tsx', 'OrderUpItem.tsx']) {
@@ -616,6 +675,8 @@ test('game components are client-safe, token-only and never compute a score; val
     'useGameSound.ts',
     'GameEnemy.tsx',
     'BattleStage.tsx',
+    'StoryOrderItem.tsx',
+    'HotspotItem.tsx',
   ]) {
     const src = read(`components/games/${clientFile}`)
     expect(src, clientFile).toMatch(/^\s*['"]use client['"]/)
@@ -647,11 +708,42 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(stage).toContain('stageSlotReplaceHint')
   expect(slide).toContain('slideZoneReplaceHint')
   expect(stage).toContain('stageSlotPlaceHint')
+  const story = read('components/games/StoryOrderItem.tsx')
+  expect(story).toContain('formatStoryOrderAnswer')
+  expect(story).toContain('gameStoryOrderPayload')
+  expect(story).toContain('parseStoryOrderAnswer')
+  expect(story).toContain('draggable')
+  expect(story).toContain('onDrop')
+  expect(story).toContain('aria-pressed')
+  expect(story).toContain('role="list"')
+  expect(story).toContain('scrambleCards')
+  expect(story).toContain('storySlotReplaceHint')
+  const hotspot = read('components/games/HotspotItem.tsx')
+  expect(hotspot).toContain('formatHotspotAnswer')
+  expect(hotspot).toContain('gameHotspotPayload')
+  expect(hotspot).toContain('parseHotspotAnswer')
+  expect(hotspot).toContain('aria-pressed')
+  expect(hotspot).toContain('data-ppg-hotspot-ribbon')
+  expect(hotspot).toContain('data-ppg-hotspot-smartart')
+  expect(hotspot).toContain('data-ppg-hotspot-table')
+  expect(hotspot).toContain('data-ppg-hotspot-delivery')
+  expect(hotspot).toContain('data-ppg-hotspot-fallback')
+  expect(hotspot).toContain('HotspotGlyph')
+  const identity = read('components/games/gameIdentity.ts')
+  expect(identity).toContain('gameEnemyForGame')
+  expect(identity).toContain("'plot'")
+  expect(identity).toContain("'cursor'")
+  expect(identity).toContain("'clutter'")
+  expect(identity).toContain("'diagram'")
+  expect(identity).toContain("'fright'")
+  expect(identity).toContain('gameThemeFor')
   const review = read('components/games/gameReview.ts')
   expect(review).toContain('describeGameAnswer')
   expect(review).toContain('parseSlideClinicAnswer')
   expect(review).toContain('parseChartLabAnswer')
   expect(review).toContain('parseStageCueAnswer')
+  expect(review).toContain('parseStoryOrderAnswer')
+  expect(review).toContain('parseHotspotAnswer')
   const player = read('components/games/GamePlayer.tsx')
   expect(player).toContain("fetch('/api/games/submit'")
   expect(player).toContain("fetch('/api/games/check'")
@@ -678,6 +770,11 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(player).toContain('SlideClinicItem')
   expect(player).toContain('ChartLabItem')
   expect(player).toContain('StageCueItem')
+  expect(player).toContain('StoryOrderItem')
+  expect(player).toContain('HotspotItem')
+  expect(player).toContain('gameEnemyForGame')
+  expect(player).toContain('gameThemeFor')
+  expect(player).toContain('GAME_THEME_LABEL_KEYS')
   expect(player).not.toContain('formatOrderAnswer')
   expect(player).not.toContain('parseOrderAnswer')
   expect(player).not.toContain('SlideDoctorItem')
@@ -702,6 +799,10 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(guard).toContain('gameSlideClinicPayload')
   expect(guard).toContain('gameChartLabPayload')
   expect(guard).toContain('gameStageCuePayload')
+  expect(guard).toContain('gameStoryOrderPayload')
+  expect(guard).toContain('gameHotspotPayload')
+  expect(guard).toContain('parseStoryOrderAnswer')
+  expect(guard).toContain('parseHotspotAnswer')
   expect(guard).not.toContain('readGameChoiceOptions')
   expect(guard).not.toContain('readGameOrderCards')
   const catalog = read('lib/sup/gameCatalog.ts')
@@ -730,6 +831,25 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
     '.ppg-game-stage-object',
     '.ppg-game-stage-slot',
     '.ppg-game-stage-cue',
+    '.ppg-game-story',
+    '.ppg-game-story-scene',
+    '.ppg-game-story-slot',
+    '.ppg-game-story-card',
+    '.ppg-game-story-clear',
+    '.ppg-game-story-arrow',
+    '.ppg-game-hotspot',
+    '.ppg-game-hotspot-head',
+    '.ppg-game-hotspot-button',
+    '.ppg-game-hotspot-ribbon',
+    '.ppg-game-hotspot-ribbon-tab',
+    '.ppg-game-hotspot-smartart',
+    '.ppg-game-hotspot-card',
+    '.ppg-game-hotspot-table',
+    '.ppg-game-hotspot-table-mock',
+    '.ppg-game-hotspot-delivery',
+    '.ppg-game-hotspot-fallback',
+    '.ppg-game-hotspot-clear',
+    '.ppg-cabinet-theme',
     '.ppg-game-error',
     '.ppg-game-review-item',
     '.ppg-game-hud',
@@ -790,6 +910,11 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
     '.ppg-game-chart-el-toggle',
     '.ppg-game-stage-slot',
     '.ppg-game-stage-cue',
+    '.ppg-game-story-slot',
+    '.ppg-game-story-card',
+    '.ppg-game-story-clear',
+    '.ppg-game-hotspot-button',
+    '.ppg-game-hotspot-clear',
     '.ppg-game-btn',
     '.ppg-cabinet-play',
     '.ppg-arcade-enter',
@@ -808,6 +933,18 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toContain('@media (forced-colors: active)')
   expect(block).toContain(".ppg-game-slide-tool[aria-pressed='true']")
   expect(block).toContain(".ppg-game-stage-cue[aria-pressed='true']")
+  expect(block).toContain(".ppg-game-story-card[aria-pressed='true']")
+  expect(block).toContain(".ppg-game-hotspot-button[aria-pressed='true']")
+  expect(block).toContain(".ppg-game-round[data-ppg-game-theme='storybook']")
+  expect(block).toContain(".ppg-game-theme-fx[data-ppg-game-theme-fx='command_deck']")
+  expect(block).toContain(".ppg-game-theme-fx[data-ppg-game-theme-fx='puzzle_lab']")
+  expect(block).toContain(".ppg-game-theme-fx[data-ppg-game-theme-fx='event_stage']")
+  expect(block).toContain(".ppg-game-intro[data-ppg-game-theme='storybook'] .ppg-game-marquee")
+  expect(block).toContain(".ppg-game-enemy[data-ppg-enemy='plot']")
+  expect(block).toContain(".ppg-game-enemy[data-ppg-enemy='cursor']")
+  expect(block).toContain(".ppg-game-enemy[data-ppg-enemy='clutter']")
+  expect(block).toContain(".ppg-game-enemy[data-ppg-enemy='diagram']")
+  expect(block).toContain(".ppg-game-enemy[data-ppg-enemy='fright']")
   expect(block).toContain('@keyframes ppg-game-chart-bar-grow')
   expect(block).toContain('@keyframes ppg-game-effect-exit')
   expect(block).toContain('@keyframes ppg-game-mission-in')
@@ -820,6 +957,8 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toContain('@keyframes ppg-game-fever-badge-pulse')
   expect(block).toContain('@keyframes ppg-game-theme-spin')
   expect(block).toContain('@keyframes ppg-game-theme-ecg')
+  expect(block).toContain('@keyframes ppg-game-theme-bookmark')
+  expect(block).toContain('@keyframes ppg-game-story-card-snap')
   expect(block).toContain('@keyframes ppg-game-enemy-hit')
   expect(block).toContain('@keyframes ppg-game-enemy-attack')
   expect(block).toContain('@keyframes ppg-game-battle-hero-lunge')
@@ -899,6 +1038,11 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
     '.ppg-game-slide-zone-chip-label',
     '.ppg-game-stage-slot-chip-label',
     '.ppg-game-chart-placeholder',
+    '.ppg-game-story-slot-label',
+    '.ppg-game-story-card-text',
+    '.ppg-game-hotspot-button',
+    '.ppg-game-hotspot-label',
+    '.ppg-cabinet-theme',
   ]) {
     expect(forcedBlock, selector).toContain(selector)
   }
@@ -941,6 +1085,8 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(forcedBlock).toContain('.ppg-game-boss-preview')
   expect(forcedBlock).toContain('.ppg-game-battle-banner')
   expect(reducedBlock).toContain('.ppg-game-stage-object[data-ppg-stage-effect]')
+  expect(reducedBlock).toContain('.ppg-game-story-card')
+  expect(reducedBlock).toContain('.ppg-game-hotspot-button')
   expect(reducedBlock).toMatch(/\.ppg-game-chart-line\s*\{[^}]*stroke-dashoffset:\s*0/)
   expect(reducedBlock).toContain('.ppg-cabinet-screen::before')
   expect(reducedBlock).toContain('.ppg-cabinet-play')
@@ -962,5 +1108,8 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(printBlock).toContain('.ppg-game-battle-projectile')
   expect(printBlock).toContain('.ppg-game-boss-preview')
   expect(printBlock).toContain('.ppg-game-battle-banner')
+  expect(printBlock).toContain('.ppg-game-story-scene')
+  expect(printBlock).toContain('.ppg-game-hotspot-button')
+  expect(printBlock).toContain('.ppg-cabinet-theme')
   expect(printBlock).toMatch(/\.ppg-game-boss-preview\s*\{[^}]*background-color:\s*var\(--ppg-bg-surface\)/)
 })
