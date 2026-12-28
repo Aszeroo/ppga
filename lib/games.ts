@@ -14,6 +14,8 @@ export const GAME_TEMPLATES = [
   'slide_clinic',
   'chart_lab',
   'stage_cue',
+  'story_order',
+  'hotspot',
   'scenario_branch',
 ] as const
 export type GameTemplate = (typeof GAME_TEMPLATES)[number]
@@ -61,8 +63,9 @@ export const GAME_MAX_ANSWER_LENGTH = 512
 
 /**
  * Answer values are template-specific canonical strings: `z1=<tool>|z2=<tool>`
- * for slide_clinic, `type=<chart>|elements=<a+b>` for chart_lab, and
- * `s1=<cue>|s2=<cue>|s3=<cue>` for stage_cue. Reject C0 control characters
+ * for slide_clinic, `type=<chart>|elements=<a+b>` for chart_lab,
+ * `s1=<cue>|s2=<cue>|s3=<cue>` for stage_cue, `s1=<card>|s2=<card>|...` for
+ * story_order, and `pick=<hotspot>` for hotspot. Reject C0 control characters
  * (including NUL, tab, newline) and DEL before any upstream JSONB round trip:
  * PostgREST/Postgres rejects NUL escapes with a 500-class error.
  */
@@ -178,6 +181,9 @@ const CHART_LAB_ANSWER_RE =
   /^type=[a-z0-9_]+\|elements=([a-z0-9_]+(\+[a-z0-9_]+)*)?$/
 const STAGE_CUE_ANSWER_RE =
   /^s[1-9][0-9]*=[a-z0-9_]+(\|s[1-9][0-9]*=[a-z0-9_]+)*$/
+const STORY_ORDER_ANSWER_RE =
+  /^s[1-9][0-9]*=[a-z0-9_]+(\|s[1-9][0-9]*=[a-z0-9_]+)*$/
+const HOTSPOT_ANSWER_RE = /^pick=[a-z0-9_]+$/
 
 const ANCHOR_KEY_RE = /^[a-z0-9_]+$/
 const ZONE_KEY_RE = /^z[1-9][0-9]*$/
@@ -195,6 +201,8 @@ export function gameAnswerSyntaxValid(template: GameTemplate, answer: string): b
   if (template === 'slide_clinic') return SLIDE_CLINIC_ANSWER_RE.test(trimmed)
   if (template === 'chart_lab') return CHART_LAB_ANSWER_RE.test(trimmed)
   if (template === 'stage_cue') return STAGE_CUE_ANSWER_RE.test(trimmed)
+  if (template === 'story_order') return STORY_ORDER_ANSWER_RE.test(trimmed)
+  if (template === 'hotspot') return HOTSPOT_ANSWER_RE.test(trimmed)
   return false
 }
 
@@ -293,6 +301,31 @@ export function parseStageCueAnswer(answer: string): Record<string, string> {
   return parseAnchorAssignments(answer)
 }
 
+/** Canonical story_order answer: `s1=<card>|s2=<card>|...`, sorted by slot key. */
+export function formatStoryOrderAnswer(assignments: Record<string, string>): string {
+  return formatAnchorAssignments(assignments)
+}
+
+/** Parse a story_order answer into a slot -> card record sorted by slot key. */
+export function parseStoryOrderAnswer(answer: string): Record<string, string> {
+  return parseAnchorAssignments(answer)
+}
+
+/** Canonical hotspot answer: `pick=<hotspotKey>`. */
+export function formatHotspotAnswer(hotspotKey: string): string {
+  return `pick=${hotspotKey.trim()}`
+}
+
+/** Parse a hotspot answer into its selected hotspot key (empty when absent). */
+export function parseHotspotAnswer(answer: string): string {
+  let pick = ''
+  for (const token of answer.split('|')) {
+    const trimmed = token.trim()
+    if (trimmed.startsWith('pick=')) pick = trimmed.slice('pick='.length).trim()
+  }
+  return pick
+}
+
 // ---------------------------------------------------------------------------
 // Item payload shapes (client-safe; stored in ppg_game_items.payload).
 // ---------------------------------------------------------------------------
@@ -372,7 +405,50 @@ export interface StageCuePayload {
   cueOptions: StageCueCueOption[]
 }
 
-export type GameItemPayload = SlideClinicPayload | ChartLabPayload | StageCuePayload
+export interface StoryOrderSlot {
+  key: string
+  label_th: string
+}
+
+export interface StoryOrderCard {
+  key: string
+  text_th: string
+}
+
+export interface StoryOrderPayload {
+  kind: 'story_order'
+  scene_title_th: string
+  slots: StoryOrderSlot[]
+  cards: StoryOrderCard[]
+}
+
+export const HOTSPOT_SURFACES = ['ribbon', 'smartart', 'table', 'delivery'] as const
+export type HotspotSurface = (typeof HOTSPOT_SURFACES)[number]
+
+export interface Hotspot {
+  key: string
+  label_th: string
+}
+
+export interface HotspotGroup {
+  key: string
+  label_th: string
+  hotspots: Hotspot[]
+}
+
+export interface HotspotPayload {
+  kind: 'hotspot'
+  surface: HotspotSurface
+  headline_th: string
+  groups: HotspotGroup[]
+}
+
+export type GameItemPayload =
+  | SlideClinicPayload
+  | ChartLabPayload
+  | StageCuePayload
+  | StoryOrderPayload
+  | HotspotPayload
 
 export interface GameSummary {
   game_key: string
@@ -620,6 +696,59 @@ export function gameChartLabPayload(payload: unknown): ChartLabPayload | null {
   return payload as unknown as ChartLabPayload
 }
 
+/** Validate and narrow a story_order item payload; malformed payloads return null. */
+export function gameStoryOrderPayload(payload: unknown): StoryOrderPayload | null {
+  if (!isRecord(payload) || payload.kind !== 'story_order') return null
+  if (!isNonEmptyString(payload.scene_title_th)) return null
+  if (!isValidLabeledOptionList(payload.slots, SLOT_KEY_RE, 4, 6)) return null
+  const slots = payload.slots as Array<{ key: string }>
+  const cards = payload.cards
+  if (!Array.isArray(cards) || cards.length !== slots.length) return null
+  const cardKeys = new Set<string>()
+  for (const card of cards) {
+    if (!isRecord(card)) return null
+    if (typeof card.key !== 'string' || !ANCHOR_KEY_RE.test(card.key)) return null
+    if (!isNonEmptyString(card.text_th)) return null
+    if (cardKeys.has(card.key)) return null
+    cardKeys.add(card.key)
+  }
+  return payload as unknown as StoryOrderPayload
+}
+
+const HOTSPOT_SURFACE_SET = new Set<string>(HOTSPOT_SURFACES)
+
+/** Validate and narrow a hotspot item payload; malformed payloads return null. */
+export function gameHotspotPayload(payload: unknown): HotspotPayload | null {
+  if (!isRecord(payload) || payload.kind !== 'hotspot') return null
+  if (typeof payload.surface !== 'string' || !HOTSPOT_SURFACE_SET.has(payload.surface))
+    return null
+  if (!isNonEmptyString(payload.headline_th)) return null
+  const groups = payload.groups
+  if (!Array.isArray(groups) || groups.length < 1 || groups.length > 3) return null
+  const groupKeys = new Set<string>()
+  const hotspotKeys = new Set<string>()
+  let hotspotCount = 0
+  for (const group of groups) {
+    if (!isRecord(group)) return null
+    if (typeof group.key !== 'string' || !ANCHOR_KEY_RE.test(group.key)) return null
+    if (!isNonEmptyString(group.label_th)) return null
+    if (groupKeys.has(group.key)) return null
+    groupKeys.add(group.key)
+    const hotspots = group.hotspots
+    if (!Array.isArray(hotspots) || hotspots.length < 1 || hotspots.length > 8) return null
+    for (const hotspot of hotspots) {
+      if (!isRecord(hotspot)) return null
+      if (typeof hotspot.key !== 'string' || !ANCHOR_KEY_RE.test(hotspot.key)) return null
+      if (!isNonEmptyString(hotspot.label_th)) return null
+      if (hotspotKeys.has(hotspot.key)) return null
+      hotspotKeys.add(hotspot.key)
+      hotspotCount += 1
+    }
+  }
+  if (hotspotCount < 4 || hotspotCount > 8) return null
+  return payload as unknown as HotspotPayload
+}
+
 /** Validate and narrow a stage_cue item payload; malformed payloads return null. */
 export function gameStageCuePayload(payload: unknown): StageCuePayload | null {
   if (!isRecord(payload) || payload.kind !== 'stage_cue') return null
@@ -678,6 +807,8 @@ function wrongPlaceholderToken(usedKeys: readonly string[]): string {
  * - slide_clinic: `z1=<sentinel>|z2=<sentinel>` using the payload's zones
  * - chart_lab: `type=<sentinel>|elements=` (empty element list)
  * - stage_cue: `s1=<sentinel>|s2=<sentinel>|s3=<sentinel>` using the payload's slots
+ * - story_order: every payload slot assigned the sentinel card (`s1=<sentinel>|...`)
+ * - hotspot: `pick=<sentinel>`
  *
  * Returns null for an unsupported template or a malformed payload.
  */
@@ -706,6 +837,20 @@ export function gameWrongPlaceholderAnswer(
     const assignments: Record<string, string> = {}
     for (const slot of parsed.slots) assignments[slot.key] = token
     return formatStageCueAnswer(assignments)
+  }
+  if (template === 'story_order') {
+    const parsed = gameStoryOrderPayload(payload)
+    if (!parsed) return null
+    const token = wrongPlaceholderToken(parsed.cards.map((card) => card.key))
+    const assignments: Record<string, string> = {}
+    for (const slot of parsed.slots) assignments[slot.key] = token
+    return formatStoryOrderAnswer(assignments)
+  }
+  if (template === 'hotspot') {
+    const parsed = gameHotspotPayload(payload)
+    if (!parsed) return null
+    const usedKeys = parsed.groups.flatMap((group) => group.hotspots.map((hotspot) => hotspot.key))
+    return formatHotspotAnswer(wrongPlaceholderToken(usedKeys))
   }
   return null
 }

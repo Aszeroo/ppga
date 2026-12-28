@@ -239,6 +239,18 @@ test('listPublishedGames keeps only UI-supported templates with valid keys and n
     chapter_key: 'chapter-08',
     template: 'stage_cue',
   }
+  const story = {
+    ...row,
+    game_key: 'chapter-01-slide-storyline',
+    chapter_key: 'chapter-01',
+    template: 'story_order',
+  }
+  const hotspot = {
+    ...row,
+    game_key: 'chapter-03-ribbon-rush',
+    chapter_key: 'chapter-03',
+    template: 'hotspot',
+  }
   const client = fakeClient({
     data: [
       { ...row, template: 'scenario_branch' },
@@ -247,15 +259,56 @@ test('listPublishedGames keeps only UI-supported templates with valid keys and n
       { ...row, title_th: '  ' },
       chart,
       cue,
+      story,
+      hotspot,
     ],
     error: null,
   })
   createSupaSessionClient.mockResolvedValueOnce(client.sup)
   await expect(listPublishedGames()).resolves.toEqual({
     status: 'ok',
-    games: [chart, cue],
+    games: [chart, cue, story, hotspot],
   })
   expect(log).toHaveBeenCalledWith('[game catalog read]', 'dropped 4 malformed catalog row(s)')
+})
+
+test('listPublishedGames and chapter reads accept the nine-game arcade roster across all supported templates', async () => {
+  const roster = [
+    ['chapter-01-slide-storyline', 'chapter-01', 'story_order'],
+    ['chapter-02-storyboard-builder', 'chapter-02', 'story_order'],
+    ['chapter-03-ribbon-rush', 'chapter-03', 'hotspot'],
+    ['chapter-04-text-doctor', 'chapter-04', 'slide_clinic'],
+    ['chapter-05-object-fixer', 'chapter-05', 'slide_clinic'],
+    ['chapter-06-chart-match', 'chapter-06', 'chart_lab'],
+    ['chapter-07-diagram-detective', 'chapter-07', 'hotspot'],
+    ['chapter-08-timing-director', 'chapter-08', 'stage_cue'],
+    ['chapter-09-presentation-day', 'chapter-09', 'hotspot'],
+  ].map(([game_key, chapter_key, template]) => ({
+    game_key,
+    chapter_key,
+    template,
+    title_th: `title ${game_key}`,
+    description_th: `desc ${game_key}`,
+  }))
+
+  const client = fakeClient({ data: roster, error: null })
+  createSupaSessionClient.mockResolvedValueOnce(client.sup)
+  await expect(listPublishedGames()).resolves.toEqual({
+    status: 'ok',
+    games: roster,
+  })
+
+  for (const entry of roster) {
+    const chapterClient = fakeClient({ data: [entry], error: null })
+    createSupaSessionClient.mockResolvedValueOnce(chapterClient.sup)
+    await expect(readPublishedGameForChapter(entry.chapter_key)).resolves.toEqual({
+      status: 'ok',
+      game: entry,
+    })
+    expect(chapterClient.rpc).toHaveBeenCalledWith('ppg_game_catalog', {
+      p_chapter_key: entry.chapter_key,
+    })
+  }
 })
 
 test('listPublishedGames logs and errors when every row in a non-empty array is malformed', async () => {

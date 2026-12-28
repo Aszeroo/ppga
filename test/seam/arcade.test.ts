@@ -41,7 +41,22 @@ const GAME = {
   textDoctor: 'chapter-04-text-doctor',
   chartMatch: 'chapter-06-chart-match',
   timingDirector: 'chapter-08-timing-director',
+  storyOrder: 'chapter-01-slide-storyline',
+  storyboard: 'chapter-02-storyboard-builder',
+  ribbonRush: 'chapter-03-ribbon-rush',
+  objectFixer: 'chapter-05-object-fixer',
+  diagramDetective: 'chapter-07-diagram-detective',
+  presentationDay: 'chapter-09-presentation-day',
 } as const
+
+const ALL_GAME_KEYS =
+  'chapter-01-slide-storyline,chapter-02-storyboard-builder,chapter-03-ribbon-rush,' +
+  'chapter-04-text-doctor,chapter-05-object-fixer,chapter-06-chart-match,' +
+  'chapter-07-diagram-detective,chapter-08-timing-director,chapter-09-presentation-day'
+const ORDERED_GAME_KEYS =
+  'chapter-04-text-doctor,chapter-06-chart-match,chapter-08-timing-director,' +
+  'chapter-01-slide-storyline,chapter-02-storyboard-builder,chapter-03-ribbon-rush,' +
+  'chapter-05-object-fixer,chapter-07-diagram-detective,chapter-09-presentation-day'
 
 const CORRECT = {
   textDoctor: {
@@ -67,6 +82,54 @@ const CORRECT = {
     '4': 's1=chart_by_series|s2=chart_as_one|s3=fade_in',
     '5': 's1=smartart_wipe|s2=smartart_one_by_one|s3=pulse',
     '6': 's1=audio_pop|s2=video_trigger_fade|s3=slide_exit',
+  },
+  storyOrder: {
+    '1': 's1=a|s2=b|s3=c|s4=d|s5=e',
+    '2': 's1=a|s2=b|s3=c|s4=d',
+    '3': 's1=a|s2=b|s3=c|s4=d|s5=e',
+    '4': 's1=a|s2=b|s3=c|s4=d|s5=e',
+    '5': 's1=a|s2=b|s3=c|s4=d',
+    '6': 's1=a|s2=b|s3=c|s4=d|s5=e',
+  },
+  storyboard: {
+    '1': 's1=a|s2=b|s3=c|s4=d|s5=e',
+    '2': 's1=a|s2=b|s3=c|s4=d|s5=e',
+    '3': 's1=a|s2=b|s3=c|s4=d',
+    '4': 's1=a|s2=b|s3=c|s4=d|s5=e',
+    '5': 's1=a|s2=b|s3=c|s4=d',
+    '6': 's1=a|s2=b|s3=c|s4=d',
+  },
+  ribbonRush: {
+    '1': 'pick=table',
+    '2': 'pick=slide_sorter',
+    '3': 'pick=from_beginning',
+    '4': 'pick=slide_master',
+    '5': 'pick=save_as',
+    '6': 'pick=ribbon',
+  },
+  objectFixer: {
+    '1': 'z1=a|z2=b',
+    '2': 'z1=a|z2=b',
+    '3': 'z1=a|z2=b',
+    '4': 'z1=a|z2=b',
+    '5': 'z1=a|z2=b',
+    '6': 'z1=a|z2=b',
+  },
+  diagramDetective: {
+    '1': 'pick=hierarchy',
+    '2': 'pick=cycle',
+    '3': 'pick=demote',
+    '4': 'pick=header_row',
+    '5': 'pick=merge_cells',
+    '6': 'pick=split_cells',
+  },
+  presentationDay: {
+    '1': 'pick=handout',
+    '2': 'pick=presenter_view',
+    '3': 'pick=pdf',
+    '4': 'pick=rehearse',
+    '5': 'pick=setup_show',
+    '6': 'pick=share_link',
   },
 } as const
 
@@ -203,7 +266,7 @@ const submit = (
 const nowBangkokNoon = `(((now() at time zone 'Asia/Bangkok')::date + time '12:00') at time zone 'Asia/Bangkok')`
 
 test(
-  'Item content shape integrity: 3 published games x 6 items, template payloads/keys valid, no key fields in payload',
+  'Item content shape integrity: 9 published games x 6 items, template payloads/keys valid, no key fields in payload',
   { skip: !hasLocalStack },
   () => {
     const out = sql(`
@@ -411,16 +474,116 @@ test(
              )
          )
        );
+      SELECT 'bad_story_order=' || count(*) FROM public.ppg_game_items i
+       JOIN public.ppg_games g ON g.game_key = i.game_key
+       WHERE g.template = 'story_order' AND NOT (
+         i.payload ->> 'kind' = 'story_order'
+         AND length(btrim(coalesce(i.payload ->> 'scene_title_th', ''))) > 0
+         AND jsonb_typeof(i.payload -> 'slots') = 'array'
+         AND jsonb_array_length(i.payload -> 'slots') BETWEEN 4 AND 6
+         AND jsonb_typeof(i.payload -> 'cards') = 'array'
+         AND jsonb_array_length(i.payload -> 'cards') = jsonb_array_length(i.payload -> 'slots')
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'slots') s
+             WHERE (s ->> 'key') ~ '^s[1-9][0-9]*$'
+               AND length(btrim(coalesce(s ->> 'label_th', ''))) > 0
+         ) = jsonb_array_length(i.payload -> 'slots')
+         AND (
+           SELECT count(DISTINCT s ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'slots') s
+         ) = jsonb_array_length(i.payload -> 'slots')
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'cards') c
+             WHERE (c ->> 'key') ~ '^[a-z0-9_]+$'
+               AND length(btrim(coalesce(c ->> 'text_th', ''))) > 0
+         ) = jsonb_array_length(i.payload -> 'cards')
+         AND (
+           SELECT count(DISTINCT c ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'cards') c
+         ) = jsonb_array_length(i.payload -> 'cards')
+         AND i.check_answer_key ~ '^s[1-9][0-9]*=[a-z0-9_]+([|]s[1-9][0-9]*=[a-z0-9_]+)*$'
+         AND i.check_answer_key = (
+           SELECT string_agg(tok, '|' ORDER BY split_part(tok, '=', 1))
+             FROM unnest(string_to_array(i.check_answer_key, '|')) tok
+         )
+         AND (
+           SELECT array_agg(split_part(tok, '=', 1) ORDER BY split_part(tok, '=', 1))
+             FROM unnest(string_to_array(i.check_answer_key, '|')) tok
+         ) = (
+           SELECT array_agg(s ->> 'key' ORDER BY s ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'slots') s
+         )
+         AND (
+           SELECT count(DISTINCT split_part(tok, '=', 2))
+             FROM unnest(string_to_array(i.check_answer_key, '|')) tok
+         ) = jsonb_array_length(i.payload -> 'cards')
+         AND (
+           SELECT array_agg(DISTINCT split_part(tok, '=', 2) ORDER BY split_part(tok, '=', 2))
+             FROM unnest(string_to_array(i.check_answer_key, '|')) tok
+         ) = (
+           SELECT array_agg(c ->> 'key' ORDER BY c ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'cards') c
+         )
+       );
+      SELECT 'bad_hotspot=' || count(*) FROM public.ppg_game_items i
+       JOIN public.ppg_games g ON g.game_key = i.game_key
+       WHERE g.template = 'hotspot' AND NOT (
+         i.payload ->> 'kind' = 'hotspot'
+         AND (i.payload ->> 'surface') IN ('ribbon', 'smartart', 'table', 'delivery')
+         AND length(btrim(coalesce(i.payload ->> 'headline_th', ''))) > 0
+         AND jsonb_typeof(i.payload -> 'groups') = 'array'
+         AND jsonb_array_length(i.payload -> 'groups') BETWEEN 1 AND 3
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'groups') grp
+             WHERE (grp ->> 'key') ~ '^[a-z0-9_]+$'
+               AND length(btrim(coalesce(grp ->> 'label_th', ''))) > 0
+               AND jsonb_typeof(grp -> 'hotspots') = 'array'
+               AND jsonb_array_length(grp -> 'hotspots') > 0
+               AND (
+                 SELECT count(*)
+                   FROM jsonb_array_elements(grp -> 'hotspots') h
+                   WHERE (h ->> 'key') ~ '^[a-z0-9_]+$'
+                     AND length(btrim(coalesce(h ->> 'label_th', ''))) > 0
+               ) = jsonb_array_length(grp -> 'hotspots')
+         ) = jsonb_array_length(i.payload -> 'groups')
+         AND (
+           SELECT count(DISTINCT grp ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'groups') grp
+         ) = jsonb_array_length(i.payload -> 'groups')
+         AND (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'groups') grp,
+                  jsonb_array_elements(grp -> 'hotspots') h
+         ) BETWEEN 4 AND 8
+         AND (
+           SELECT count(DISTINCT h ->> 'key')
+             FROM jsonb_array_elements(i.payload -> 'groups') grp,
+                  jsonb_array_elements(grp -> 'hotspots') h
+         ) = (
+           SELECT count(*)
+             FROM jsonb_array_elements(i.payload -> 'groups') grp,
+                  jsonb_array_elements(grp -> 'hotspots') h
+         )
+         AND i.check_answer_key ~ '^pick=[a-z0-9_]+$'
+         AND substring(i.check_answer_key from '^pick=([a-z0-9_]+)$') IN (
+           SELECT h ->> 'key'
+             FROM jsonb_array_elements(i.payload -> 'groups') grp,
+                  jsonb_array_elements(grp -> 'hotspots') h
+         )
+       );
       SELECT 'seed_markers=' || count(*) FROM public.ppg_game_items
         WHERE prompt_th ~* 'placeholder[[:space:]]*[-_]?[[:space:]]*(question|[0-9]+)'
            OR payload::text ~* 'placeholder[[:space:]]*[-_]?[[:space:]]*(question|[0-9]+)'
            OR explanation_th ~* 'placeholder[[:space:]]*[-_]?[[:space:]]*(question|[0-9]+)';
     `)
-    expect(lineValue(out, 'games')).toBe('3')
+    expect(lineValue(out, 'games')).toBe('9')
     expect(lineValue(out, 'game_keys')).toBe(
-      'chapter-04-text-doctor:slide_clinic:chapter-04,chapter-06-chart-match:chart_lab:chapter-06,chapter-08-timing-director:stage_cue:chapter-08',
+      'chapter-04-text-doctor:slide_clinic:chapter-04,chapter-06-chart-match:chart_lab:chapter-06,chapter-08-timing-director:stage_cue:chapter-08,chapter-01-slide-storyline:story_order:chapter-01,chapter-02-storyboard-builder:story_order:chapter-02,chapter-03-ribbon-rush:hotspot:chapter-03,chapter-05-object-fixer:slide_clinic:chapter-05,chapter-07-diagram-detective:hotspot:chapter-07,chapter-09-presentation-day:hotspot:chapter-09',
     )
-    expect(lineValue(out, 'items')).toBe('18')
+    expect(lineValue(out, 'items')).toBe('54')
     expect(lineValue(out, 'bad_counts')).toBe('0')
     expect(lineValue(out, 'empty_copy')).toBe('0')
     expect(lineValue(out, 'empty_items')).toBe('0')
@@ -428,6 +591,8 @@ test(
     expect(lineValue(out, 'bad_slide_clinic')).toBe('0')
     expect(lineValue(out, 'bad_chart_lab')).toBe('0')
     expect(lineValue(out, 'bad_stage_cue')).toBe('0')
+    expect(lineValue(out, 'bad_story_order')).toBe('0')
+    expect(lineValue(out, 'bad_hotspot')).toBe('0')
     expect(lineValue(out, 'seed_markers')).toBe('0')
   },
 )
@@ -579,6 +744,161 @@ test(
     expect(startBefore).not.toContain('is_correct')
     expect(lineValue(out, 'attempts')).toBe('0')
     expect(lineValue(out, 'ledger')).toBe('0')
+  },
+)
+
+test(
+  'Story-order and hotspot templates: check, submit, placeholders and syntax validation',
+  { skip: !hasLocalStack },
+  () => {
+    const placeholderStory = {
+      '1': 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong|s5=__wrong',
+      '2': 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong',
+      '3': 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong|s5=__wrong',
+      '4': 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong|s5=__wrong',
+      '5': 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong',
+      '6': 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong|s5=__wrong',
+    }
+    const placeholderHotspot = {
+      '1': 'pick=__wrong',
+      '2': 'pick=__wrong',
+      '3': 'pick=__wrong',
+      '4': 'pick=__wrong',
+      '5': 'pick=__wrong',
+      '6': 'pick=__wrong',
+    }
+    const out = sql(`
+      BEGIN;
+        ${gateOpen(ids.learner2)}
+        ${asRole('learner', ids.learner2)}
+        SELECT 'story_start=' || ppg_game_start('${GAME.storyOrder}')::text;
+        SELECT 'hotspot_start=' || ppg_game_start('${GAME.ribbonRush}')::text;
+        SELECT 'story_check_ok=' || ppg_game_check_item('${GAME.storyOrder}', 1, '${CORRECT.storyOrder['1']}')::text;
+        SELECT 'story_check_wrong=' || ppg_game_check_item('${GAME.storyOrder}', 1, 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong|s5=__wrong')::text;
+        SELECT 'story_check_bad=' || ppg_game_check_item('${GAME.storyOrder}', 1, 's1=a;s2=b')::text;
+        SELECT 'hotspot_check_ok=' || ppg_game_check_item('${GAME.ribbonRush}', 1, '${CORRECT.ribbonRush['1']}')::text;
+        SELECT 'hotspot_check_wrong=' || ppg_game_check_item('${GAME.ribbonRush}', 1, 'pick=__wrong')::text;
+        SELECT 'hotspot_check_bad=' || ppg_game_check_item('${GAME.ribbonRush}', 1, 'table')::text;
+        SELECT 'object_check_bad=' || ppg_game_check_item('${GAME.objectFixer}', 1, 'pick=table')::text;
+        ${submit('story_placeholder', GAME.storyOrder, placeholderStory, { mode: 'challenge', duration: 120000 })}
+        ${submit('hotspot_placeholder', GAME.ribbonRush, placeholderHotspot, { mode: 'challenge', duration: 120000 })}
+        ${submit('story_perfect', GAME.storyOrder, CORRECT.storyOrder)}
+        ${submit('hotspot_perfect', GAME.ribbonRush, CORRECT.ribbonRush)}
+        ${submit('m_story_bad', GAME.storyOrder, { ...CORRECT.storyOrder, '1': 's1=a;s2=b' })}
+        ${submit('m_hotspot_bad', GAME.ribbonRush, { ...CORRECT.ribbonRush, '1': 'table' })}
+        RESET ROLE;
+        SELECT 'attempts=' || count(*) FROM public.ppg_game_attempts
+          WHERE learner_id = '${ids.learner2}';
+        SELECT 'ledger=' || count(*) FROM public.ppg_xp_ledger
+          WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear';
+      ROLLBACK;`,
+    )
+    const storyStart = lineValue(out, 'story_start')
+    const hotspotStart = lineValue(out, 'hotspot_start')
+    expect(storyStart).toContain('"status": "ok"')
+    expect(storyStart).toContain('"template": "story_order"')
+    expect(storyStart).toContain('"kind": "story_order"')
+    expect(storyStart).toContain('"slots"')
+    expect(storyStart).toContain('"cards"')
+    expect(hotspotStart).toContain('"status": "ok"')
+    expect(hotspotStart).toContain('"template": "hotspot"')
+    expect(hotspotStart).toContain('"kind": "hotspot"')
+    expect(hotspotStart).toContain('"surface": "ribbon"')
+    for (const start of [storyStart, hotspotStart]) {
+      expect(start).not.toContain('check_answer_key')
+      expect(start).not.toContain('explanation_th')
+      expect(start).not.toContain('answer_key')
+      expect(start).not.toContain('is_correct')
+    }
+
+    const storyCheckOk = jsonProbe(out, 'story_check_ok')
+    expect(storyCheckOk).toMatchObject({
+      ok: true,
+      correct: true,
+      correct_answer: CORRECT.storyOrder['1'],
+    })
+    expect(typeof storyCheckOk.explanation_th).toBe('string')
+    expect(storyCheckOk.explanation_th.length).toBeGreaterThan(0)
+    expect(jsonProbe(out, 'story_check_wrong')).toMatchObject({
+      ok: true,
+      correct: false,
+      correct_answer: CORRECT.storyOrder['1'],
+    })
+    expect(jsonProbe(out, 'hotspot_check_ok')).toMatchObject({
+      ok: true,
+      correct: true,
+      correct_answer: 'pick=table',
+    })
+    expect(jsonProbe(out, 'hotspot_check_wrong')).toMatchObject({
+      ok: true,
+      correct: false,
+      correct_answer: 'pick=table',
+    })
+    for (const label of ['story_check_bad', 'hotspot_check_bad', 'object_check_bad']) {
+      expect(jsonProbe(out, label), label).toEqual({
+        ok: false,
+        status: 'invalid_input',
+        detail: 'invalid_answer_format',
+      })
+    }
+
+    for (const label of ['story_placeholder', 'hotspot_placeholder']) {
+      const result = jsonProbe(out, label)
+      expect(result, label).toMatchObject({
+        ok: true,
+        score: 200,
+        accuracy: 0,
+        stars: 1,
+        correct_count: 0,
+        total_items: 6,
+        longest_streak: 0,
+        passed: false,
+        reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'not_cleared' },
+      })
+      expect(result.feedback, label).toHaveLength(6)
+    }
+    expect(jsonProbe(out, 'story_placeholder').feedback[1]).toMatchObject({
+      order_index: 2,
+      correct: false,
+      correct_answer: CORRECT.storyOrder['2'],
+    })
+    expect(jsonProbe(out, 'hotspot_placeholder').feedback[0]).toMatchObject({
+      order_index: 1,
+      correct: false,
+      correct_answer: 'pick=table',
+    })
+
+    expect(jsonProbe(out, 'story_perfect')).toMatchObject({
+      ok: true,
+      score: 1000,
+      accuracy: 1,
+      stars: 3,
+      correct_count: 6,
+      total_items: 6,
+      longest_streak: 6,
+      passed: true,
+      reward: { xp_awarded: 10, daily_xp: 10, daily_cap: 50, reason: 'first_clear' },
+    })
+    expect(jsonProbe(out, 'hotspot_perfect')).toMatchObject({
+      ok: true,
+      score: 1000,
+      accuracy: 1,
+      stars: 3,
+      correct_count: 6,
+      total_items: 6,
+      longest_streak: 6,
+      passed: true,
+      reward: { xp_awarded: 10, daily_xp: 20, daily_cap: 50, reason: 'first_clear' },
+    })
+    for (const label of ['m_story_bad', 'm_hotspot_bad']) {
+      expect(jsonProbe(out, label), label).toEqual({
+        ok: false,
+        status: 'invalid_input',
+        detail: 'invalid_answer_format',
+      })
+    }
+    expect(lineValue(out, 'attempts')).toBe('4')
+    expect(lineValue(out, 'ledger')).toBe('2')
   },
 )
 
@@ -1284,16 +1604,14 @@ test(
       ROLLBACK;`,
     )
     expect(lineValue(out, 'gated')).toBe('true')
-    expect(lineValue(out, 'gated_catalog')).toBe(
-      `${GAME.textDoctor},${GAME.chartMatch},${GAME.timingDirector}`,
-    )
-    expect(lineValue(out, 'gated_visible')).toBe('3')
+    expect(lineValue(out, 'gated_catalog')).toBe(ALL_GAME_KEYS)
+    expect(lineValue(out, 'gated_visible')).toBe('9')
     expect(lineValue(out, 'teacher')).toBe('true')
-    expect(lineValue(out, 'teacher_catalog')).toBe('3')
-    expect(lineValue(out, 'teacher_visible')).toBe('3')
+    expect(lineValue(out, 'teacher_catalog')).toBe('9')
+    expect(lineValue(out, 'teacher_visible')).toBe('9')
     expect(lineValue(out, 'admin')).toBe('true')
-    expect(lineValue(out, 'admin_catalog')).toBe('3')
-    expect(lineValue(out, 'admin_visible')).toBe('3')
+    expect(lineValue(out, 'admin_catalog')).toBe('9')
+    expect(lineValue(out, 'admin_visible')).toBe('9')
     expect(lineValue(out, 'no_consent')).toBe('false')
     expect(lineValue(out, 'no_consent_catalog')).toBe('0')
     expect(lineValue(out, 'no_consent_visible')).toBe('0')
@@ -1302,11 +1620,11 @@ test(
     expect(lineValue(out, 'no_pretest_visible')).toBe('0')
     expect(lineValue(out, 'draft_chapter')).toBe('false')
     expect(lineValue(out, 'draft_chapter_catalog')).toBe(
-      `${GAME.textDoctor},${GAME.timingDirector}`,
+      ALL_GAME_KEYS.replace(',chapter-06-chart-match', ''),
     )
     expect(lineValue(out, 'available_other')).toBe('true')
     expect(lineValue(out, 'teacher_draft_chapter')).toBe('false')
-    expect(lineValue(out, 'teacher_visible_after')).toBe('2')
+    expect(lineValue(out, 'teacher_visible_after')).toBe('8')
     expect(lineValue(out, 'revoked')).toBe('false')
     expect(lineValue(out, 'revoked_catalog')).toBe('0')
     expect(lineValue(out, 'revoked_visible')).toBe('0')
@@ -1383,11 +1701,7 @@ test(
     })
 
     const l2Before = byKey(jsonProbe(out, 'l2_before'))
-    expect(Object.keys(l2Before).sort()).toEqual([
-      GAME.textDoctor,
-      GAME.chartMatch,
-      GAME.timingDirector,
-    ])
+    expect(Object.keys(l2Before).sort()).toEqual(ALL_GAME_KEYS.split(','))
     for (const key of Object.keys(l2Before)) {
       expect(Object.keys(l2Before[key]).sort(), key).toEqual(catalogKeys)
       expect(l2Before[key]).toMatchObject({
@@ -1404,9 +1718,7 @@ test(
       attempts: 0,
       cleared: false,
     })
-    expect(lineValue(out, 'l2_order')).toBe(
-      `${GAME.textDoctor},${GAME.chartMatch},${GAME.timingDirector}`,
-    )
+    expect(lineValue(out, 'l2_order')).toBe(ORDERED_GAME_KEYS)
 
     expect(jsonProbe(out, 'l2_wrong')).toMatchObject({
       ok: true,
@@ -1562,16 +1874,16 @@ test(
           WHERE learner_id = '${ids.learner2}' AND event_type = 'game_clear';
       ROLLBACK;`,
     )
-    // Only the two published games remain visible after chapter-06 was drafted.
+    // Eight published games remain visible after chapter-06 was drafted.
     expect(lineValue(out, 'games_visible')).toBe(
-      `${GAME.textDoctor},${GAME.timingDirector}`,
+      ALL_GAME_KEYS.replace(',chapter-06-chart-match', ''),
     )
     expect(lineValue(out, 'own_attempts')).toContain(ids.learner2)
     expect(lineValue(out, 'own_attempts')).not.toContain(ids.learner1)
     expect(lineValue(out, 'teacher_attempts')).toBe('2')
-    expect(lineValue(out, 'teacher_games')).toBe('2')
+    expect(lineValue(out, 'teacher_games')).toBe('8')
     expect(lineValue(out, 'admin_attempts')).toBe('2')
-    expect(lineValue(out, 'admin_games')).toBe('2')
+    expect(lineValue(out, 'admin_games')).toBe('8')
     expect(lineValue(out, 'revoked_games')).toBe('0')
     expect(lineValue(out, 'revoked_attempts')).toBe('0')
     expect(lineValue(out, 'rls')).toBe(
@@ -1628,8 +1940,18 @@ test(
       })
     }
     expect(jsonProbe(draftChapter, 'td_start')).toMatchObject({ status: 'ok' })
-    expect(lineValue(draftChapter, 'visible')).toBe(GAME.textDoctor)
-    expect(lineValue(draftChapter, 'catalog')).toBe(GAME.textDoctor)
+    expect(lineValue(draftChapter, 'visible')).toBe(
+      ALL_GAME_KEYS.replace(',chapter-06-chart-match', '').replace(
+        ',chapter-08-timing-director',
+        '',
+      ),
+    )
+    expect(lineValue(draftChapter, 'catalog')).toBe(
+      ALL_GAME_KEYS.replace(',chapter-06-chart-match', '').replace(
+        ',chapter-08-timing-director',
+        '',
+      ),
+    )
     expect(lineValue(draftChapter, 'catalog_ch04')).toBe(GAME.textDoctor)
     expect(lineValue(draftChapter, 'catalog_ch06')).toBe('')
 
@@ -1692,7 +2014,12 @@ test(
         detail: 'game_not_found',
       })
     }
-    expect(lineValue(unpublished, 'catalog')).toBe(GAME.timingDirector)
+    expect(lineValue(unpublished, 'catalog')).toBe(
+      ALL_GAME_KEYS.replace(',chapter-04-text-doctor', '').replace(
+        ',chapter-06-chart-match',
+        '',
+      ),
+    )
   },
 )
 

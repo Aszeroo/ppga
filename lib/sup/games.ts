@@ -9,9 +9,11 @@ import {
   GAME_TEMPLATES,
   GAME_XP_PER_CLEAR,
   gameChartLabPayload,
+  gameHotspotPayload,
   gamePassed,
   gameSlideClinicPayload,
   gameStageCuePayload,
+  gameStoryOrderPayload,
   gameStarsForScore,
   hasGameAnswerControlChars,
   isGameCheckOkPayload,
@@ -101,6 +103,8 @@ function isValidPayloadForTemplate(template: string, payload: unknown): boolean 
   if (template === 'slide_clinic') return gameSlideClinicPayload(payload) !== null
   if (template === 'chart_lab') return gameChartLabPayload(payload) !== null
   if (template === 'stage_cue') return gameStageCuePayload(payload) !== null
+  if (template === 'story_order') return gameStoryOrderPayload(payload) !== null
+  if (template === 'hotspot') return gameHotspotPayload(payload) !== null
   return false
 }
 
@@ -347,7 +351,8 @@ function validateSubmitInput(
  * Submit answers for server-side scoring. `answers` is a plain JSON object
  * mapping each item `order_index` (as a string key) to the player's canonical
  * answer string for the game template (`z1=<tool>|z2=<tool>`,
- * `type=<chart>|elements=<a+b>`, or `s1=<cue>|s2=<cue>|s3=<cue>`). Any
+ * `type=<chart>|elements=<a+b>`, `s1=<cue>|s2=<cue>|s3=<cue>`,
+ * `s1=<card>|s2=<card>|...`, or `pick=<hotspot>`). Any
  * client-supplied score is absent from this contract and ignored by the RPC.
  */
 export async function submitGame(input: SubmitGameInput): Promise<GameSubmitResult> {

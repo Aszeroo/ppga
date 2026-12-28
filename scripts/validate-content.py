@@ -44,14 +44,18 @@ the checks are enforced in CI with `--strict`:
     unique tools, canonical `zN=<tool>|...` answer), chart_lab (story,
     non-empty preview labels title_th/axis_x_th/axis_y_th/legend_th, data
     labels/values arrays, chart + element option sets, canonical
-    `type=<chart>|elements=<sorted + joined>` answer), and stage_cue (scene,
+    `type=<chart>|elements=<sorted + joined>` answer), stage_cue (scene,
     three slots whose object_key references scene.objects, 4-5 cues with valid
-    effects, canonical `sN=<cue>|...` answer). Every game has at least one item, payloads carry no
-    answer-key/explanation fields, and no seed-marker shapes remain. The 3
-    provisional MVP game keys with 18 items must exist; migration-only replay
-    asserts they are seeded draft (D7 gate), while the local seed publishes
-    them for live scans. `--self-test` runs synthetic checks for these game
-    rules without a DB.
+    effects, canonical `sN=<cue>|...` answer), story_order (scene title, 4-6
+    unique sN slots, 4-6 unique cards with text_th, canonical
+    `sN=<card>|...` answer using every card once), and hotspot (surface
+    ribbon|smartart|table|delivery, headline, 1-3 groups with 4-8 unique
+    hotspots total, canonical `pick=<hotspot>` answer naming a real hotspot).
+    Every game has at least one item, payloads carry no answer-key/explanation
+    fields, and no seed-marker shapes remain. The 9 arcade roster game keys
+    with 54 items must exist; migration-only replay asserts they are seeded
+    draft (D7 gate), while the local seed publishes them for live scans.
+    `--self-test` runs synthetic checks for these game rules without a DB.
   * A static scan rejects learner-readable RPC projections that expose
     `is_correct`, `answer_key` or `check_answer_key` (the discipline
     `test/unit/chapterTestGuard.test.ts` pins for the chapter bank).
@@ -144,8 +148,21 @@ INSTRUMENT_TABLES = {
 }
 
 # Learning Arcade game-shape checks (GAME-04 / D7 content review).
-GAME_TEMPLATES = ("slide_clinic", "chart_lab", "stage_cue", "scenario_branch")
-SEEDED_GAME_TEMPLATES = ("slide_clinic", "chart_lab", "stage_cue")
+GAME_TEMPLATES = (
+    "slide_clinic",
+    "chart_lab",
+    "stage_cue",
+    "story_order",
+    "hotspot",
+    "scenario_branch",
+)
+SEEDED_GAME_TEMPLATES = (
+    "slide_clinic",
+    "chart_lab",
+    "stage_cue",
+    "story_order",
+    "hotspot",
+)
 FORBIDDEN_PAYLOAD_KEY_RE = re.compile(
     r"check_answer_key|answer_key|explanation_th|is_correct|correct_answer",
     re.IGNORECASE,
@@ -162,17 +179,28 @@ CHART_LAB_ANSWER_RE = re.compile(
 STAGE_CUE_ANSWER_RE = re.compile(
     r"^s[1-9][0-9]*=[a-z0-9_]+(\|s[1-9][0-9]*=[a-z0-9_]+)*$"
 )
+STORY_ORDER_ANSWER_RE = re.compile(
+    r"^s[1-9][0-9]*=[a-z0-9_]+(\|s[1-9][0-9]*=[a-z0-9_]+)*$"
+)
+HOTSPOT_ANSWER_RE = re.compile(r"^pick=[a-z0-9_]+$")
+GAME_HOTSPOT_SURFACES = ("ribbon", "smartart", "table", "delivery")
 CHART_LAB_CHART_KEYS = ("pie", "column", "line", "scatter")
 CHART_LAB_ELEMENT_KEYS = ("title", "legend", "data_labels", "axis_titles")
 GAME_STAGE_CUE_EFFECTS = ("fade", "slide", "zoom", "pop", "pulse", "exit")
 GAME_MAX_SLIDE_LINES = 20
-# Provisional D9 MVP game inventory: key -> (chapter_key, template, items).
-MVP_GAME_SHAPES = {
+# Phase 3 arcade roster (GAME-04/GAME-05): key -> (chapter_key, template, items).
+ARCADE_GAME_SHAPES = {
+    "chapter-01-slide-storyline": ("chapter-01", "story_order", 6),
+    "chapter-02-storyboard-builder": ("chapter-02", "story_order", 6),
+    "chapter-03-ribbon-rush": ("chapter-03", "hotspot", 6),
     "chapter-04-text-doctor": ("chapter-04", "slide_clinic", 6),
+    "chapter-05-object-fixer": ("chapter-05", "slide_clinic", 6),
     "chapter-06-chart-match": ("chapter-06", "chart_lab", 6),
+    "chapter-07-diagram-detective": ("chapter-07", "hotspot", 6),
     "chapter-08-timing-director": ("chapter-08", "stage_cue", 6),
+    "chapter-09-presentation-day": ("chapter-09", "hotspot", 6),
 }
-MVP_GAME_ITEM_COUNT = 18
+ARCADE_GAME_ITEM_COUNT = 54
 
 # The seed-marker shapes (case-insensitive), matching the seam's POSIX
 # classes: placeholder-02 / placeholder question / option-a (placeholder…
@@ -1562,6 +1590,7 @@ def labeled_entries_valid(
     required_keys=None,
     require_effect=False,
     object_keys=None,
+    label_field="label_th",
 ):
     if not isinstance(entries, list):
         findings.append(
@@ -1579,11 +1608,11 @@ def labeled_entries_valid(
         if not isinstance(entry, dict):
             findings.append(
                 f"FAILED {source}: {common} column={label}[{index}] value=not-an-object: "
-                f"each entry needs key and label_th"
+                f"each entry needs key and {label_field}"
             )
             continue
         key = entry.get("key")
-        text = entry.get("label_th")
+        text = entry.get(label_field)
         if not nonempty_str(key):
             findings.append(
                 f"FAILED {source}: {common} column={label}[{index}].key value={key!r}: "
@@ -1598,8 +1627,8 @@ def labeled_entries_valid(
                 )
         if not nonempty_str(text):
             findings.append(
-                f"FAILED {source}: {common} column={label}[{index}].label_th value={text!r}: "
-                "label_th must be a non-empty string"
+                f"FAILED {source}: {common} column={label}[{index}].{label_field} value={text!r}: "
+                f"{label_field} must be a non-empty string"
             )
         if require_effect:
             effect = entry.get("effect")
@@ -1655,6 +1684,8 @@ def check_anchor_answer(
     findings,
     *,
     allow_empty_values=False,
+    unique_values=False,
+    require_all_values=False,
 ):
     """Validate canonical `anchor=value|anchor=value` or chart answer strings."""
     if pattern.fullmatch(answer_key) is None:
@@ -1727,6 +1758,23 @@ def check_anchor_answer(
             f"FAILED {source}: {common} column=check_answer_key "
             f"value={answer_key!r}: unknown {value_noun} keys {','.join(unknown_values)}"
         )
+    if unique_values:
+        duplicates = sorted(
+            value for value in set(pairs.values()) if list(pairs.values()).count(value) > 1
+        )
+        if duplicates:
+            findings.append(
+                f"FAILED {source}: {common} column=check_answer_key "
+                f"value={answer_key!r}: {value_noun} keys must be used exactly once, "
+                f"repeated {','.join(duplicates)}"
+            )
+    if require_all_values:
+        missing_values = sorted(set(value_keys) - set(pairs.values()))
+        if missing_values:
+            findings.append(
+                f"FAILED {source}: {common} column=check_answer_key "
+                f"value={answer_key!r}: missing {value_noun} keys {','.join(missing_values)}"
+            )
 
 
 def check_game_item(game_key, template, item, source):
@@ -1778,7 +1826,8 @@ def check_game_item(game_key, template, item, source):
     if template not in SEEDED_GAME_TEMPLATES:
         findings.append(
             f"FAILED {source}: {common} column=template value={template!r}: "
-            "seeded game items must use slide_clinic, chart_lab, or stage_cue"
+            "seeded game items must use slide_clinic, chart_lab, stage_cue, "
+            "story_order, or hotspot"
         )
         return findings
     if payload.get("kind") != template:
@@ -1996,6 +2045,182 @@ def check_game_item(game_key, template, item, source):
             common,
             findings,
         )
+
+    elif template == "story_order":
+        if not nonempty_str(payload.get("scene_title_th")):
+            findings.append(
+                f"FAILED {source}: {common} column=payload.scene_title_th "
+                f"value={payload.get('scene_title_th')!r}: "
+                "story_order scene_title_th must be a non-empty string"
+            )
+        slot_keys = labeled_entries_valid(
+            payload.get("slots"),
+            "slots",
+            source,
+            common,
+            findings,
+            key_re=GAME_SLOT_KEY_RE,
+            minimum=4,
+            maximum=6,
+        )
+        card_keys = labeled_entries_valid(
+            payload.get("cards"),
+            "cards",
+            source,
+            common,
+            findings,
+            key_re=GAME_ITEM_KEY_RE,
+            minimum=4,
+            maximum=6,
+            label_field="text_th",
+        )
+        slots_raw = payload.get("slots")
+        cards_raw = payload.get("cards")
+        if (
+            isinstance(slots_raw, list)
+            and isinstance(cards_raw, list)
+            and len(slots_raw) != len(cards_raw)
+        ):
+            findings.append(
+                f"FAILED {source}: {common} column=payload.cards "
+                f"value={len(cards_raw)}/{len(slots_raw)}: "
+                "story_order slots and cards must have the same length"
+            )
+        check_anchor_answer(
+            answer_key,
+            STORY_ORDER_ANSWER_RE,
+            "story_order",
+            "slot",
+            slot_keys,
+            card_keys,
+            "card",
+            source,
+            common,
+            findings,
+            unique_values=True,
+            require_all_values=True,
+        )
+
+    elif template == "hotspot":
+        surface = payload.get("surface")
+        if surface not in GAME_HOTSPOT_SURFACES:
+            findings.append(
+                f"FAILED {source}: {common} column=payload.surface value={surface!r}: "
+                f"surface must be one of {'|'.join(GAME_HOTSPOT_SURFACES)}"
+            )
+        if not nonempty_str(payload.get("headline_th")):
+            findings.append(
+                f"FAILED {source}: {common} column=payload.headline_th "
+                f"value={payload.get('headline_th')!r}: "
+                "hotspot headline_th must be a non-empty string"
+            )
+        groups = payload.get("groups")
+        hotspot_keys = []
+        if not isinstance(groups, list):
+            findings.append(
+                f"FAILED {source}: {common} column=payload.groups value=not-an-array: "
+                "hotspot groups must be an array"
+            )
+        else:
+            if not 1 <= len(groups) <= 3:
+                findings.append(
+                    f"FAILED {source}: {common} column=payload.groups "
+                    f"value={len(groups)}: hotspot groups must contain 1-3 entries"
+                )
+            group_keys = []
+            for group_index, group in enumerate(groups, 1):
+                column = f"payload.groups[{group_index}]"
+                if not isinstance(group, dict):
+                    findings.append(
+                        f"FAILED {source}: {common} column={column} value=not-an-object: "
+                        "each group needs key and label_th"
+                    )
+                    continue
+                group_key = group.get("key")
+                if not nonempty_str(group_key):
+                    findings.append(
+                        f"FAILED {source}: {common} column={column}.key "
+                        f"value={group_key!r}: key must be a non-empty string"
+                    )
+                else:
+                    group_keys.append(group_key)
+                    if GAME_ITEM_KEY_RE.fullmatch(group_key) is None:
+                        findings.append(
+                            f"FAILED {source}: {common} column={column}.key "
+                            f"value={group_key!r}: key does not match {GAME_ITEM_KEY_RE.pattern}"
+                        )
+                if not nonempty_str(group.get("label_th")):
+                    findings.append(
+                        f"FAILED {source}: {common} column={column}.label_th "
+                        f"value={group.get('label_th')!r}: "
+                        "label_th must be a non-empty string"
+                    )
+                hotspots = group.get("hotspots")
+                if not isinstance(hotspots, list) or not hotspots:
+                    findings.append(
+                        f"FAILED {source}: {common} column={column}.hotspots "
+                        "value=invalid: each group hotspots must be a non-empty array"
+                    )
+                    continue
+                for hotspot_index, hotspot in enumerate(hotspots, 1):
+                    hotspot_column = f"{column}.hotspots[{hotspot_index}]"
+                    if not isinstance(hotspot, dict):
+                        findings.append(
+                            f"FAILED {source}: {common} column={hotspot_column} "
+                            "value=not-an-object: each hotspot needs key and label_th"
+                        )
+                        continue
+                    hotspot_key = hotspot.get("key")
+                    if not nonempty_str(hotspot_key):
+                        findings.append(
+                            f"FAILED {source}: {common} column={hotspot_column}.key "
+                            f"value={hotspot_key!r}: key must be a non-empty string"
+                        )
+                    else:
+                        hotspot_keys.append(hotspot_key)
+                        if GAME_ITEM_KEY_RE.fullmatch(hotspot_key) is None:
+                            findings.append(
+                                f"FAILED {source}: {common} column={hotspot_column}.key "
+                                f"value={hotspot_key!r}: "
+                                f"key does not match {GAME_ITEM_KEY_RE.pattern}"
+                            )
+                    if not nonempty_str(hotspot.get("label_th")):
+                        findings.append(
+                            f"FAILED {source}: {common} column={hotspot_column}.label_th "
+                            f"value={hotspot.get('label_th')!r}: "
+                            "label_th must be a non-empty string"
+                        )
+            if len(group_keys) != len(set(group_keys)):
+                duplicates = sorted({key for key in group_keys if group_keys.count(key) > 1})
+                findings.append(
+                    f"FAILED {source}: {common} column=payload.groups "
+                    f"value={','.join(duplicates)}: group keys must be unique"
+                )
+            if len(hotspot_keys) != len(set(hotspot_keys)):
+                duplicates = sorted(
+                    {key for key in hotspot_keys if hotspot_keys.count(key) > 1}
+                )
+                findings.append(
+                    f"FAILED {source}: {common} column=payload.groups "
+                    f"value={','.join(duplicates)}: hotspot keys must be unique"
+                )
+            if not 4 <= len(hotspot_keys) <= 8:
+                findings.append(
+                    f"FAILED {source}: {common} column=payload.groups "
+                    f"value={len(hotspot_keys)}: hotspots must total 4-8 entries"
+                )
+        if HOTSPOT_ANSWER_RE.fullmatch(answer_key) is None:
+            findings.append(
+                f"FAILED {source}: {common} column=check_answer_key "
+                f"value={answer_key!r}: hotspot answer key does not match the canonical format"
+            )
+        else:
+            pick = answer_key[len("pick="):]
+            if pick not in hotspot_keys:
+                findings.append(
+                    f"FAILED {source}: {common} column=check_answer_key "
+                    f"value={answer_key!r}: unknown hotspot key {pick!r}"
+                )
     return findings
 
 
@@ -2060,43 +2285,43 @@ def check_games(model, source):
             )
 
     is_replay = source.startswith("replay:")
-    for game_key, (chapter_key, template, item_count) in sorted(MVP_GAME_SHAPES.items()):
+    for game_key, (chapter_key, template, item_count) in sorted(ARCADE_GAME_SHAPES.items()):
         game = games_by_key.get(game_key)
         if game is None:
             findings.append(
                 f"FAILED {source}: game={game_key} item=- column=game_key: "
-                "the provisional MVP game row is missing"
+                "the arcade roster game row is missing"
             )
             continue
         if game.get("chapter_key") != chapter_key:
             findings.append(
                 f"FAILED {source}: game={game_key} column=chapter_key "
-                f"value={game.get('chapter_key')!r}: MVP game chapter must be "
+                f"value={game.get('chapter_key')!r}: roster game chapter must be "
                 f"{chapter_key}"
             )
         if game.get("template") != template:
             findings.append(
                 f"FAILED {source}: game={game_key} column=template "
-                f"value={game.get('template')!r}: MVP game template must be "
+                f"value={game.get('template')!r}: roster game template must be "
                 f"{template}"
             )
         actual_items = len(items_by_game.get(game_key, []))
         if actual_items != item_count:
             findings.append(
                 f"FAILED {source}: game={game_key} item=- column=items "
-                f"value={actual_items}: MVP game must have {item_count} items"
+                f"value={actual_items}: roster game must have {item_count} items"
             )
         if is_replay and game.get("publication_state") != "draft":
             findings.append(
                 f"FAILED {source}: game={game_key} column=publication_state "
                 f"value={game.get('publication_state')!r}: migration-only replay "
-                "must seed MVP games as draft (D7 gate)"
+                "must seed arcade games as draft (D7 gate)"
             )
-    mvp_items = sum(len(items_by_game.get(key, [])) for key in MVP_GAME_SHAPES)
-    if mvp_items != MVP_GAME_ITEM_COUNT:
+    roster_items = sum(len(items_by_game.get(key, [])) for key in ARCADE_GAME_SHAPES)
+    if roster_items != ARCADE_GAME_ITEM_COUNT:
         findings.append(
-            f"FAILED {source}: game=(mvp) item=- column=items "
-            f"value={mvp_items}: MVP game items must total {MVP_GAME_ITEM_COUNT}"
+            f"FAILED {source}: game=(roster) item=- column=items "
+            f"value={roster_items}: arcade roster items must total {ARCADE_GAME_ITEM_COUNT}"
         )
 
     for game_key, items in sorted(items_by_game.items(), key=lambda entry: str(entry[0])):
@@ -2369,7 +2594,7 @@ def self_test_game_model():
     """A minimal synthetic model that satisfies check_games in replay mode."""
     chapter_map = {
         key: (chapter_key, template)
-        for key, (chapter_key, template, _count) in MVP_GAME_SHAPES.items()
+        for key, (chapter_key, template, _count) in ARCADE_GAME_SHAPES.items()
     }
     games = []
     game_items = []
@@ -2425,6 +2650,54 @@ def self_test_game_model():
                     ],
                 }
                 answer = "type=line|elements=axis_titles+title"
+            elif template == "story_order":
+                payload = {
+                    "kind": "story_order",
+                    "scene_title_th": "scene",
+                    "slots": [
+                        {"key": "s1", "label_th": "slot one"},
+                        {"key": "s2", "label_th": "slot two"},
+                        {"key": "s3", "label_th": "slot three"},
+                        {"key": "s4", "label_th": "slot four"},
+                    ],
+                    "cards": [
+                        {"key": "a", "text_th": "card a"},
+                        {"key": "b", "text_th": "card b"},
+                        {"key": "c", "text_th": "card c"},
+                        {"key": "d", "text_th": "card d"},
+                    ],
+                }
+                answer = "s1=a|s2=b|s3=c|s4=d"
+            elif template == "hotspot":
+                surface = {
+                    "chapter-03": "ribbon",
+                    "chapter-07": "smartart",
+                    "chapter-09": "delivery",
+                }.get(chapter_key, "table")
+                payload = {
+                    "kind": "hotspot",
+                    "surface": surface,
+                    "headline_th": "headline",
+                    "groups": [
+                        {
+                            "key": "g1",
+                            "label_th": "group one",
+                            "hotspots": [
+                                {"key": "h1", "label_th": "hotspot one"},
+                                {"key": "h2", "label_th": "hotspot two"},
+                            ],
+                        },
+                        {
+                            "key": "g2",
+                            "label_th": "group two",
+                            "hotspots": [
+                                {"key": "h3", "label_th": "hotspot three"},
+                                {"key": "h4", "label_th": "hotspot four"},
+                            ],
+                        },
+                    ],
+                }
+                answer = "pick=h2"
             else:
                 payload = {
                     "kind": "stage_cue",
@@ -2459,7 +2732,7 @@ def self_test_game_model():
                 }
             )
     return {
-        "chapters": ["chapter-04", "chapter-06", "chapter-08"],
+        "chapters": [f"chapter-{index:02d}" for index in range(1, 10)],
         "lessons": [],
         "missions": set(),
         "mission_questions": [],
@@ -2506,7 +2779,7 @@ def run_self_tests():
     expect_finding(
         "game without items", no_items, "each ppg_games row must have at least one item"
     )
-    expect_finding("missing MVP items", no_items, "MVP game must have 6 items")
+    expect_finding("missing roster items", no_items, "roster game must have 6 items")
 
     long_slide = self_test_game_model()
     for item in long_slide["game_items"]:
@@ -2635,12 +2908,12 @@ def run_self_tests():
         for game in missing_game["games"]
         if game["game_key"] != "chapter-06-chart-match"
     ]
-    expect_finding("missing MVP game", missing_game, "MVP game row is missing")
+    expect_finding("missing roster game", missing_game, "roster game row is missing")
 
     published_replay = self_test_game_model()
     published_replay["games"][0]["publication_state"] = "published"
     expect_finding(
-        "replay must be draft", published_replay, "must seed MVP games as draft (D7 gate)"
+        "replay must be draft", published_replay, "must seed arcade games as draft (D7 gate)"
     )
     expect_no_findings(
         "live published allowed", published_replay, "live-db"
@@ -2648,7 +2921,126 @@ def run_self_tests():
 
     bad_chapter = self_test_game_model()
     bad_chapter["games"][0]["chapter_key"] = "chapter-06"
-    expect_finding("MVP chapter mismatch", bad_chapter, "MVP game chapter must be chapter-04")
+    expect_finding(
+        "roster chapter mismatch", bad_chapter, "roster game chapter must be chapter-01"
+    )
+
+    story_slots = self_test_game_model()
+    story_item = first_item(story_slots, "chapter-01-slide-storyline")
+    story_item["payload"]["slots"] = story_item["payload"]["slots"][:3]
+    expect_finding("story_order slot count", story_slots, "slots must contain 4-6 entries")
+
+    story_cards = self_test_game_model()
+    story_item = first_item(story_cards, "chapter-01-slide-storyline")
+    story_item["payload"]["cards"] = story_item["payload"]["cards"][:3]
+    expect_finding(
+        "story_order card count", story_cards, "cards must contain 4-6 entries"
+    )
+    expect_finding(
+        "story_order slot/card length",
+        story_cards,
+        "story_order slots and cards must have the same length",
+    )
+
+    story_card_text = self_test_game_model()
+    first_item(story_card_text, "chapter-01-slide-storyline")["payload"]["cards"][0][
+        "text_th"
+    ] = "   "
+    expect_finding(
+        "story_order card text", story_card_text, "text_th must be a non-empty string"
+    )
+
+    story_card_keys = self_test_game_model()
+    first_item(story_card_keys, "chapter-01-slide-storyline")["payload"]["cards"][1][
+        "key"
+    ] = "a"
+    expect_finding("story_order duplicate card key", story_card_keys, "cards keys must be unique")
+
+    story_unknown_card = self_test_game_model()
+    first_item(story_unknown_card, "chapter-01-slide-storyline")["check_answer_key"] = (
+        "s1=a|s2=b|s3=c|s4=z"
+    )
+    expect_finding("story_order unknown card", story_unknown_card, "unknown card keys")
+
+    story_repeat_card = self_test_game_model()
+    first_item(story_repeat_card, "chapter-01-slide-storyline")["check_answer_key"] = (
+        "s1=a|s2=b|s3=c|s4=c"
+    )
+    expect_finding(
+        "story_order repeated card",
+        story_repeat_card,
+        "card keys must be used exactly once",
+    )
+    expect_finding(
+        "story_order missing card", story_repeat_card, "missing card keys d"
+    )
+
+    story_format = self_test_game_model()
+    first_item(story_format, "chapter-01-slide-storyline")["check_answer_key"] = "s1=A|s2=b|s3=c|s4=d"
+    expect_finding(
+        "story_order answer format",
+        story_format,
+        "story_order answer key does not match the canonical format",
+    )
+
+    story_order = self_test_game_model()
+    first_item(story_order, "chapter-01-slide-storyline")["check_answer_key"] = "s2=b|s1=a|s3=c|s4=d"
+    expect_finding("story_order answer order", story_order, "canonical sorted order")
+
+    hotspot_surface = self_test_game_model()
+    first_item(hotspot_surface, "chapter-03-ribbon-rush")["payload"]["surface"] = "canvas"
+    expect_finding(
+        "hotspot invalid surface",
+        hotspot_surface,
+        "surface must be one of ribbon|smartart|table|delivery",
+    )
+
+    hotspot_headline = self_test_game_model()
+    first_item(hotspot_headline, "chapter-03-ribbon-rush")["payload"]["headline_th"] = " "
+    expect_finding(
+        "hotspot blank headline", hotspot_headline, "headline_th must be a non-empty string"
+    )
+
+    hotspot_groups = self_test_game_model()
+    first_item(hotspot_groups, "chapter-03-ribbon-rush")["payload"]["groups"] = []
+    expect_finding("hotspot group count", hotspot_groups, "groups must contain 1-3 entries")
+    expect_finding("hotspot total count", hotspot_groups, "hotspots must total 4-8 entries")
+
+    hotspot_total = self_test_game_model()
+    hotspot_item = first_item(hotspot_total, "chapter-03-ribbon-rush")
+    hotspot_item["payload"]["groups"][1]["hotspots"] = []
+    expect_finding(
+        "hotspot empty group",
+        hotspot_total,
+        "each group hotspots must be a non-empty array",
+    )
+    expect_finding("hotspot too few", hotspot_total, "hotspots must total 4-8 entries")
+
+    hotspot_duplicate = self_test_game_model()
+    hotspot_item = first_item(hotspot_duplicate, "chapter-03-ribbon-rush")
+    hotspot_item["payload"]["groups"][1]["hotspots"][0]["key"] = "h1"
+    expect_finding(
+        "hotspot duplicate key", hotspot_duplicate, "hotspot keys must be unique"
+    )
+
+    hotspot_group_key = self_test_game_model()
+    hotspot_item = first_item(hotspot_group_key, "chapter-03-ribbon-rush")
+    hotspot_item["payload"]["groups"][1]["key"] = "g1"
+    expect_finding(
+        "hotspot duplicate group key", hotspot_group_key, "group keys must be unique"
+    )
+
+    hotspot_format = self_test_game_model()
+    first_item(hotspot_format, "chapter-03-ribbon-rush")["check_answer_key"] = "h1"
+    expect_finding(
+        "hotspot answer format",
+        hotspot_format,
+        "hotspot answer key does not match the canonical format",
+    )
+
+    hotspot_unknown = self_test_game_model()
+    first_item(hotspot_unknown, "chapter-03-ribbon-rush")["check_answer_key"] = "pick=h9"
+    expect_finding("hotspot unknown key", hotspot_unknown, "unknown hotspot key")
 
     return failures
 

@@ -15,30 +15,39 @@ import {
   GAME_TEMPLATES,
   GAME_XP_PER_CLEAR,
   MVP_GAME_KEYS,
+  HOTSPOT_SURFACES,
   STAGE_CUE_EFFECTS,
   formatChartLabAnswer,
+  formatHotspotAnswer,
   formatSlideClinicAnswer,
   formatStageCueAnswer,
+  formatStoryOrderAnswer,
   gameAnswerSyntaxValid,
   gameChartLabPayload,
   gameGradeForScore,
+  gameHotspotPayload,
   gamePassed,
   gameResultBand,
   gameScoreForProgress,
   gameSlideClinicPayload,
   gameStageCuePayload,
   gameStarsForScore,
+  gameStoryOrderPayload,
   gameWrongPlaceholderAnswer,
   isGameCheckOkPayload,
   isGameKey,
   parseChartLabAnswer,
+  parseHotspotAnswer,
   parseSlideClinicAnswer,
   parseStageCueAnswer,
+  parseStoryOrderAnswer,
   type ChartLabPayload,
   type GameGrade,
   type GameItemPayload,
+  type HotspotPayload,
   type SlideClinicPayload,
   type StageCuePayload,
+  type StoryOrderPayload,
 } from '../../lib/games'
 import { checkGameItem, readGameStart, submitGame } from '../../lib/sup/games'
 
@@ -55,8 +64,11 @@ test('pure contract constants match the provisional D8/D9 defaults', () => {
     'slide_clinic',
     'chart_lab',
     'stage_cue',
+    'story_order',
+    'hotspot',
     'scenario_branch',
   ])
+  expect(HOTSPOT_SURFACES).toEqual(['ribbon', 'smartart', 'table', 'delivery'])
   expect(STAGE_CUE_EFFECTS).toEqual(['fade', 'slide', 'zoom', 'pop', 'pulse', 'exit'])
   expect(MVP_GAME_KEYS).toEqual({
     textDoctor: 'chapter-04-text-doctor',
@@ -153,6 +165,24 @@ test('stage_cue answer helpers sort assignments by slot key', () => {
   })
 })
 
+test('story_order and hotspot answer helpers format and parse canonical values', () => {
+  expect(formatStoryOrderAnswer({ s3: 'c', s1: ' a ', s2: 'b', s4: 'd' })).toBe(
+    's1=a|s2=b|s3=c|s4=d',
+  )
+  expect(formatStoryOrderAnswer({ s1: '', s2: 'b' })).toBe('s2=b')
+  expect(parseStoryOrderAnswer('s3=c|s1=a|s2=b')).toEqual({ s1: 'a', s2: 'b', s3: 'c' })
+  expect(Object.keys(parseStoryOrderAnswer('s10=a|s2=b'))).toEqual(['s2', 's10'])
+  expect(parseStoryOrderAnswer('')).toEqual({})
+
+  expect(formatHotspotAnswer(' h2 ')).toBe('pick=h2')
+  expect(formatHotspotAnswer('')).toBe('pick=')
+  expect(parseHotspotAnswer('pick=h2')).toBe('h2')
+  expect(parseHotspotAnswer(' pick = h2 ')).toBe('')
+  expect(parseHotspotAnswer(' vote = h2 ')).toBe('')
+  expect(parseHotspotAnswer('pick=a|pick=b')).toBe('b')
+  expect(parseHotspotAnswer('')).toBe('')
+})
+
 test('gameAnswerSyntaxValid mirrors the per-template server regexes', () => {
   for (const value of [
     'z1=c|z2=e',
@@ -210,6 +240,39 @@ test('gameAnswerSyntaxValid mirrors the per-template server regexes', () => {
     'z1=a|z2=b|z3=c',
   ]) {
     expect(gameAnswerSyntaxValid('stage_cue', value), value).toBe(false)
+  }
+  for (const value of [
+    's1=a|s2=b|s3=c|s4=d',
+    's1=card_1|s2=card_2|s3=card_3|s4=card_4|s5=card_5|s6=card_6',
+    ' s1=a|s2=b ',
+  ]) {
+    expect(gameAnswerSyntaxValid('story_order', value), value).toBe(true)
+  }
+  for (const value of [
+    '',
+    's0=a|s1=b',
+    's1=A|s2=b',
+    's1=a|',
+    's1=a;s2=b',
+    'z1=a|z2=b',
+    'card=a',
+  ]) {
+    expect(gameAnswerSyntaxValid('story_order', value), value).toBe(false)
+  }
+
+  for (const value of ['pick=h2', 'pick=table', 'pick=slide_sorter', ' pick=h2 ']) {
+    expect(gameAnswerSyntaxValid('hotspot', value), value).toBe(true)
+  }
+  for (const value of [
+    '',
+    'pick=',
+    'pick=H2',
+    'pick=h2|pick=h3',
+    'pick=h-2',
+    'type=line|elements=',
+    's1=a',
+  ]) {
+    expect(gameAnswerSyntaxValid('hotspot', value), value).toBe(false)
   }
   expect(gameAnswerSyntaxValid('scenario_branch', 'a')).toBe(false)
 })
@@ -430,6 +493,196 @@ test('game key and payload guards are strict', () => {
   expect(gameStageCuePayload({})).toBeNull()
 })
 
+test('story_order and hotspot payload guards are strict', () => {
+  const storyPayload: GameItemPayload = {
+    kind: 'story_order',
+    scene_title_th: 'scene',
+    slots: [
+      { key: 's1', label_th: 'slot one' },
+      { key: 's2', label_th: 'slot two' },
+      { key: 's3', label_th: 'slot three' },
+      { key: 's4', label_th: 'slot four' },
+    ],
+    cards: [
+      { key: 'a', text_th: 'card a' },
+      { key: 'b', text_th: 'card b' },
+      { key: 'c', text_th: 'card c' },
+      { key: 'd', text_th: 'card d' },
+    ],
+  } satisfies StoryOrderPayload
+  expect(gameStoryOrderPayload(storyPayload)).toBe(storyPayload)
+  expect(gameStoryOrderPayload({ ...storyPayload, kind: 'hotspot' })).toBeNull()
+  expect(gameStoryOrderPayload({ ...storyPayload, scene_title_th: ' ' })).toBeNull()
+  expect(gameStoryOrderPayload({ ...storyPayload, slots: storyPayload.slots.slice(0, 3) })).toBeNull()
+  expect(
+    gameStoryOrderPayload({
+      ...storyPayload,
+      slots: [
+        ...storyPayload.slots,
+        { key: 's5', label_th: 'slot five' },
+        { key: 's6', label_th: 'slot six' },
+        { key: 's7', label_th: 'slot seven' },
+      ],
+    }),
+  ).toBeNull()
+  expect(gameStoryOrderPayload({ ...storyPayload, cards: storyPayload.cards.slice(0, 3) })).toBeNull()
+  expect(
+    gameStoryOrderPayload({
+      ...storyPayload,
+      cards: storyPayload.cards.map((card, index) =>
+        index === 1 ? { ...card, key: 'a' } : card,
+      ),
+    }),
+  ).toBeNull()
+  expect(
+    gameStoryOrderPayload({
+      ...storyPayload,
+      cards: storyPayload.cards.map((card, index) =>
+        index === 0 ? { ...card, text_th: '   ' } : card,
+      ),
+    }),
+  ).toBeNull()
+  expect(
+    gameStoryOrderPayload({
+      ...storyPayload,
+      cards: storyPayload.cards.map((card, index) =>
+        index === 0 ? { ...card, key: 'A' } : card,
+      ),
+    }),
+  ).toBeNull()
+  expect(
+    gameStoryOrderPayload({
+      ...storyPayload,
+      slots: storyPayload.slots.map((slot, index) =>
+        index === 0 ? { ...slot, key: 'x1' } : slot,
+      ),
+    }),
+  ).toBeNull()
+  expect(gameStoryOrderPayload({})).toBeNull()
+
+  const hotspotPayload: GameItemPayload = {
+    kind: 'hotspot',
+    surface: 'ribbon',
+    headline_th: 'headline',
+    groups: [
+      {
+        key: 'g1',
+        label_th: 'group one',
+        hotspots: [
+          { key: 'h1', label_th: 'hotspot one' },
+          { key: 'h2', label_th: 'hotspot two' },
+        ],
+      },
+      {
+        key: 'g2',
+        label_th: 'group two',
+        hotspots: [
+          { key: 'h3', label_th: 'hotspot three' },
+          { key: 'h4', label_th: 'hotspot four' },
+        ],
+      },
+    ],
+  } satisfies HotspotPayload
+  expect(gameHotspotPayload(hotspotPayload)).toBe(hotspotPayload)
+  expect(gameHotspotPayload({ ...hotspotPayload, kind: 'story_order' })).toBeNull()
+  expect(gameHotspotPayload({ ...hotspotPayload, surface: 'canvas' })).toBeNull()
+  expect(gameHotspotPayload({ ...hotspotPayload, surface: 5 })).toBeNull()
+  expect(gameHotspotPayload({ ...hotspotPayload, headline_th: ' ' })).toBeNull()
+  expect(gameHotspotPayload({ ...hotspotPayload, groups: [] })).toBeNull()
+  expect(
+    gameHotspotPayload({
+      ...hotspotPayload,
+      groups: [...hotspotPayload.groups, ...hotspotPayload.groups, hotspotPayload.groups[0]],
+    }),
+  ).toBeNull()
+  expect(
+    gameHotspotPayload({
+      ...hotspotPayload,
+      groups: [
+        {
+          ...hotspotPayload.groups[0],
+          hotspots: hotspotPayload.groups[0].hotspots.slice(0, 1).concat(
+            hotspotPayload.groups[1].hotspots.slice(0, 2),
+          ),
+        },
+      ],
+    }),
+  ).toBeNull()
+  expect(
+    gameHotspotPayload({
+      ...hotspotPayload,
+      groups: [
+        {
+          ...hotspotPayload.groups[0],
+          hotspots: Array.from({ length: 9 }, (_, index) => ({
+            key: `h${index + 1}`,
+            label_th: `hotspot ${index + 1}`,
+          })),
+        },
+      ],
+    }),
+  ).toBeNull()
+  expect(
+    gameHotspotPayload({
+      ...hotspotPayload,
+      groups: [
+        hotspotPayload.groups[0],
+        { ...hotspotPayload.groups[1], key: 'g1' },
+      ],
+    }),
+  ).toBeNull()
+  expect(
+    gameHotspotPayload({
+      ...hotspotPayload,
+      groups: [
+        hotspotPayload.groups[0],
+        {
+          ...hotspotPayload.groups[1],
+          hotspots: [
+            { key: 'h1', label_th: 'duplicate' },
+            { key: 'h4', label_th: 'hotspot four' },
+          ],
+        },
+      ],
+    }),
+  ).toBeNull()
+  expect(
+    gameHotspotPayload({
+      ...hotspotPayload,
+      groups: [{ ...hotspotPayload.groups[0], hotspots: [] }, hotspotPayload.groups[1]],
+    }),
+  ).toBeNull()
+  expect(
+    gameHotspotPayload({
+      ...hotspotPayload,
+      groups: [
+        {
+          ...hotspotPayload.groups[0],
+          hotspots: hotspotPayload.groups[0].hotspots.map((hotspot, index) =>
+            index === 0 ? { ...hotspot, key: 'H1' } : hotspot,
+          ),
+        },
+        hotspotPayload.groups[1],
+      ],
+    }),
+  ).toBeNull()
+  expect(
+    gameHotspotPayload({
+      ...hotspotPayload,
+      groups: [
+        {
+          ...hotspotPayload.groups[0],
+          hotspots: hotspotPayload.groups[0].hotspots.map((hotspot, index) =>
+            index === 0 ? { ...hotspot, label_th: ' ' } : hotspot,
+          ),
+        },
+        hotspotPayload.groups[1],
+      ],
+    }),
+  ).toBeNull()
+  expect(gameHotspotPayload({})).toBeNull()
+})
+
 function fakeClient(rpcResult: unknown, hasSession = true) {
   const rpc = vi.fn().mockResolvedValue(rpcResult)
   return {
@@ -630,6 +883,99 @@ test('readGameStart accepts valid chart_lab and stage_cue payloads', async () =>
   const stageClient = fakeClient({ data: stagePayload, error: null })
   createSupaSessionClient.mockResolvedValueOnce(stageClient.sup)
   await expect(readGameStart('chapter-08-timing-director')).resolves.toEqual(stagePayload)
+})
+
+test('readGameStart accepts valid story_order and hotspot payloads and rejects cross-template payloads', async () => {
+  const baseReward = { xp_per_clear: 10, daily_cap: 50, daily_xp: 0, cleared: false }
+  const storyPayload = {
+    status: 'ok',
+    game: {
+      game_key: 'chapter-01-slide-storyline',
+      chapter_key: 'chapter-01',
+      template: 'story_order',
+      title_th: 'title',
+      description_th: 'desc',
+    },
+    items: [
+      {
+        order_index: 1,
+        prompt_th: 'prompt',
+        payload: {
+          kind: 'story_order',
+          scene_title_th: 'scene',
+          slots: [
+            { key: 's1', label_th: 'slot one' },
+            { key: 's2', label_th: 'slot two' },
+            { key: 's3', label_th: 'slot three' },
+            { key: 's4', label_th: 'slot four' },
+          ],
+          cards: [
+            { key: 'a', text_th: 'card a' },
+            { key: 'b', text_th: 'card b' },
+            { key: 'c', text_th: 'card c' },
+            { key: 'd', text_th: 'card d' },
+          ],
+        },
+      },
+    ],
+    best: { score: 0, stars: 0 },
+    attempts: 0,
+    reward: baseReward,
+  }
+  const storyClient = fakeClient({ data: storyPayload, error: null })
+  createSupaSessionClient.mockResolvedValueOnce(storyClient.sup)
+  await expect(readGameStart('chapter-01-slide-storyline')).resolves.toEqual(storyPayload)
+
+  const hotspotPayload = {
+    status: 'ok',
+    game: {
+      game_key: 'chapter-03-ribbon-rush',
+      chapter_key: 'chapter-03',
+      template: 'hotspot',
+      title_th: 'title',
+      description_th: 'desc',
+    },
+    items: [
+      {
+        order_index: 1,
+        prompt_th: 'prompt',
+        payload: {
+          kind: 'hotspot',
+          surface: 'ribbon',
+          headline_th: 'headline',
+          groups: [
+            {
+              key: 'g1',
+              label_th: 'group one',
+              hotspots: [
+                { key: 'h1', label_th: 'hotspot one' },
+                { key: 'h2', label_th: 'hotspot two' },
+                { key: 'h3', label_th: 'hotspot three' },
+                { key: 'h4', label_th: 'hotspot four' },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+    best: { score: 0, stars: 0 },
+    attempts: 0,
+    reward: baseReward,
+  }
+  const hotspotClient = fakeClient({ data: hotspotPayload, error: null })
+  createSupaSessionClient.mockResolvedValueOnce(hotspotClient.sup)
+  await expect(readGameStart('chapter-03-ribbon-rush')).resolves.toEqual(hotspotPayload)
+
+  console.error = vi.fn()
+  const crossTemplate = fakeClient({
+    data: { ...storyPayload, items: [{ ...storyPayload.items[0], payload: hotspotPayload.items[0].payload }] },
+    error: null,
+  })
+  createSupaSessionClient.mockResolvedValueOnce(crossTemplate.sup)
+  await expect(readGameStart('chapter-01-slide-storyline')).resolves.toEqual({
+    status: 'error',
+    detail: 'error',
+  })
 })
 
 test('readGameStart logs malformed ok/unknown start statuses instead of mapping them', async () => {
@@ -1431,6 +1777,82 @@ test('gameWrongPlaceholderAnswer builds syntactic wrong answers from real payloa
     }),
   ).toBe('s1=__wrong_1|s2=__wrong_1|s3=__wrong_1')
   expect(gameWrongPlaceholderAnswer('stage_cue', { ...stagePayload, slots: [] })).toBeNull()
+
+  const storyPayload: StoryOrderPayload = {
+    kind: 'story_order',
+    scene_title_th: 'scene',
+    slots: [
+      { key: 's3', label_th: 'slot three' },
+      { key: 's1', label_th: 'slot one' },
+      { key: 's4', label_th: 'slot four' },
+      { key: 's2', label_th: 'slot two' },
+    ],
+    cards: [
+      { key: 'a', text_th: 'card a' },
+      { key: 'b', text_th: 'card b' },
+      { key: '__wrong', text_th: 'sentinel card' },
+      { key: 'd', text_th: 'card d' },
+    ],
+  }
+  expect(gameWrongPlaceholderAnswer('story_order', storyPayload)).toBe(
+    's1=__wrong_1|s2=__wrong_1|s3=__wrong_1|s4=__wrong_1',
+  )
+  expect(
+    gameAnswerSyntaxValid(
+      'story_order',
+      gameWrongPlaceholderAnswer('story_order', storyPayload) as string,
+    ),
+  ).toBe(true)
+  expect(
+    gameWrongPlaceholderAnswer('story_order', {
+      ...storyPayload,
+      cards: storyPayload.cards.map((card) =>
+        card.key === '__wrong' ? { ...card, key: 'c' } : card,
+      ),
+    }),
+  ).toBe('s1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong')
+  expect(gameWrongPlaceholderAnswer('story_order', { ...storyPayload, cards: [] })).toBeNull()
+
+  const hotspotPayload: HotspotPayload = {
+    kind: 'hotspot',
+    surface: 'table',
+    headline_th: 'headline',
+    groups: [
+      {
+        key: 'g1',
+        label_th: 'group one',
+        hotspots: [
+          { key: 'h1', label_th: 'hotspot one' },
+          { key: 'h2', label_th: 'hotspot two' },
+        ],
+      },
+      {
+        key: 'g2',
+        label_th: 'group two',
+        hotspots: [
+          { key: 'h3', label_th: 'hotspot three' },
+          { key: 'h4', label_th: 'hotspot four' },
+        ],
+      },
+    ],
+  }
+  expect(gameWrongPlaceholderAnswer('hotspot', hotspotPayload)).toBe('pick=__wrong')
+  expect(
+    gameAnswerSyntaxValid('hotspot', gameWrongPlaceholderAnswer('hotspot', hotspotPayload) as string),
+  ).toBe(true)
+  expect(
+    gameWrongPlaceholderAnswer('hotspot', {
+      ...hotspotPayload,
+      groups: [
+        {
+          ...hotspotPayload.groups[0],
+          hotspots: [{ key: '__wrong', label_th: 'sentinel' }, ...hotspotPayload.groups[0].hotspots],
+        },
+        hotspotPayload.groups[1],
+      ],
+    }),
+  ).toBe('pick=__wrong_1')
+  expect(gameWrongPlaceholderAnswer('hotspot', { ...hotspotPayload, groups: [] })).toBeNull()
 
   expect(gameWrongPlaceholderAnswer('scenario_branch', slidePayload)).toBeNull()
   expect(gameWrongPlaceholderAnswer('slide_clinic', null)).toBeNull()

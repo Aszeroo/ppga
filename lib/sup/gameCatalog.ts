@@ -26,8 +26,8 @@ import {
  * Catalog rows are re-validated before reaching UI: keys must match the
  * database formats, the chapter must match the requested chapter when one is
  * given, title/description must be non-blank, and only templates with a
- * shipped player (slide_clinic, chart_lab, stage_cue) are surfaced.
- * scenario_branch stays hidden until its player exists. Game Feel cabinet
+ * shipped player (slide_clinic, chart_lab, stage_cue, story_order, hotspot)
+ * are surfaced. scenario_branch stays hidden until its player exists. Game Feel cabinet
  * stats (`best`, `attempts`, `cleared`) are validated when present and passed
  * through for the calling learner; they are scoped to auth.uid() in the RPC
  * and staff receive neutral zeros. A non-array RPC payload is treated as an
@@ -66,7 +66,13 @@ export interface GameCatalogState {
 }
 
 // Templates that have a shipped UI player; scenario_branch is deferred.
-const UI_TEMPLATES = new Set<string>(['slide_clinic', 'chart_lab', 'stage_cue'])
+const UI_TEMPLATES = new Set<string>([
+  'slide_clinic',
+  'chart_lab',
+  'stage_cue',
+  'story_order',
+  'hotspot',
+])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)

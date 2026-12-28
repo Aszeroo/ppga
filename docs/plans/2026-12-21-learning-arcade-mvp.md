@@ -1,38 +1,49 @@
 # Learning Arcade MVP design (GAME-01, GAME-02, GAME-04)
 
-Status: Phase 3 Game Feel upgrade implemented on `phase-3-arcade` (not yet
-deployed). It covers the interactive backend (immediate per-item check RPC,
+Status: Phase 3 Game Feel upgrade and the GAME-05 chapter roster backend are
+implemented on `feat/arcade-chapters-backend` (not yet deployed). The Game Feel
+upgrade covers the interactive backend (immediate per-item check RPC,
 per-caller cabinet statistics, check-route throttle, shared result grade
 contract) and the shipped UI (Practice and Challenge modes, game HUD, result
 polish, mascot, sounds, confetti, reduced motion, `/arcade` cabinet lobby,
-dashboard preview, and back-to-arcade links). Owner sign-off is still pending
-for D7 (content review), D8 (reward policy), and D9 (MVP game scope).
-Everything below marked provisional is a working default for review, not an
-approved decision. Games are optional practice. They do not change Pre-Test,
-Post-Test, Final Test, Survey, chapter unlocks, or research exports.
+dashboard preview, and back-to-arcade links). GAME-05 completes the Learning
+Arcade chapter roster backend: nine games with six items each (54 items) across
+chapters 1-9, adding the `story_order` and `hotspot` templates (36 new items)
+while leaving the three existing MVP games/items unchanged. Owner sign-off is
+still pending for D7 (content review; all nine games remain draft in
+migrations) and D8 (reward policy). Everything below marked provisional is a
+working default for review, not an approved decision. Games are optional
+practice. They do not change Pre-Test, Post-Test, Final Test, Survey, chapter
+unlocks, or research exports.
 
-Publication gate (D7): the content migration seeds all three games as
+Publication gate (D7): the content migrations seed all nine games as
 `publication_state = 'draft'` so applying migrations never exposes unreviewed
-content. Local development/tests publish the three keys in `supabase/seed.sql`
+content. Local development/tests publish all nine keys in `supabase/seed.sql`
 only. Production publication requires a separate owner-approved migration or
 admin step after D7 content review and D8/D9 sign-off.
 
 Game Feel backend upgrade: additive migration
 `supabase/migrations/20261226000100_arcade_gamefeel.sql` adds the immediate
 per-item check RPC (`ppg_game_check_item`) and per-caller cabinet statistics on
-`ppg_game_catalog`. Local migrations total 56 files. The migration itself
-writes neither attempts nor the XP ledger, and the check path
-(`ppg_game_check_item` and `POST /api/games/check`) is read-only: it writes no
-attempt and no ledger row. The check route adds a per-IP fixed-window throttle
-in `lib/gameCheckLimit.ts` so the read-only check cannot be used for rapid
-answer probing; the grade thresholds live in `lib/games.ts` as
-`GAME_GRADE_CONTRACT` and `gameGradeForScore`.
+`ppg_game_catalog`. The GAME-05 roster migration
+`supabase/migrations/20261228000100_learning_arcade_chapter_games.sql` extends
+the template constraint, adds the two new answer-syntax branches to
+`ppg_game_submit`/`ppg_game_check_item`, and seeds the six new draft games and
+36 items. Local migrations total 57 files. Neither migration writes attempts or
+the XP ledger; the check path (`ppg_game_check_item` and `POST /api/games/check`)
+is read-only and writes no attempt and no ledger row. The check route adds a
+per-IP fixed-window throttle in `lib/gameCheckLimit.ts` so the read-only check
+cannot be used for rapid answer probing; the grade thresholds live in
+`lib/games.ts` as `GAME_GRADE_CONTRACT` and `gameGradeForScore`.
 
 ## Scope and game concepts
 
-The MVP uses three reusable interactive templates across three chapters. Each
-game has six items and one clear skill focus. The player chooses one of two
-modes before a round starts:
+The arcade roster uses five reusable interactive templates across nine
+chapters. The three MVP games use `slide_clinic`, `chart_lab`, and `stage_cue`;
+GAME-05 adds `story_order` (chapters 1 and 2) and `hotspot` (chapters 3, 7, and
+9) plus a second `slide_clinic` game in chapter 5. Each of the nine games has
+six items and one clear skill focus. The player chooses one of two modes before
+a round starts:
 
 - Practice: an elapsed count-up timer with no time limit. A wrong check
   removes a heart from the HUD, but reaching zero hearts does not end a
@@ -47,14 +58,22 @@ and never changes score, stars, or rewards.
 
 | Game key | Chapter | Template | Concept | Items |
 |---|---|---|---|---|
+| `chapter-01-slide-storyline` | chapter-01 | `story_order` | Order content cards into a presentation storyline | 6 |
+| `chapter-02-storyboard-builder` | chapter-02 | `story_order` | Sequence storyboard planning cards in the right order | 6 |
+| `chapter-03-ribbon-rush` | chapter-03 | `hotspot` | Tap the right ribbon tab/command on a mock ribbon | 6 |
 | `chapter-04-text-doctor` | chapter-04 | `slide_clinic` | Drag or tap tools onto problem zones on a mock slide | 6 |
+| `chapter-05-object-fixer` | chapter-05 | `slide_clinic` | Match picture/shape tools to mock-slide problem zones | 6 |
 | `chapter-06-chart-match` | chapter-06 | `chart_lab` | Choose a chart type and toggle chart elements with a live preview | 6 |
+| `chapter-07-diagram-detective` | chapter-07 | `hotspot` | Pick SmartArt categories, org-chart commands, and table tools | 6 |
 | `chapter-08-timing-director` | chapter-08 | `stage_cue` | Place cue cards on timeline slots and press Play for a preview | 6 |
+| `chapter-09-presentation-day` | chapter-09 | `hotspot` | Choose handouts, delivery setup, rehearsal, and export options | 6 |
 
-Provisional D9: these three games are the MVP set. The schema accepts
-`slide_clinic`, `chart_lab`, `stage_cue`, and `scenario_branch`; the catalog and
-UI only surface the first three, and `scenario_branch` stays hidden until its
-player exists.
+Provisional D9: the three original games were the MVP set; GAME-05 extends the
+roster to all nine chapters (9 games / 54 items). The schema accepts
+`slide_clinic`, `chart_lab`, `stage_cue`, `story_order`, `hotspot`, and
+`scenario_branch`; the catalog and supported template list surface the first
+five, and `scenario_branch` stays allowed by the schema but hidden/unsupported
+until its player exists.
 
 ### Content sources
 
@@ -87,13 +106,36 @@ explanations or written to match them.
   Item 5 has one coherent SmartArt task (Wipe entrance, One by One, Emphasis)
   instead of the earlier pair of mutually exclusive SmartArt options.
 
-D7 content review remains pending. The owner or advisor must still approve the
-Thai wording, the mock content, and the explanations before production
-publication. Seed content lives in
-`supabase/migrations/20261225000200_learning_arcade_mvp_content.sql` and is
-seeded as draft; see the publication gate above. `scripts/validate-content.py`
-validates the game catalog, item copy, nested payload JSON, template payload
-shapes, and canonical answer keys in replay and live modes.
+GAME-05 content uses the same grounding rules for the six new games:
+
+- `chapter-01-slide-storyline` and `chapter-02-storyboard-builder` use
+  `story_order` missions covering purpose/audience/structure/opening-problem-
+  evidence-solution-close from chapter 1 and storyboard components, language
+  rules, main plot planning, preparation, and checking from chapter 2.
+- `chapter-03-ribbon-rush` uses `hotspot` ribbon missions for the Insert, Home,
+  View, Slide Show, and File tabs plus window components from chapter 3.
+- `chapter-05-object-fixer` uses `slide_clinic` missions for Crop, Corrections,
+  Picture Layout/Border, Shape Fill/Outline, Arrange (Bring Forward/Send to
+  Back), Group, Change Shape, Picture Effects, and Reset Picture from chapter 5.
+- `chapter-07-diagram-detective` uses mixed `hotspot` surfaces: SmartArt
+  categories (List, Process, Cycle, Hierarchy, Relationship, Matrix, Pyramid),
+  org-chart commands, and table tools (Header Row, Banded Rows, Merge Cells,
+  Split Cells, row/column commands) from chapter 7.
+- `chapter-09-presentation-day` uses `hotspot` delivery missions for handouts,
+  Presenter View, PDF export vs editable file/link sharing, Rehearse Timings,
+  Set Up Slide Show options, and online-meeting preparation from chapter 9.
+- The three existing MVP games/items (chapter 4, 6, 8) are unchanged.
+
+D7 content review remains pending for all nine games. The owner or advisor
+must still approve the Thai wording, the mock content, and the explanations
+before production publication. Seed content lives in
+`supabase/migrations/20261225000200_learning_arcade_mvp_content.sql` (three MVP
+games) and
+`supabase/migrations/20261228000100_learning_arcade_chapter_games.sql` (six
+GAME-05 games) and is seeded as draft; see the publication gate above.
+`scripts/validate-content.py` validates the 9-game/54-item roster, game
+catalog, item copy, nested payload JSON, template payload shapes, and canonical
+answer keys in replay and live modes.
 
 ## Item and template schemas
 
@@ -210,6 +252,63 @@ the timeline slots and presses Play for a preview. The canonical answer is
 `s1=<cue>|s2=<cue>|s3=<cue>`, sorted by slot key, for example
 `s1=fade_in|s2=pulse|s3=exit_zoom`.
 
+### `story_order`
+
+```json
+{
+  "kind": "story_order",
+  "scene_title_th": "string",
+  "slots": [
+    { "key": "s1", "label_th": "string" },
+    { "key": "s2", "label_th": "string" },
+    { "key": "s3", "label_th": "string" },
+    { "key": "s4", "label_th": "string" }
+  ],
+  "cards": [
+    { "key": "a", "text_th": "string" },
+    { "key": "b", "text_th": "string" },
+    { "key": "c", "text_th": "string" },
+    { "key": "d", "text_th": "string" }
+  ]
+}
+```
+
+`scene_title_th` and the mission `prompt_th` are Thai; `prompt_th` is the
+mission instruction. Each item uses 4-6 slots (`sN` keys, sorted numerically)
+and the same number of cards with unique lowercase `[a-z0-9_]+` keys and
+non-empty `text_th`. The learner places one card in each slot. The canonical
+answer is `s1=<card>|s2=<card>|...`, sorted by slot key; each card must be used
+exactly once in the correct answer, for example `s1=a|s2=b|s3=c|s4=d`.
+`check_answer_key` stores that string.
+
+### `hotspot`
+
+```json
+{
+  "kind": "hotspot",
+  "surface": "ribbon",
+  "headline_th": "string",
+  "groups": [
+    {
+      "key": "g1",
+      "label_th": "string",
+      "hotspots": [
+        { "key": "h1", "label_th": "string" },
+        { "key": "h2", "label_th": "string" }
+      ]
+    }
+  ]
+}
+```
+
+`surface` is one of `ribbon`, `smartart`, `table`, or `delivery`. The payload
+has a Thai `headline_th`, 1-3 groups with unique lowercase keys/labels, and 4-8
+unique hotspots total across the groups (each group has at least one hotspot,
+each hotspot key is unique within the mission and matches `[a-z0-9_]+`). The
+learner taps one hotspot for the mission task in `prompt_th`. The canonical
+answer is `pick=<hotspotKey>` and must name a real hotspot in the payload, for
+example `pick=table` or `pick=view`; `check_answer_key` stores that string.
+
 ### Answer formats and preview UI
 
 All templates submit answers at the end through the existing `/api/games/submit`
@@ -227,6 +326,8 @@ validates the per-template answer syntax before exact-match comparison with
 - `slide_clinic`: `^z[1-9][0-9]*=[a-z0-9_]+(\|z[1-9][0-9]*=[a-z0-9_]+)*$`
 - `chart_lab`: `^type=[a-z0-9_]+\|elements=([a-z0-9_]+(\+[a-z0-9_]+)*)?$`
 - `stage_cue`: `^s[1-9][0-9]*=[a-z0-9_]+(\|s[1-9][0-9]*=[a-z0-9_]+)*$`
+- `story_order`: `^s[1-9][0-9]*=[a-z0-9_]+(\|s[1-9][0-9]*=[a-z0-9_]+)*$`
+- `hotspot`: `^pick=[a-z0-9_]+$`
 
 Invalid syntax returns `invalid_answer_format`; a valid string that does not
 match the key is scored as incorrect. `lib/games.ts` exports
@@ -282,8 +383,10 @@ used for stars, pass state, or rewards.
 canonical wrong answer for an unsubmitted item when Challenge mode auto-finishes
 on timeout or heartbreak. It uses the payload's real keys: slide_clinic uses
 the payload's zone keys (`z1=__wrong|z2=__wrong`), chart_lab emits
-`type=__wrong|elements=` (empty element list), and stage_cue uses the payload's
-slot keys (`s1=__wrong|s2=__wrong|s3=__wrong`). The sentinel `__wrong` is
+`type=__wrong|elements=` (empty element list), stage_cue uses the payload's
+slot keys (`s1=__wrong|s2=__wrong|s3=__wrong`), story_order uses the payload's
+slot keys (`s1=__wrong|s2=__wrong|...`), and hotspot emits `pick=__wrong`. The
+sentinel `__wrong` is
 replaced with `__wrong_1`, `__wrong_2`, and so on if a payload's option keys
 already contain it, so the placeholder cannot equal a real canonical answer.
 Malformed payloads and unsupported templates return `null`.
@@ -341,10 +444,13 @@ Mitigations shipped with the Game Feel backend:
 - These controls do not close the path for a patient learner: six checks fit
   well inside the default budget, so an owner D8 decision is still required.
 
-Daily cap observation: the cap is 50 XP per learner per Asia/Bangkok day, but
-the three MVP games award at most 3 x 10 = 30 XP per day through first clears.
-The 50 cap is currently unreachable and leaves headroom only if D8 adds more
-games or other game XP events.
+Daily cap observation: the cap is 50 XP per learner per Asia/Bangkok day. With
+the three original MVP games it was unreachable through first clears alone
+(at most 3 x 10 = 30 XP/day). The complete GAME-05 roster has nine games, so
+first clears can award up to 9 x 10 = 90 XP/day: the 50 XP cap is now
+meaningful and is reached after five distinct first clears (the sixth through
+ninth clears on the same Asia/Bangkok day return `daily_cap` and award 0 XP).
+The server cap logic is unchanged.
 
 ## Availability, publication, and chapter gating
 
@@ -482,7 +588,7 @@ Success:
   "game": {
     "game_key": "string",
     "chapter_key": "string",
-    "template": "slide_clinic | chart_lab | stage_cue | scenario_branch",
+    "template": "slide_clinic | chart_lab | stage_cue | story_order | hotspot | scenario_branch",
     "title_th": "string",
     "description_th": "string"
   },
@@ -724,7 +830,7 @@ personal best, attempt count, clear state or daily XP.
 - `readPublishedGameForChapter(chapterKey)` and `listPublishedGames()` call the
   `ppg_game_catalog` RPC, which applies published game + published chapter +
   active course + role/gate filtering; rows are re-validated before UI use and
-  only `slide_clinic`, `chart_lab`, and `stage_cue` templates are surfaced.
+  only `slide_clinic`, `chart_lab`, `stage_cue`, `story_order`, and `hotspot` templates are surfaced.
 - `GameCatalogRow` carries optional `best`, `attempts` and `cleared` stats from
   `ppg_game_catalog`; when present all three must be valid (`best.score` 0..1000,
   `best.stars` 0..3, non-negative integer `attempts`, boolean `cleared`, and
@@ -926,9 +1032,10 @@ needs owner approval under D8 or GAME-06.
   publication requires a separate owner-approved migration or admin step after
   D7/D8/D9 sign-off.
 - D8: XP reward policy is provisional, including the +10 XP first-clear reward,
-  50 XP daily Asia/Bangkok cap, no XP on replay, and no public board. The 50 XP
-  cap cannot be reached through first clears alone today: the three MVP games
-  award at most 30 XP/day (3 x 10).
+  50 XP daily Asia/Bangkok cap, no XP on replay, and no public board. With the
+  three original MVP games the cap was unreachable through first clears alone
+  (30 XP/day); the complete nine-game GAME-05 roster can award up to 90 XP/day
+  (9 x 10), so the 50 XP cap binds after five distinct first clears.
 - D8 (open risk): post-submit review reveals correct answers and explanations,
   so a learner can submit, read the feedback, replay, and clear for the
   first-clear XP. The Game Feel immediate check adds a second answer-oracle
@@ -945,7 +1052,8 @@ needs owner approval under D8 or GAME-06.
 - D7 (updated content): the chart preview labels and Stage Cue `object_key`
   fields are new seed content and remain part of the pending owner/advisor D7
   review.
-- D9: the MVP three-game scope is provisional, including the interactive
+- D9: the original three-game MVP scope was provisional; GAME-05 adds the six
+  remaining chapter games (9 games / 54 items) as draft content pending D7.
   templates and chapter choices. The owner may swap one game for Ribbon Rush or
   Slide Storyline before implementation ships to learners.
 - No production deploy or production migration apply is part of this task. A
