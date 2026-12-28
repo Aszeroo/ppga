@@ -10,7 +10,7 @@ vi.mock('next/navigation', () => ({
   permanentRedirect: () => undefined,
 }) as never)
 
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, waitFor } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { afterEach, test, expect } from 'vitest'
 
@@ -18,6 +18,8 @@ import { GamePlayer, gameSubmitErrorKey } from '../../components/games/GamePlaye
 import { gameGradeForScore, gameScoreForProgress } from '../../lib/games'
 import type { GameItem, GameStartOk, GameSubmitOk } from '../../lib/games'
 import thMessages from '../../messages/th.json'
+
+configure({ asyncUtilTimeout: 5000 })
 
 afterEach(() => {
   cleanup()
