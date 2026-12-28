@@ -367,6 +367,7 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'feedbackTimeoutBody',
     'timeoutNote',
     'timeoutAnswer',
+    'heartbreakAnswer',
     'mascotCheckTimeout',
     'mascotCheckTimeoutNoHeart',
     'heartLost',
@@ -533,6 +534,9 @@ test('the games namespace is in the client message subset and carries Thai copy 
   expect(String(games.mascotCheckTimeoutNoHeart)).not.toContain('\u0e2b\u0e31\u0e27\u0e43\u0e08')
   expect(String(games.timerLowLive)).toContain('{time}')
   expect(String(games.timeoutAnswer).length).toBeGreaterThan(0)
+  expect(String(games.heartbreakAnswer).length).toBeGreaterThan(0)
+  expect(String(games.heartbreakAnswer)).not.toBe(String(games.unknownAnswer))
+  expect(String(games.heartbreakAnswer)).not.toBe(String(games.timeoutAnswer))
   expect(String(games.timeoutNote)).not.toBe(String(games.feedbackTimeoutBody))
   const gameLeaves: string[] = []
   const collectLeaves = (value: unknown) => {
@@ -767,6 +771,8 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(player).toContain('isGameSubmitOkPayload')
   expect(player).toContain('emptyGame')
   expect(player).toContain('unknownAnswer')
+  expect(player).toContain('heartbreakAnswer')
+  expect(player).toContain('router.refresh()')
   expect(player).toContain('SlideClinicItem')
   expect(player).toContain('ChartLabItem')
   expect(player).toContain('StageCueItem')

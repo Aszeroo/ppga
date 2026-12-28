@@ -3710,14 +3710,14 @@
   width: 28px;
   height: 28px;
   box-sizing: border-box;
-  background-color: var(--ppg-purple);
+  background-color: var(--ppg-blue-100);
   border-width: var(--ppg-border-1);
   border-style: solid;
   border-color: var(--ppg-ink);
   border-radius: var(--ppg-radius-pill);
   font-size: 0.82rem;
   font-weight: 800;
-  color: var(--ppg-bg-surface);
+  color: var(--ppg-ink);
 }
 
 .ppg-game-story-slot-body {
@@ -3768,11 +3768,11 @@
   flex: 0 0 auto;
   width: 28px;
   height: 28px;
-  color: var(--ppg-purple);
+  color: var(--ppg-ink);
 }
 
 .ppg-game-story-slot[data-ppg-story-slot-state='assigned'] .ppg-game-story-slot-pin {
-  color: var(--ppg-purple);
+  color: var(--ppg-ink);
 }
 
 .ppg-game-story-arrow {
@@ -3784,7 +3784,7 @@
   font-size: 1.1rem;
   font-weight: 800;
   line-height: 1;
-  color: var(--ppg-purple);
+  color: var(--ppg-ink);
 }
 
 .ppg-game-story-cards {
@@ -3876,7 +3876,7 @@
   height: 28px;
   border-radius: var(--ppg-radius-1);
   background-color: var(--ppg-purple-tint);
-  color: var(--ppg-purple);
+  color: var(--ppg-ink);
 }
 
 .ppg-game-story-card-text {
@@ -5798,7 +5798,7 @@
   font-weight: 800;
   line-height: 1.4;
   letter-spacing: 0.02em;
-  color: var(--ppg-muted);
+  color: var(--ppg-rail-text-strong);
   overflow-wrap: anywhere;
 }
 
@@ -9512,6 +9512,8 @@
   .ppg-game-fever,
   .ppg-game-combo[data-ppg-game-combo-fever='true'] .ppg-game-flame,
   .ppg-game-theme-fx > span,
+  .ppg-game-theme-fx[data-ppg-game-theme-fx] .ppg-game-theme-motion,
+  .ppg-game-theme-fx[data-ppg-game-theme-fx] .ppg-game-theme-accent,
   .ppg-game-round[data-ppg-game-shake='true'],
   .ppg-game-round[data-ppg-game-fx='correct'],
   .ppg-game-fx,
@@ -9533,6 +9535,12 @@
   .ppg-game-battle-fighter,
   .ppg-game-battle-projectile,
   .ppg-game-battle-impact,
+  .ppg-game-battle[data-ppg-battle-hero-pose] .ppg-game-battle-hero-img,
+  .ppg-game-battle[data-ppg-battle-fx] .ppg-game-battle-fighter,
+  .ppg-game-battle[data-ppg-battle-fx] .ppg-game-battle-projectile,
+  .ppg-game-battle[data-ppg-battle-fx] .ppg-game-battle-impact,
+  .ppg-game-battle[data-ppg-battle-fx='enemyAttack'] .ppg-game-battle-hero-wrap::after,
+  .ppg-game-battle[data-ppg-battle-final-blow='true'] .ppg-game-battle-fighter--enemy,
   .ppg-game-battle[data-ppg-battle-fever='true'] .ppg-game-battle-hero-wrap::before,
   .ppg-game-battle[data-ppg-battle-final-blow='true'] .ppg-game-battle-stage::after,
   .ppg-game-battle-final-blow,
@@ -9544,6 +9552,7 @@
   .ppg-game-battle-projectile,
   .ppg-game-battle-impact,
   .ppg-game-battle-float,
+  .ppg-game-battle[data-ppg-battle-fx='enemyAttack'] .ppg-game-battle-hero-wrap::after,
   .ppg-game-battle[data-ppg-battle-fever='true'] .ppg-game-battle-hero-wrap::before,
   .ppg-game-battle[data-ppg-battle-final-blow='true'] .ppg-game-battle-stage::after {
     display: none;

@@ -10,6 +10,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 
+import { useRouter } from 'next/navigation'
+
 import { useTranslations } from 'next-intl'
 
 import { Link } from '../../lib/i18n/routing'
@@ -556,6 +558,7 @@ export function GamePlayer(props: GamePlayerProps) {
 function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const t = useTranslations('games')
   const tRaw = t as unknown as (key: string, values?: Record<string, string | number>) => string
+  const router = useRouter()
   const game = (start?.game ?? {}) as GameStartOk['game']
   const validation = validateGameStart(start)
   const safeItems = Array.isArray(start?.items) ? start.items : []
@@ -596,6 +599,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const [autoFinish, setAutoFinish] = useState<AutoFinishReason | null>(null)
   const [missionReady, setMissionReady] = useState(false)
   const [timedOutOrders, setTimedOutOrders] = useState<Record<string, boolean>>({})
+  const [heartbreakOrders, setHeartbreakOrders] = useState<Record<string, boolean>>({})
   const [attemptsCount, setAttemptsCount] = useState(
     typeof start?.attempts === 'number' ? start.attempts : 0,
   )
@@ -966,6 +970,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           clearBattleTimer()
           setBattleFx(null)
           updatePhase('result')
+          // Refresh the Server Component Shell HUD so XP/reward totals update
+          // without remounting this player; client round/result state stays.
+          router.refresh()
           setLiveText(
             `${tRaw('resultLive', { score: payload.score, stars: payload.stars })} ${tRaw(
               payload.passed ? 'battleLiveEnemyDefeated' : 'battleLiveDefeat',
@@ -1016,6 +1023,14 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     setChecking(false)
     answersRef.current = finalAnswers
     setAnswers(finalAnswers)
+    // Track untouched missions filled with a placeholder by the heartbreak
+    // auto-finish (timed-out missions carry their own timeout entry/flag).
+    const autoFilledOrders: Record<string, boolean> = {}
+    for (const item of orderedItems) {
+      const key = String(item.order_index)
+      if (!checkedResultsRef.current[key]) autoFilledOrders[key] = true
+    }
+    setHeartbreakOrders(autoFilledOrders)
     void runSubmit(finalAnswers, reason)
   }
 
@@ -1144,6 +1159,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     setCheckedResults({})
     setSubmittedAnswers({})
     setTimedOutOrders({})
+    setHeartbreakOrders({})
     setMissionReady(false)
     setIndex(0)
     setResult(null)
@@ -1890,6 +1906,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             const item = itemsByOrder.get(entry.order_index)
             const submittedAnswer = submittedAnswers[String(entry.order_index)]
             const timedOut = timedOutOrders[String(entry.order_index)] === true
+            const heartbreak = heartbreakOrders[String(entry.order_index)] === true
             return (
               <li
                 key={`${entry.order_index}-${position}`}
@@ -1897,6 +1914,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
                 data-ppg-review-item={entry.order_index}
                 data-ppg-review-correct={entry.correct ? 'true' : 'false'}
                 data-ppg-review-timed-out={timedOut ? 'true' : undefined}
+                data-ppg-review-heartbreak={heartbreak ? 'true' : undefined}
               >
                 <div className="ppg-game-review-head">
                   <p className="ppg-game-review-prompt">
@@ -1918,6 +1936,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
                     <dd>
                       {timedOut ? (
                         <span>{t('timeoutAnswer')}</span>
+                      ) : heartbreak ? (
+                        <span>{t('heartbreakAnswer')}</span>
                       ) : item ? (
                         <ReviewAnswer
                           item={item}

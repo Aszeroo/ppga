@@ -319,6 +319,19 @@ export function HotspotItem({ item, value, onChange, disabled, idPrefix }: GameT
     return pick && allHotspotKeys.has(pick) ? pick : null
   })
   const [announcement, setAnnouncement] = useState('')
+  const hotspotSignature = Array.from(allHotspotKeys).join('|')
+  const externalSnapshot = JSON.stringify([value ?? null, hotspotSignature])
+  const [syncedSnapshot, setSyncedSnapshot] = useState(externalSnapshot)
+
+  // Sync when the parent replaces the answer externally (Arcade Rush timeout
+  // / heartbreak placeholders see an unknown pick -> clear selection). Render-
+  // time prop adjustment avoids an effect-driven extra render.
+  if (parsedPayload && externalSnapshot !== syncedSnapshot) {
+    setSyncedSnapshot(externalSnapshot)
+    const validKeys = new Set(hotspotSignature ? hotspotSignature.split('|') : [])
+    const pick = value ? parseHotspotAnswer(value) : ''
+    setSelectedKey(pick && validKeys.has(pick) ? pick : null)
+  }
 
   if (!payload) {
     return (

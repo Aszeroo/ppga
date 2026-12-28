@@ -340,3 +340,67 @@ test('HotspotItem reads an initial selection, disables controls when submitting 
   )
   expect(bad.container.querySelector('[role="alert"]')?.textContent).toBe(g.itemUnavailable)
 })
+
+test('HotspotItem syncs selection when the parent replaces the value externally', () => {
+  const view = render(
+    wrap(
+      <HotspotItem
+        item={hotspotItem('ribbon')}
+        value="pick=layout"
+        onChange={() => undefined}
+        idPrefix="hotspot-sync"
+      />,
+    ),
+  )
+  const layout = () => view.container.querySelector<HTMLButtonElement>('[data-ppg-hotspot="layout"]')!
+  const table = () => view.container.querySelector<HTMLButtonElement>('[data-ppg-hotspot="table"]')!
+  expect(layout().getAttribute('aria-pressed')).toBe('true')
+
+  // Arcade Rush timeout placeholder is not a valid hotspot key: clear pick.
+  view.rerender(
+    wrap(
+      <HotspotItem
+        item={hotspotItem('ribbon')}
+        value="pick=__wrong"
+        onChange={() => undefined}
+        disabled
+        idPrefix="hotspot-sync"
+      />,
+    ),
+  )
+  expect(
+    Array.from(view.container.querySelectorAll('[data-ppg-hotspot]')).every(
+      (button) => button.getAttribute('aria-pressed') === 'false',
+    ),
+  ).toBe(true)
+  expect(view.container.querySelector('[data-ppg-hotspot-status="true"]')?.textContent).toBe(
+    g.hotspotNoneSelected,
+  )
+  expect(view.container.querySelector<HTMLButtonElement>('[data-ppg-hotspot-clear]')?.disabled).toBe(true)
+
+  // An external clear then a real external pick both reflect in the surface.
+  view.rerender(
+    wrap(
+      <HotspotItem
+        item={hotspotItem('ribbon')}
+        value={undefined}
+        onChange={() => undefined}
+        idPrefix="hotspot-sync"
+      />,
+    ),
+  )
+  expect(layout().getAttribute('aria-pressed')).toBe('false')
+  view.rerender(
+    wrap(
+      <HotspotItem
+        item={hotspotItem('ribbon')}
+        value="pick=table"
+        onChange={() => undefined}
+        idPrefix="hotspot-sync"
+      />,
+    ),
+  )
+  expect(table().getAttribute('aria-pressed')).toBe('true')
+  expect(layout().getAttribute('aria-pressed')).toBe('false')
+})
+

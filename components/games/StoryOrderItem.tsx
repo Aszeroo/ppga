@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type DragEvent } from 'react'
+import { useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 
 import { useTranslations } from 'next-intl'
 
@@ -49,23 +49,35 @@ function scrambleCards(
   return list
 }
 
-function readAssignments(
+function readAssignmentsFromKeys(
   value: string | undefined,
-  slots: readonly StoryOrderSlot[],
+  slotKeys: readonly string[],
   cardKeys: Set<string>,
 ): Record<string, string> {
   if (!value) return {}
   const parsed = parseStoryOrderAnswer(value)
   const assignments: Record<string, string> = {}
   const used = new Set<string>()
-  for (const slot of slots) {
-    const cardKey = parsed[slot.key]
+  for (const slotKey of slotKeys) {
+    const cardKey = parsed[slotKey]
     if (cardKey && cardKeys.has(cardKey) && !used.has(cardKey)) {
-      assignments[slot.key] = cardKey
+      assignments[slotKey] = cardKey
       used.add(cardKey)
     }
   }
   return assignments
+}
+
+function readAssignments(
+  value: string | undefined,
+  slots: readonly StoryOrderSlot[],
+  cardKeys: Set<string>,
+): Record<string, string> {
+  return readAssignmentsFromKeys(
+    value,
+    slots.map((slot) => slot.key),
+    cardKeys,
+  )
 }
 
 /**
@@ -95,7 +107,25 @@ export function StoryOrderItem({ item, value, onChange, disabled, idPrefix }: Ga
   const [selectedCard, setSelectedCard] = useState<string | null>(null)
   const [dragOverSlot, setDragOverSlot] = useState<string | null>(null)
   const dragCardRef = useRef<string | null>(null)
+  const slotRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [announcement, setAnnouncement] = useState('')
+  const slotSignature = payload ? payload.slots.map((slot) => slot.key).join('|') : ''
+  const cardSignature = payload ? payload.cards.map((card) => card.key).join('|') : ''
+  const externalSnapshot = JSON.stringify([value ?? null, slotSignature, cardSignature])
+  const [syncedSnapshot, setSyncedSnapshot] = useState(externalSnapshot)
+
+  // Keep local board state in sync when the parent replaces the answer
+  // externally (for example Arcade Rush timeout / heartbreak placeholders),
+  // and drop any stale selected card or drag highlight. This is the React
+  // "adjust state when a prop changes" render-time pattern (no effect).
+  if (payload && externalSnapshot !== syncedSnapshot) {
+    setSyncedSnapshot(externalSnapshot)
+    const slotKeys = slotSignature ? slotSignature.split('|') : []
+    const validCards = new Set(cardSignature ? cardSignature.split('|') : [])
+    setAssignments(readAssignmentsFromKeys(value, slotKeys, validCards))
+    setSelectedCard(null)
+    setDragOverSlot(null)
+  }
 
   if (!payload) {
     return (
@@ -157,7 +187,15 @@ export function StoryOrderItem({ item, value, onChange, disabled, idPrefix }: Ga
     setAnnouncement(t('storyClearedAll'))
   }
 
-  const handleCardClick = (cardKey: string) => {
+  const focusFirstAvailableSlot = () => {
+    if (!payload) return
+    const preferred =
+      payload.slots.find((slot) => !assignments[slot.key]) ?? payload.slots[0]
+    if (!preferred) return
+    slotRefs.current[preferred.key]?.focus()
+  }
+
+  const selectCard = (cardKey: string, focusSlot: boolean) => {
     if (disabled) return
     const card = cardByKey.get(cardKey)
     if (!card || usedCards.has(cardKey)) return
@@ -168,6 +206,22 @@ export function StoryOrderItem({ item, value, onChange, disabled, idPrefix }: Ga
     }
     setSelectedCard(cardKey)
     setAnnouncement(tRaw('storyCardSelected', { card: card.text_th }))
+    if (focusSlot) focusFirstAvailableSlot()
+  }
+
+  const handleCardClick = (cardKey: string) => {
+    selectCard(cardKey, false)
+  }
+
+  const handleCardKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    cardKey: string,
+  ) => {
+    if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return
+    if (disabled || usedCards.has(cardKey)) return
+    event.preventDefault()
+    if (event.repeat) return
+    selectCard(cardKey, true)
   }
 
   const handleSlotClick = (slotKey: string) => {
@@ -198,6 +252,7 @@ export function StoryOrderItem({ item, value, onChange, disabled, idPrefix }: Ga
   const handleDragEnd = () => {
     dragCardRef.current = null
     setDragOverSlot(null)
+    setSelectedCard(null)
   }
 
   const handleDragOver = (event: DragEvent<HTMLButtonElement>, slotKey: string) => {
@@ -285,6 +340,9 @@ export function StoryOrderItem({ item, value, onChange, disabled, idPrefix }: Ga
                   <button
                     type="button"
                     id={`${idPrefix}-story-slot-${slot.key}`}
+                    ref={(node) => {
+                      slotRefs.current[slot.key] = node
+                    }}
                     className="ppg-game-story-slot"
                     data-ppg-story-slot={slot.key}
                     data-ppg-story-slot-state={assignedCard ? 'assigned' : 'empty'}
@@ -378,6 +436,7 @@ export function StoryOrderItem({ item, value, onChange, disabled, idPrefix }: Ga
                     draggable={!disabled && !used}
                     onDragStart={(event) => handleDragStart(event, card.key)}
                     onDragEnd={handleDragEnd}
+                    onKeyDown={(event) => handleCardKeyDown(event, card.key)}
                     onClick={() => handleCardClick(card.key)}
                     disabled={Boolean(disabled) || used}
                   >

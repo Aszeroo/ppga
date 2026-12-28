@@ -282,3 +282,162 @@ test('StoryOrderItem reads an initial answer, disables controls when submitting 
   )
   expect(bad.container.querySelector('[role="alert"]')?.textContent).toBe(g.itemUnavailable)
 })
+
+test('StoryOrderItem syncs assignments and clears selection when the parent replaces the value externally', () => {
+  const changes: string[] = []
+  const view = render(
+    wrap(<StoryOrderItem item={storyItem} value="s1=a|s2=b" onChange={() => undefined} idPrefix="story-sync" />),
+  )
+  expect(view.container.querySelector('[data-ppg-story-slot="s1"]')?.getAttribute('data-ppg-story-slot-state')).toBe('assigned')
+  expect(view.container.querySelector('[data-ppg-story-slot="s2"]')?.getAttribute('data-ppg-story-slot-state')).toBe('assigned')
+  const cardC = view.container.querySelector<HTMLButtonElement>('[data-ppg-story-card="c"]')!
+  fireEvent.click(cardC)
+  expect(cardC.getAttribute('aria-pressed')).toBe('true')
+
+  // Parent replaces the draft with an Arcade Rush timeout placeholder.
+  view.rerender(
+    wrap(
+      <StoryOrderItem
+        item={storyItem}
+        value="s1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong"
+        onChange={() => undefined}
+        disabled
+        idPrefix="story-sync"
+      />,
+    ),
+  )
+  expect(
+    Array.from(view.container.querySelectorAll('[data-ppg-story-slot]')).every(
+      (slot) => slot.getAttribute('data-ppg-story-slot-state') === 'empty',
+    ),
+  ).toBe(true)
+  expect(view.container.querySelector('[data-ppg-story-chip]')).toBeNull()
+  expect(
+    Array.from(view.container.querySelectorAll('[data-ppg-story-card]')).every(
+      (card) =>
+        card.getAttribute('data-ppg-story-card-state') === 'available' &&
+        card.getAttribute('aria-pressed') === 'false',
+    ),
+  ).toBe(true)
+
+  // Parent clears the draft entirely; the board stays empty and usable again.
+  view.rerender(
+    wrap(<StoryOrderItem item={storyItem} value={undefined} onChange={(next) => changes.push(next)} idPrefix="story-sync" />),
+  )
+  expect(
+    Array.from(view.container.querySelectorAll<HTMLButtonElement>('[data-ppg-story-card]')).every(
+      (card) => card.disabled === false && card.getAttribute('aria-pressed') === 'false',
+    ),
+  ).toBe(true)
+  expect(changes).toEqual([])
+})
+
+test('StoryOrderItem keyboard selection moves focus to the first available slot', () => {
+  const changes: string[] = []
+  const { container } = render(wrap(<StoryHarness changes={changes} initial="s1=a" />))
+  const slots = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-ppg-story-slot]'))
+  const cardB = container.querySelector<HTMLButtonElement>('[data-ppg-story-card="b"]')!
+  const cardC = container.querySelector<HTMLButtonElement>('[data-ppg-story-card="c"]')!
+
+  cardB.focus()
+  fireEvent.keyDown(cardB, { key: 'Enter' })
+  expect(cardB.getAttribute('aria-pressed')).toBe('true')
+  // s1 is already filled, so focus lands on the first empty slot (s2).
+  expect(document.activeElement).toBe(slots[1])
+  expect(slots[1].getAttribute('aria-label')).toBe(
+    fill(g.storySlotPlaceAria, { slot: 'Problem', card: 'Card B' }),
+  )
+  fireEvent.click(slots[1])
+  expect(changes).toEqual(['s1=a|s2=b'])
+
+  cardC.focus()
+  fireEvent.keyDown(cardC, { key: ' ' })
+  expect(cardC.getAttribute('aria-pressed')).toBe('true')
+  expect(document.activeElement).toBe(slots[2])
+  fireEvent.click(slots[2])
+  expect(changes).toEqual(['s1=a|s2=b', 's1=a|s2=b|s3=c'])
+  expect(slots[2].querySelector('[data-ppg-story-chip="c"]')).toBeTruthy()
+})
+
+test('StoryOrderItem drag end without a drop clears the selected card and drag-over state', () => {
+  const changes: string[] = []
+  const { container } = render(wrap(<StoryHarness changes={changes} />))
+  const cardB = container.querySelector<HTMLButtonElement>('[data-ppg-story-card="b"]')!
+  const slot2 = container.querySelector<HTMLButtonElement>('[data-ppg-story-slot="s2"]')!
+
+  fireEvent.dragStart(cardB)
+  expect(cardB.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.dragOver(slot2)
+  expect(slot2.getAttribute('data-ppg-story-dragover')).toBe('true')
+  // Cancelled drag (no drop): selection and highlight both clear.
+  fireEvent.dragEnd(cardB)
+  expect(cardB.getAttribute('aria-pressed')).toBe('false')
+  expect(cardB.getAttribute('data-ppg-story-card-state')).toBe('available')
+  expect(slot2.getAttribute('data-ppg-story-dragover')).toBeNull()
+  expect(slot2.getAttribute('data-ppg-story-slot-state')).toBe('empty')
+  expect(changes).toEqual([])
+
+  // A subsequent completed drag still assigns normally.
+  fireEvent.dragStart(cardB)
+  fireEvent.dragOver(slot2)
+  fireEvent.drop(slot2)
+  fireEvent.dragEnd(cardB)
+  expect(slot2.getAttribute('data-ppg-story-slot-state')).toBe('assigned')
+  expect(slot2.textContent).toContain('Card B')
+  expect(cardB.getAttribute('aria-pressed')).toBe('false')
+  expect(changes).toEqual(['s2=b'])
+})
+
+test('StoryOrderItem presents 5 and 6-card scenes with a non-canonical tray and no answer leakage', () => {
+  const buildItem = (count: number): GameItem => ({
+    order_index: 1,
+    prompt_th: `Order ${count} story moments`,
+    payload: {
+      kind: 'story_order',
+      scene_title_th: `Scene with ${count} steps`,
+      slots: Array.from({ length: count }, (_, index) => ({
+        key: `s${index + 1}`,
+        label_th: `Step ${index + 1}`,
+      })),
+      cards: Array.from({ length: count }, (_, index) => ({
+        key: `c${index + 1}`,
+        text_th: `Moment ${index + 1}`,
+      })),
+    },
+  })
+  for (const count of [5, 6]) {
+    const changes: string[] = []
+    const view = render(
+      wrap(
+        <StoryOrderItem
+          item={buildItem(count)}
+          value={undefined}
+          onChange={(next) => changes.push(next)}
+          idPrefix={`story-${count}`}
+        />,
+      ),
+    )
+    const slots = Array.from(view.container.querySelectorAll<HTMLButtonElement>('[data-ppg-story-slot]'))
+    const cards = Array.from(view.container.querySelectorAll<HTMLButtonElement>('[data-ppg-story-card]'))
+    expect(slots).toHaveLength(count)
+    expect(cards).toHaveLength(count)
+    expect(view.container.querySelectorAll('[data-ppg-story-arrow="true"]')).toHaveLength(count - 1)
+    expect(slots.every((slot) => slot.getAttribute('data-ppg-story-slot-state') === 'empty')).toBe(true)
+    const canonicalOrder = Array.from({ length: count }, (_, index) => `c${index + 1}`)
+    const trayOrder = cards.map((card) => card.getAttribute('data-ppg-story-card')).sort()
+    expect(trayOrder).toEqual(canonicalOrder.slice().sort())
+    expect(cards.map((card) => card.getAttribute('data-ppg-story-card'))).not.toEqual(canonicalOrder)
+    const canonicalAnswer = canonicalOrder.map((card, index) => `s${index + 1}=${card}`).join('|')
+    expect(view.container.textContent).not.toContain(canonicalAnswer)
+    expect(view.container.innerHTML).not.toContain(canonicalAnswer)
+    expect(view.container.textContent).not.toContain('correct_answer')
+    expect(view.container.textContent).not.toContain('answer_key')
+
+    // The last slot works in the larger scenes too; the draft stays canonical.
+    fireEvent.click(cards[0])
+    fireEvent.click(slots[count - 1])
+    expect(changes).toEqual([`s${count}=${cards[0].getAttribute('data-ppg-story-card')}`])
+    view.unmount()
+  }
+})
+

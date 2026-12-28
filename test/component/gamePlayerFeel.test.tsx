@@ -736,8 +736,14 @@ test('challenge mode auto-finishes immediately when hearts reach zero, filling o
   expect(container.querySelector('[data-ppg-game-grade]')?.getAttribute('data-ppg-game-grade')).toBe('C')
   expect(container.querySelector('[data-ppg-game-score]')?.getAttribute('data-ppg-game-score')).toBe('200')
   const review4 = container.querySelector('[data-ppg-review-item="4"]')!
-  expect(review4.textContent).toContain(text('unknownAnswer'))
+  expect(review4.getAttribute('data-ppg-review-heartbreak')).toBe('true')
+  expect(review4.getAttribute('data-ppg-review-timed-out')).toBeNull()
+  expect(review4.textContent).toContain(text('heartbreakAnswer'))
+  expect(review4.textContent).not.toContain(text('unknownAnswer'))
+  expect(review4.textContent).not.toContain(text('timeoutAnswer'))
   expect(review4.textContent).not.toContain('__wrong')
+  // The placeholder still went to the server for scoring; only the review copy changes.
+  expect(submitBody).not.toBeNull()
 })
 
 test('hearts-zero auto-finish that still passes celebrates with win sound, confetti and the passed auto note', async () => {
@@ -1780,8 +1786,10 @@ test('Arcade Rush heartbreak by timeout auto-finishes with placeholders, announc
   expect(container.querySelector('[data-ppg-game-confetti]')).toBeNull()
   const review4 = container.querySelector('[data-ppg-review-item="4"]')!
   expect(review4.getAttribute('data-ppg-review-timed-out')).toBe('true')
+  expect(review4.getAttribute('data-ppg-review-heartbreak')).toBeNull()
   expect(review4.textContent).toContain(text('timeoutAnswer'))
   expect(review4.textContent).not.toContain(text('unknownAnswer'))
+  expect(review4.textContent).not.toContain(text('heartbreakAnswer'))
   expect(review4.textContent).not.toContain('__wrong')
 })
 

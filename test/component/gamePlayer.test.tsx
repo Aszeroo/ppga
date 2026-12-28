@@ -3,8 +3,9 @@
  */
 import { vi } from 'vitest'
 
+const refreshMock = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: () => undefined, refresh: () => undefined }),
+  useRouter: () => ({ replace: () => undefined, refresh: refreshMock }),
   usePathname: () => undefined,
   redirect: () => undefined,
   permanentRedirect: () => undefined,
@@ -26,6 +27,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  refreshMock.mockClear()
   delete (window as unknown as { matchMedia?: unknown }).matchMedia
   window.localStorage.clear()
 })
@@ -843,6 +845,52 @@ test('Slide Clinic linear flow: immediate check per mission, HUD hearts/combo/pr
   expect(container.querySelector('[data-ppg-game-back-arcade="true"]')?.textContent).toBe(
     String(tGames.backToArcade),
   )
+})
+
+test('successful submit refreshes the Shell HUD once and keeps the result across a refresh prop update', async () => {
+  const fetchMock = apiMock({
+    check: () => checkOk('type=column|elements=title', true),
+    submit: () => oneItemSubmit(),
+  })
+  const start = chartStart()
+  const view = renderPlayer(start)
+  await reachSingleChartSummary(view.container)
+  await waitForPhase(view.container, 'result')
+  expect(refreshMock).toHaveBeenCalledTimes(1)
+  expect(view.container.querySelector('[data-ppg-game-result]')).toBeTruthy()
+  expect(view.container.querySelector('[data-ppg-game-score]')?.getAttribute('data-ppg-game-score')).toBe('1000')
+  const reviewBefore = view.container.querySelector('[data-ppg-review-item="1"]')?.textContent
+
+  // router.refresh() re-delivers server props for the same game_key; the
+  // player stays on its result screen without remounting or double-submitting.
+  view.rerender(
+    <NextIntlClientProvider locale="th" messages={thMessages}>
+      <GamePlayer
+        start={{
+          ...start,
+          attempts: 1,
+          best: { score: 1000, stars: 3 },
+          reward: { ...start.reward, daily_xp: 10, cleared: true },
+        }}
+      />
+    </NextIntlClientProvider>,
+  )
+  expect(view.container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  expect(view.container.querySelector('[data-ppg-game-score]')?.getAttribute('data-ppg-game-score')).toBe('1000')
+  expect(view.container.querySelector('[data-ppg-review-item="1"]')?.textContent).toBe(reviewBefore)
+  expect(refreshMock).toHaveBeenCalledTimes(1)
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(1)
+
+  // Replay keeps working; the next successful submit refreshes the HUD once more.
+  fireEvent.click(view.container.querySelector('[data-ppg-game-replay]')!)
+  releaseReady(view.container)
+  chartAnswer(view.container, 'column', ['title'])
+  clickCheck(view.container)
+  await waitForFeedback(view.container)
+  fireEvent.click(view.container.querySelector('[data-ppg-game-submit]')!)
+  await waitForPhase(view.container, 'result')
+  expect(refreshMock).toHaveBeenCalledTimes(2)
+  expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(2)
 })
 
 test('Chart Lab: immediate check, correct feedback, summary submit, empty-elements review, grade S and confetti', async () => {

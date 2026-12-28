@@ -1459,7 +1459,7 @@
       },
       "arcade": {
         "title": "ตู้เกมทบทวน",
-        "description": "เลือกตู้เกมทั้ง 9 บท เพื่อทบทวนบทเรียนแบบสั้น ๆ แบบฝึกหัดเท่านั้น ไม่นับรวมในข้อสอบหรือข้อมูลวิจัย"
+        "description": "เลือกตู้เกมเพื่อทบทวนบทเรียนแบบสั้น ๆ แบบฝึกหัดเท่านั้น ไม่นับรวมในข้อสอบหรือข้อมูลวิจัย"
       }
     },
     "errorTitle": "เกิดข้อผิดพลาด | PPGA"
@@ -1666,7 +1666,7 @@
       "rateLimited": "ตรวจภารกิจถี่เกินไป กรุณารอสักครู่แล้วลองอีกครั้ง"
     },
     "arcadeTitle": "ตู้เกมทบทวน",
-    "arcadeIntro": "เลือกตู้เกมทั้ง 9 บท เพื่อฝึกทบทวนบทเรียนแบบสั้น ๆ เก็บคะแนนและดาวไว้ดูพัฒนาการของตัวเองได้",
+    "arcadeIntro": "เลือกตู้เกมเพื่อฝึกทบทวนบทเรียนแบบสั้น ๆ เก็บคะแนนและดาวไว้ดูพัฒนาการของตัวเองได้",
     "arcadePracticeNote": "ทุกตู้เกมเป็นแบบฝึกหัดเท่านั้น ไม่นับรวมในข้อสอบหรือข้อมูลวิจัย",
     "play": "เล่น",
     "playAria": "เล่น {title}",
@@ -1691,7 +1691,7 @@
     "arcadeSummaryCleared": "ผ่านแล้ว {cleared} ตู้",
     "arcadeSummaryStars": "เก็บดาวได้ {stars} จาก {maxStars} ดวง",
     "arcadeBackLabel": "ลิงก์ไปหน้าอื่น",
-    "arcadeCabinetsHeading": "ตู้เกมทั้งหมด 9 บท",
+    "arcadeCabinetsHeading": "ตู้เกมทั้งหมด",
     "arcadeRushKicker": "Learning Arcade",
     "arcadeRushTitle": "ARCADE RUSH",
     "arcadeRushTagline": "ทบทวนบทเรียนแบบเกมอาร์เคด",
@@ -1732,6 +1732,7 @@
     "mascotCheckTimeoutNoHeart": "โอ๊ะ หมดเวลา! ไปด่านต่อไปกัน",
     "timerLowLive": "เวลาใกล้หมดแล้ว เหลือ {time} วินาที",
     "timeoutAnswer": "หมดเวลา",
+    "heartbreakAnswer": "ไม่ได้ตอบ (หัวใจหมด)",
     "comboShort": "x{count}",
     "heroName": "น้องพาวเวอร์",
     "heroLevel": "เลเวล 3",

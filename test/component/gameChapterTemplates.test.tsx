@@ -321,47 +321,96 @@ test('game identity maps all nine chapters to distinct bosses and themes', () =>
   expect(gameEnemyForGame({ template: 'slide_clinic', chapterKey: 'chapter-05' }).slug).toBe('clutter')
 })
 
-test('GameEnemy and BattleStage render the new bosses with moods, HP and theme attributes', () => {
-  for (const slug of ['plot', 'cursor', 'clutter', 'diagram', 'fright'] as const) {
+test('GameEnemy and BattleStage render each new boss with its own chapter gameKey meta', () => {
+  const cases = [
+    {
+      slug: 'plot',
+      template: 'story_order',
+      gameKey: 'chapter-01-slide-storyline',
+      chapterKey: 'chapter-01',
+      surface: undefined,
+    },
+    {
+      slug: 'cursor',
+      template: 'hotspot',
+      gameKey: 'chapter-03-ribbon-rush',
+      chapterKey: 'chapter-03',
+      surface: 'ribbon',
+    },
+    {
+      slug: 'clutter',
+      template: 'slide_clinic',
+      gameKey: 'chapter-05-object-fixer',
+      chapterKey: 'chapter-05',
+      surface: undefined,
+    },
+    {
+      slug: 'diagram',
+      template: 'hotspot',
+      gameKey: 'chapter-07-diagram-detective',
+      chapterKey: 'chapter-07',
+      surface: 'smartart',
+    },
+    {
+      slug: 'fright',
+      template: 'hotspot',
+      gameKey: 'chapter-09-presentation-day',
+      chapterKey: 'chapter-09',
+      surface: 'delivery',
+    },
+  ] as const
+  for (const entry of cases) {
+    const meta = gameEnemyForGame({
+      template: entry.template,
+      gameKey: entry.gameKey,
+      chapterKey: entry.chapterKey,
+      surface: entry.surface,
+    })
+    expect(meta.slug).toBe(entry.slug)
+    expect(text(meta.nameKey)).not.toBe('')
+    expect(text(meta.tauntKey)).not.toBe('')
     for (const mood of ['idle', 'attack', 'hit', 'defeated'] as const) {
       const { container, unmount } = render(
         <NextIntlClientProvider locale="th" messages={thMessages}>
-          <GameEnemy template="story_order" enemy={gameEnemyForGame({ template: 'story_order' })} mood={mood} label={`enemy ${slug} ${mood}`} />
+          <GameEnemy
+            template={entry.template}
+            enemy={meta}
+            mood={mood}
+            label={`enemy ${entry.slug} ${mood}`}
+          />
         </NextIntlClientProvider>,
       )
       const enemy = container.querySelector('[data-ppg-enemy]')
-      expect(enemy?.getAttribute('data-ppg-enemy')).toBe('plot')
+      expect(enemy?.getAttribute('data-ppg-enemy')).toBe(entry.slug)
       expect(enemy?.getAttribute('data-ppg-enemy-mood')).toBe(mood)
-      expect(enemy?.querySelectorAll('rect, g').length).toBeGreaterThan(0)
+      expect(enemy?.getAttribute('aria-label')).toBe(`enemy ${entry.slug} ${mood}`)
+      expect(enemy?.querySelectorAll('.ppg-game-enemy-art rect, .ppg-game-enemy-art g').length).toBeGreaterThan(0)
       unmount()
     }
-    const { container, unmount } = render(
+    // BattleStage resolves the same slug from its own chapter/gameKey props.
+    const battleView = render(
       <NextIntlClientProvider locale="th" messages={thMessages}>
-        <GameEnemy template="hotspot" surface={slug === 'cursor' ? 'ribbon' : slug === 'diagram' ? 'smartart' : slug === 'fright' ? 'delivery' : 'ribbon'} mood="idle" label="new boss" />
+        <BattleStage
+          template={entry.template}
+          gameKey={entry.gameKey}
+          chapterKey={entry.chapterKey}
+          surface={entry.surface}
+          enemyHp={100}
+          hearts={3}
+        />
       </NextIntlClientProvider>,
     )
-    const renderedSlug = container.querySelector('[data-ppg-enemy]')?.getAttribute('data-ppg-enemy')
-    expect(['cursor', 'diagram', 'fright']).toContain(renderedSlug)
-    unmount()
+    expect(battleView.container.querySelector('[data-ppg-game-battle="true"]')?.getAttribute('data-ppg-battle-enemy')).toBe(
+      entry.slug,
+    )
+    expect(battleView.container.querySelector('[data-ppg-battle-enemy-name]')?.textContent).toBe(
+      text(meta.nameKey),
+    )
+    expect(battleView.container.querySelector('[data-ppg-enemy]')?.getAttribute('data-ppg-enemy')).toBe(
+      entry.slug,
+    )
+    battleView.unmount()
   }
-  const { container, unmount } = render(
-    <NextIntlClientProvider locale="th" messages={thMessages}>
-      <BattleStage
-        template="hotspot"
-        gameKey="chapter-09-presentation-day"
-        chapterKey="chapter-09"
-        surface="delivery"
-        enemyHp={100}
-        hearts={3}
-      />
-    </NextIntlClientProvider>,
-  )
-  const battle = container.querySelector('[data-ppg-game-battle="true"]')
-  expect(battle?.getAttribute('data-ppg-battle-enemy')).toBe('fright')
-  expect(battle?.getAttribute('data-ppg-battle-theme')).toBe('event_stage')
-  expect(container.querySelector('[data-ppg-battle-enemy-name]')?.textContent).toBe(text('enemyFrightName'))
-  expect(container.querySelector('[data-ppg-enemy]')?.getAttribute('data-ppg-enemy')).toBe('fright')
-  unmount()
 })
 
 test('story_order GamePlayer flow: intro boss, theme, check, feedback, submit and review decode real Thai labels', async () => {
@@ -559,6 +608,11 @@ test('hotspot timeout in Arcade Rush submits the placeholder and shows timeoutAn
   const { container } = renderPlayer(hotspotStart())
   clickStart(container, 'challenge')
   expect(container.querySelector('[data-ppg-game-timer]')?.getAttribute('data-ppg-game-timer')).toBe('15')
+  // Select a hotspot before the timeout; the placeholder replacement must
+  // clear the stale pressed state and status line.
+  const preTimeoutPick = container.querySelector<HTMLButtonElement>('[data-ppg-hotspot="table"]')!
+  fireEvent.click(preTimeoutPick)
+  expect(preTimeoutPick.getAttribute('aria-pressed')).toBe('true')
   act(() => {
     vi.advanceTimersByTime(15_000)
   })
@@ -566,6 +620,16 @@ test('hotspot timeout in Arcade Rush submits the placeholder and shows timeoutAn
   const feedback = container.querySelector('[data-ppg-game-feedback]')!
   expect(feedback.getAttribute('data-ppg-game-feedback-timeout')).toBe('true')
   expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
+  expect(preTimeoutPick.getAttribute('aria-pressed')).toBe('false')
+  expect(
+    Array.from(container.querySelectorAll('[data-ppg-hotspot]')).every(
+      (button) => button.getAttribute('aria-pressed') === 'false',
+    ),
+  ).toBe(true)
+  expect(container.querySelector('[data-ppg-hotspot-status="true"]')?.textContent).toBe(
+    text('hotspotNoneSelected'),
+  )
+  expect(container.querySelector<HTMLButtonElement>('[data-ppg-hotspot-clear]')?.disabled).toBe(true)
   clickNext(container)
   await settleMicrotasks()
   expect(submitBody).toEqual({
@@ -582,6 +646,134 @@ test('hotspot timeout in Arcade Rush submits the placeholder and shows timeoutAn
   // The server's correct answer still decodes into Thai labels.
   expect(review.textContent).toContain('Insert tab')
   expect(review.textContent).toContain('Table (grid)')
+})
+
+test('story_order timeout clears stale assignments and card selection in the mission item', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(2_500_000)
+  apiMock({})
+  const { container } = renderPlayer(storyStart())
+  clickStart(container, 'challenge')
+  fireEvent.click(container.querySelector<HTMLButtonElement>('[data-ppg-story-card="a"]')!)
+  fireEvent.click(container.querySelector<HTMLButtonElement>('[data-ppg-story-slot="s1"]')!)
+  expect(container.querySelector('[data-ppg-story-slot="s1"]')?.getAttribute('data-ppg-story-slot-state')).toBe(
+    'assigned',
+  )
+  const pendingCard = container.querySelector<HTMLButtonElement>('[data-ppg-story-card="b"]')!
+  fireEvent.click(pendingCard)
+  expect(pendingCard.getAttribute('aria-pressed')).toBe('true')
+
+  act(() => {
+    vi.advanceTimersByTime(15_000)
+  })
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-feedback]')?.getAttribute('data-ppg-game-feedback-timeout')).toBe(
+    'true',
+  )
+  expect(
+    Array.from(container.querySelectorAll('[data-ppg-story-slot]')).every(
+      (slot) => slot.getAttribute('data-ppg-story-slot-state') === 'empty',
+    ),
+  ).toBe(true)
+  expect(container.querySelector('[data-ppg-story-chip]')).toBeNull()
+  expect(
+    Array.from(container.querySelectorAll('[data-ppg-story-card]')).every(
+      (card) =>
+        card.getAttribute('data-ppg-story-card-state') === 'available' &&
+        card.getAttribute('aria-pressed') === 'false',
+    ),
+  ).toBe(true)
+  expect(container.querySelector('.ppg-game-story-card-badge')).toBeNull()
+})
+
+test('chapter-02 story_order timeout heartbreak: timed-out missions show timeoutAnswer, untouched auto-filled missions show heartbreakAnswer', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(4_000_000)
+  let submitBody: JsonBody | null = null
+  apiMock({
+    submit: (body) => {
+      submitBody = body
+      return jsonResponse({
+        ok: true,
+        score: 200,
+        accuracy: 0,
+        stars: 1,
+        correct_count: 0,
+        total_items: 4,
+        longest_streak: 0,
+        passed: false,
+        feedback: [1, 2, 3, 4].map((order_index) => ({
+          order_index,
+          correct: false,
+          correct_answer: 's1=a|s2=b|s3=c|s4=d',
+          explanation_th: `Explanation ${order_index}`,
+        })),
+        best: { score: 200, stars: 1, is_personal_best: true },
+        reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'not_cleared' },
+      })
+    },
+  })
+  const items = [1, 2, 3, 4].map((order) => ({
+    ...storyItem(order),
+    prompt_th: `Story prompt ${order}`,
+  }))
+  const { container } = renderPlayer(storyStart({ items }))
+  clickStart(container, 'challenge')
+
+  for (let order = 1; order <= 2; order += 1) {
+    act(() => {
+      vi.advanceTimersByTime(15_000)
+    })
+    await settleMicrotasks()
+    const feedback = container.querySelector('[data-ppg-game-feedback]')!
+    expect(feedback.getAttribute('data-ppg-game-feedback-timeout')).toBe('true')
+    expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe(
+      String(3 - order),
+    )
+    clickNext(container)
+    await settleMicrotasks()
+  }
+
+  // Third timeout drains the last heart and auto-finishes; mission 4 was never
+  // reached and is auto-filled with a placeholder.
+  act(() => {
+    vi.advanceTimersByTime(15_000)
+  })
+  await settleMicrotasks()
+  await settleMicrotasks()
+  expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('result')
+  expect(submitBody).toEqual({
+    game_key: 'chapter-02-storyboard-builder',
+    answers: {
+      '1': 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong',
+      '2': 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong',
+      '3': 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong',
+      '4': 's1=__wrong|s2=__wrong|s3=__wrong|s4=__wrong',
+    },
+    mode: 'challenge',
+    duration_ms: expect.any(Number),
+  })
+  // The server score is still rendered authoritative.
+  expect(container.querySelector('[data-ppg-game-score]')?.getAttribute('data-ppg-game-score')).toBe('200')
+  expect(container.querySelector('[data-ppg-game-auto-finish]')?.getAttribute('data-ppg-game-auto-finish')).toBe('hearts')
+
+  for (const order of [1, 2, 3]) {
+    const review = container.querySelector(`[data-ppg-review-item="${order}"]`)!
+    expect(review.getAttribute('data-ppg-review-timed-out')).toBe('true')
+    expect(review.getAttribute('data-ppg-review-heartbreak')).toBeNull()
+    expect(review.textContent).toContain(text('timeoutAnswer'))
+    expect(review.textContent).not.toContain(text('heartbreakAnswer'))
+  }
+  const untouched = container.querySelector('[data-ppg-review-item="4"]')!
+  expect(untouched.getAttribute('data-ppg-review-timed-out')).toBeNull()
+  expect(untouched.getAttribute('data-ppg-review-heartbreak')).toBe('true')
+  expect(untouched.textContent).toContain(text('heartbreakAnswer'))
+  expect(untouched.textContent).not.toContain(text('unknownAnswer'))
+  expect(untouched.textContent).not.toContain(text('timeoutAnswer'))
+  expect(untouched.textContent).not.toContain('__wrong')
+  // The correct answer still decodes real story labels.
+  expect(untouched.textContent).toContain('Opening')
+  expect(untouched.textContent).toContain('Card A')
 })
 
 test('chapter intro previews use each chapter boss and theme', () => {
