@@ -23,6 +23,10 @@ export type GameSoundName =
   | 'hurt'
   | 'fever'
   | 'hurry'
+  | 'attack'
+  | 'hit'
+  | 'enemyAttack'
+  | 'defeat'
 
 export const GAME_SOUND_STORAGE_KEY = 'ppg-game-sound-muted'
 
@@ -72,6 +76,24 @@ const SOUND_TONES: Record<GameSoundName, Tone[]> = {
     { freq: 1318.51, start: 0.3, duration: 0.26, type: 'square', gain: 0.06 },
   ],
   hurry: [{ freq: 880, start: 0, duration: 0.07, type: 'square', gain: 0.04 }],
+  attack: [
+    { freq: 392, start: 0, duration: 0.08, type: 'square', gain: 0.05 },
+    { freq: 587.33, start: 0.06, duration: 0.09, type: 'square', gain: 0.05 },
+    { freq: 783.99, start: 0.13, duration: 0.12, type: 'triangle', gain: 0.06 },
+  ],
+  hit: [
+    { freq: 130.81, start: 0, duration: 0.1, type: 'sawtooth', gain: 0.07 },
+    { freq: 98, start: 0.06, duration: 0.16, type: 'sawtooth', gain: 0.06 },
+  ],
+  enemyAttack: [
+    { freq: 220, start: 0, duration: 0.12, type: 'sawtooth', gain: 0.05 },
+    { freq: 164.81, start: 0.1, duration: 0.2, type: 'sawtooth', gain: 0.05 },
+  ],
+  defeat: [
+    { freq: 293.66, start: 0, duration: 0.16, type: 'triangle', gain: 0.06 },
+    { freq: 220, start: 0.14, duration: 0.18, type: 'triangle', gain: 0.06 },
+    { freq: 146.83, start: 0.3, duration: 0.38, type: 'sawtooth', gain: 0.05 },
+  ],
 }
 
 type AudioContextCtor = new () => AudioContext

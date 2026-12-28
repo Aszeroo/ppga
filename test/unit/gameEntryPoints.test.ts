@@ -386,6 +386,38 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'pressStartAgain',
     'replayArcade',
     'replayTraining',
+    'heroName',
+    'heroLevel',
+    'enemyBugName',
+    'enemyChartName',
+    'enemyStageName',
+    'enemyBugTaunt',
+    'enemyChartTaunt',
+    'enemyStageTaunt',
+    'enemyAria',
+    'enemyStateAria',
+    'enemyMoodIdle',
+    'enemyMoodAttack',
+    'enemyMoodHit',
+    'enemyMoodDefeated',
+    'bossLabel',
+    'battleArenaLabel',
+    'battleEnemyHpLabel',
+    'battleEnemyHpValue',
+    'enemyHpText',
+    'battleHeroHeartsLabel',
+    'battleLiveAttack',
+    'battleLiveEnemyAttack',
+    'battleLiveEnemyDefeated',
+    'battleLiveDefeat',
+    'battleCritical',
+    'battleHeartFloat',
+    'battleVictoryTitle',
+    'battleVictoryBody',
+    'battleDefeatTitle',
+    'battleDefeatBody',
+    'battleFinalBlow',
+    'battleResultLabel',
   ]
   // Arcade marquee labels that are intentionally English-only stage signifiers.
   const englishArcade = [
@@ -398,6 +430,8 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'go',
     'pressStartAgain',
     'comboShort',
+    'battleCritical',
+    'enemyHpText',
   ]
   for (const key of required) {
     const value = games[key]
@@ -561,6 +595,8 @@ test('game components are client-safe, token-only and never compute a score; val
       'components/games/MascotReaction.tsx',
       'components/games/GameConfetti.tsx',
       'components/games/useGameSound.ts',
+      'components/games/GameEnemy.tsx',
+      'components/games/BattleStage.tsx',
     ]),
   )
   for (const oldFile of ['SlideDoctorItem.tsx', 'QuickMatchItem.tsx', 'OrderUpItem.tsx']) {
@@ -578,6 +614,8 @@ test('game components are client-safe, token-only and never compute a score; val
     'MascotReaction.tsx',
     'GameConfetti.tsx',
     'useGameSound.ts',
+    'GameEnemy.tsx',
+    'BattleStage.tsx',
   ]) {
     const src = read(`components/games/${clientFile}`)
     expect(src, clientFile).toMatch(/^\s*['"]use client['"]/)
@@ -714,6 +752,17 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
     '.ppg-game-theme-tag',
     '.ppg-game-btn-start',
     '.ppg-game-btn-replay',
+    '.ppg-game-boss-preview',
+    '.ppg-game-battle',
+    '.ppg-game-battle-stage',
+    '.ppg-game-battle-hp',
+    '.ppg-game-battle-hearts',
+    '.ppg-game-enemy',
+    '.ppg-game-enemy-svg',
+    '.ppg-game-battle-projectile',
+    '.ppg-game-battle-float',
+    '.ppg-game-battle-banner',
+    '.ppg-game-battle-final-blow',
     '.ppg-cabinet',
     '.ppg-cabinet-marquee',
     '.ppg-cabinet-screen',
@@ -771,6 +820,15 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(block).toContain('@keyframes ppg-game-fever-badge-pulse')
   expect(block).toContain('@keyframes ppg-game-theme-spin')
   expect(block).toContain('@keyframes ppg-game-theme-ecg')
+  expect(block).toContain('@keyframes ppg-game-enemy-hit')
+  expect(block).toContain('@keyframes ppg-game-enemy-attack')
+  expect(block).toContain('@keyframes ppg-game-battle-hero-lunge')
+  expect(block).toContain('@keyframes ppg-game-battle-projectile-hero')
+  expect(block).toContain('@keyframes ppg-game-battle-projectile-enemy')
+  expect(block).toContain('@keyframes ppg-game-battle-float-up')
+  expect(block).toContain('@keyframes ppg-game-battle-heart-float')
+  expect(block).toContain('@keyframes ppg-game-battle-fever-aura')
+  expect(block).toContain('@keyframes ppg-game-battle-final-blow')
   expect(block).toContain("@media (min-width: 720px)")
   expect(block).toContain('var(--ppg-')
   expect(block).toMatch(/@media \(min-width: 700px\)/)
@@ -865,11 +923,23 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(reducedBlock).toContain('.ppg-game-fx')
   expect(reducedBlock).toContain('.ppg-game-fever-particles')
   expect(reducedBlock).toContain('.ppg-game-ready')
+  expect(reducedBlock).toContain('.ppg-game-battle-float')
+  expect(reducedBlock).toContain('.ppg-game-battle-projectile')
+  expect(reducedBlock).toContain('.ppg-game-battle-impact')
+  expect(reducedBlock).toMatch(/\.ppg-game-enemy \.ppg-game-enemy-svg/)
+  expect(reducedBlock).toMatch(/\.ppg-game-battle-hp-fill\s*\{[^}]*transition:\s*none/)
+  expect(reducedBlock).toContain('.ppg-game-battle-hero-img')
+  expect(reducedBlock).toContain('.ppg-game-boss-preview .ppg-game-enemy-svg')
   expect(reducedBlock).toMatch(/\.ppg-game-fx,\s*\.ppg-game-fever-particles,\s*\.ppg-game-ready\s*\{[^}]*display:\s*none/)
   expect(reducedBlock).toMatch(/\.ppg-game-round\[data-ppg-game-shake='true'\]/)
   expect(forcedBlock).toContain('.ppg-game-marquee')
   expect(forcedBlock).toContain('.ppg-game-fever-badge')
   expect(forcedBlock).toContain('.ppg-game-theme-fx')
+  expect(forcedBlock).toContain('.ppg-game-battle')
+  expect(forcedBlock).toContain('.ppg-game-battle-hp-fill')
+  expect(forcedBlock).toContain('.ppg-game-enemy-part-body')
+  expect(forcedBlock).toContain('.ppg-game-boss-preview')
+  expect(forcedBlock).toContain('.ppg-game-battle-banner')
   expect(reducedBlock).toContain('.ppg-game-stage-object[data-ppg-stage-effect]')
   expect(reducedBlock).toMatch(/\.ppg-game-chart-line\s*\{[^}]*stroke-dashoffset:\s*0/)
   expect(reducedBlock).toContain('.ppg-cabinet-screen::before')
@@ -888,4 +958,9 @@ test('game CSS is token-only (strict colour scan), 44px targets, focus-visible, 
   expect(printBlock).toContain('.ppg-game-theme-fx')
   expect(printBlock).toContain('.ppg-game-ready')
   expect(printBlock).toContain('.ppg-game-marquee')
+  expect(printBlock).toContain('.ppg-game-battle-float')
+  expect(printBlock).toContain('.ppg-game-battle-projectile')
+  expect(printBlock).toContain('.ppg-game-boss-preview')
+  expect(printBlock).toContain('.ppg-game-battle-banner')
+  expect(printBlock).toMatch(/\.ppg-game-boss-preview\s*\{[^}]*background-color:\s*var\(--ppg-bg-surface\)/)
 })

@@ -28,8 +28,15 @@ import {
   type GameTemplate,
 } from '../../lib/games'
 import { Icon } from '../Icon'
+import {
+  BattleStage,
+  BATTLE_ENEMY_MAX_HP,
+  type BattleFxView,
+  type HeroPose,
+} from './BattleStage'
 import { ChartLabItem } from './ChartLabItem'
 import { GameConfetti } from './GameConfetti'
+import { GameEnemy, gameEnemyForTemplate, type EnemyMood } from './GameEnemy'
 import { MascotReaction, type MascotMood } from './MascotReaction'
 import { SlideClinicItem } from './SlideClinicItem'
 import { StageCueItem } from './StageCueItem'
@@ -82,6 +89,13 @@ import {
  * (API mode `'practice'`) keeps an elapsed count-up, no mission limit and
  * continues at zero hearts.
  *
+ * A client-side character battle layer visualizes each round above the
+ * mission: the mascot hero fights the template's pixel-art boss, each correct
+ * check damages the boss (ceil(100/total) per correct), a wrong answer or
+ * timeout lets the boss hit the hero's hearts, and the result banner follows
+ * the server's `passed` flag (with a final blow when the boss still had HP).
+ * Scoring, rewards, hearts and submit authority are unchanged.
+ *
  * Accessibility: the HUD carries hearts/combo/timer as text + aria labels
  * (never colour alone; compact mobile labels stay in aria/describedby), low
  * time is announced once per mission through the polite live region in
@@ -133,6 +147,18 @@ const SPARKS = Array.from({ length: 10 }, (_, index) => ({
 /** Wall-clock helper used by event/timer paths for round duration timing. */
 function nowMs(): number {
   return Date.now()
+}
+
+/** Fallback ceiling for the battle attack/hit choreography (cleared on
+ * animationend, next mission, replay and unmount). */
+const BATTLE_FX_FALLBACK_MS = 950
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
 }
 
 interface RoundError {
@@ -557,6 +583,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const [elapsedSec, setElapsedSec] = useState(0)
   const [missionRemaining, setMissionRemaining] = useState(GAME_MISSION_SECONDS)
   const [fx, setFx] = useState<{ kind: FxKind; id: number } | null>(null)
+  const [battleFx, setBattleFx] = useState<BattleFxView | null>(null)
   const [autoFinish, setAutoFinish] = useState<AutoFinishReason | null>(null)
   const [missionReady, setMissionReady] = useState(false)
   const [timedOutOrders, setTimedOutOrders] = useState<Record<string, boolean>>({})
@@ -596,6 +623,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
   const hurryPlayedRef = useRef(false)
   const fxTimerRef = useRef<number | null>(null)
   const fxSeqRef = useRef(0)
+  const battleTimerRef = useRef<number | null>(null)
+  const battleSeqRef = useRef(0)
   const itemsRef = useRef<GameItem[]>(orderedItems)
   const checkAbortRef = useRef<AbortController | null>(null)
   const checkSeqRef = useRef(0)
@@ -630,6 +659,21 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     longestStreak,
   })
   const fever = combo >= GAME_FEVER_MIN_COMBO
+  const enemyMeta = gameEnemyForTemplate(game.template)
+  const enemyName = tRaw(enemyMeta.nameKey)
+  const enemyTaunt = tRaw(enemyMeta.tauntKey)
+  const damagePerHit = total > 0 ? Math.ceil(BATTLE_ENEMY_MAX_HP / total) : 0
+  const enemyHp = Math.max(0, BATTLE_ENEMY_MAX_HP - correctCount * damagePerHit)
+  const enemyMood: EnemyMood =
+    battleFx?.kind === 'attack'
+      ? 'hit'
+      : battleFx?.kind === 'enemyAttack'
+        ? 'attack'
+        : enemyHp <= 0
+          ? 'defeated'
+          : 'idle'
+  const heroPose: HeroPose =
+    battleFx?.kind === 'attack' ? 'attack' : battleFx?.kind === 'enemyAttack' ? 'hurt' : 'idle'
   const timerSeconds = mode === 'challenge' ? missionRemaining : elapsedSec
   const timerText =
     mode === 'challenge'
@@ -706,6 +750,10 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
         window.clearTimeout(fxTimerRef.current)
         fxTimerRef.current = null
       }
+      if (battleTimerRef.current !== null) {
+        window.clearTimeout(battleTimerRef.current)
+        battleTimerRef.current = null
+      }
     }
   }, [])
 
@@ -774,6 +822,36 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
         setFx((current) => (current?.id === id ? null : current))
       }
     }, 650)
+  }
+
+  const clearBattleTimer = () => {
+    if (battleTimerRef.current !== null) {
+      window.clearTimeout(battleTimerRef.current)
+      battleTimerRef.current = null
+    }
+  }
+
+  const clearBattleFx = () => {
+    clearBattleTimer()
+    if (mountedRef.current) setBattleFx(null)
+  }
+
+  const triggerBattleFx = (next: Omit<BattleFxView, 'id'>) => {
+    clearBattleTimer()
+    if (prefersReducedMotion()) {
+      // Reduced motion: HP/hearts state updates instantly with no motion frame.
+      setBattleFx(null)
+      return
+    }
+    const id = battleSeqRef.current + 1
+    battleSeqRef.current = id
+    setBattleFx({ ...next, id })
+    battleTimerRef.current = window.setTimeout(() => {
+      battleTimerRef.current = null
+      if (mountedRef.current) {
+        setBattleFx((current) => (current?.id === id ? null : current))
+      }
+    }, BATTLE_FX_FALLBACK_MS)
   }
 
   const failSubmit = (errorKey: string) => {
@@ -865,9 +943,16 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           setAttemptsCount((count) => count + 1)
           setError(null)
           setReplayMode(mode)
+          clearBattleTimer()
+          setBattleFx(null)
           updatePhase('result')
-          setLiveText(tRaw('resultLive', { score: payload.score, stars: payload.stars }))
+          setLiveText(
+            `${tRaw('resultLive', { score: payload.score, stars: payload.stars })} ${tRaw(
+              payload.passed ? 'battleLiveEnemyDefeated' : 'battleLiveDefeat',
+            )}`,
+          )
           safeSoundPlay(payload.passed ? 'win' : 'lose')
+          if (!payload.passed) safeSoundPlay('defeat')
           return
         }
         // A 2xx with a malformed/partial result (or feedback that does not
@@ -1031,6 +1116,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     feverRef.current = false
     clearFxTimer()
     setFx(null)
+    clearBattleTimer()
+    setBattleFx(null)
     setMode(nextMode)
     setReplayMode(nextMode)
     setAnswers({})
@@ -1130,15 +1217,32 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     })
     if (nextFever && !prevFever) live = `${live} ${tRaw('feverStart')}`
     if (!checked.correct && prevFever) live = `${live} ${tRaw('feverEnd')}`
+    const nextEnemyHp = Math.max(0, BATTLE_ENEMY_MAX_HP - nextCorrect * damagePerHit)
+    if (checked.correct) {
+      live = `${live} ${tRaw('battleLiveAttack', { enemy: enemyName, hp: nextEnemyHp })}`
+      if (nextEnemyHp <= 0) live = `${live} ${tRaw('battleLiveEnemyDefeated')}`
+    } else {
+      live = `${live} ${tRaw('battleLiveEnemyAttack', { count: nextHearts })}`
+    }
     setLiveText(live)
     if (checked.correct) {
+      safeSoundPlay('attack')
+      safeSoundPlay('hit')
       safeSoundPlay('correct')
       if (nextFever && !prevFever) safeSoundPlay('fever')
       triggerFx('correct')
+      triggerBattleFx({
+        kind: 'attack',
+        damage: damagePerHit,
+        critical: nextFever,
+        heartLost: false,
+      })
     } else {
+      safeSoundPlay('enemyAttack')
       safeSoundPlay('wrong')
       if (heartLost) safeSoundPlay('hurt')
       triggerFx('wrong')
+      triggerBattleFx({ kind: 'enemyAttack', heartLost })
     }
     if (modeRef.current === 'challenge' && nextHearts === 0) {
       // Hearts ran out: defer to handleCheck's finally so checkingRef is
@@ -1211,10 +1315,13 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       hearts: nextHearts,
     })
     if (prevFever) live = `${live} ${tRaw('feverEnd')}`
+    live = `${live} ${tRaw('battleLiveEnemyAttack', { count: nextHearts })}`
     setLiveText(live)
+    safeSoundPlay('enemyAttack')
     safeSoundPlay('timeout')
     if (heartLost) safeSoundPlay('hurt')
     triggerFx('timeout')
+    triggerBattleFx({ kind: 'enemyAttack', heartLost })
     if (nextHearts === 0) {
       // Last heart lost: auto-finish from the synchronous refs immediately.
       performAutoFinish('hearts')
@@ -1381,6 +1488,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     setMissionReady(false)
     clearFxTimer()
     setFx(null)
+    clearBattleTimer()
+    setBattleFx(null)
     if (modeRef.current === 'challenge') {
       hurryPlayedRef.current = false
       // The next mission's clock starts when its READY/GO gate ends.
@@ -1670,6 +1779,14 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             className="ppg-game-result-mascot"
           />
         </div>
+        <BattleStage
+          template={game.template}
+          enemyHp={data.passed ? 0 : enemyHp}
+          enemyMood={data.passed ? 'defeated' : 'idle'}
+          heroPose={data.passed ? 'victory' : 'defeat'}
+          outcome={data.passed ? 'victory' : 'defeat'}
+          finalBlow={data.passed && enemyHp > 0}
+        />
         <div className="ppg-game-score-row">
           <p className="ppg-game-score" data-ppg-game-score={data.score}>
             <span className="ppg-game-score-label">{t('scoreLabel')}</span>{' '}
@@ -1850,6 +1967,27 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
                 <h2 className="ppg-game-marquee-game ppg-heading ppg-heading-text">{game.title_th}</h2>
               </div>
             </div>
+            <div
+              className="ppg-game-boss-preview"
+              data-ppg-game-boss={enemyMeta.slug}
+              data-ppg-game-boss-enemy={enemyMeta.slug}
+            >
+              <GameEnemy
+                template={game.template}
+                mood="idle"
+                label={tRaw('enemyAria', { name: enemyName })}
+                className="ppg-game-boss-preview-enemy"
+              />
+              <div className="ppg-game-boss-preview-copy">
+                <p className="ppg-game-boss-preview-title">
+                  <span className="ppg-game-boss-preview-kicker">{t('bossLabel')}</span>{' '}
+                  <strong className="ppg-game-boss-preview-name">{enemyName}</strong>
+                </p>
+                <p className="ppg-game-boss-preview-taunt" data-ppg-game-boss-taunt="true">
+                  {enemyTaunt}
+                </p>
+              </div>
+            </div>
             <div className="ppg-game-intro-bar">
               <div className="ppg-game-highscore" data-ppg-game-highscore="true">
                 <p className="ppg-game-highscore-label">{t('highScoreTag')}</p>
@@ -1961,6 +2099,16 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           aria-busy={phase === 'submitting' ? 'true' : undefined}
         >
           {renderHud()}
+          <BattleStage
+            template={game.template}
+            enemyHp={enemyHp}
+            hearts={hearts}
+            enemyMood={enemyMood}
+            heroPose={heroPose}
+            fx={battleFx}
+            fever={fever}
+            onFxEnd={clearBattleFx}
+          />
           <div
             className="ppg-game-theme-fx"
             data-ppg-game-theme-fx={game.template}

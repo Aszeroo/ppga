@@ -90,6 +90,12 @@ function fill(template: string, values: Record<string, string | number>): string
   return template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? ''))
 }
 
+const battleAttack = (enemyKey: string, hp: number) =>
+  fill(String(tGames.battleLiveAttack), { enemy: String(tGames[enemyKey]), hp })
+
+const battleEnemyAttack = (hearts: number) =>
+  fill(String(tGames.battleLiveEnemyAttack), { count: hearts })
+
 const slideTools = [
   { key: 'a', label_th: 'Tool A' },
   { key: 'b', label_th: 'Tool B' },
@@ -690,7 +696,7 @@ test('Slide Clinic linear flow: immediate check per mission, HUD hearts/combo/pr
     expect(document.activeElement?.textContent).toBe(tGames.feedbackCorrectTitle)
   })
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(tGames.checkLiveCorrect, { current: 1, total: 2, combo: 1 }),
+    `${fill(tGames.checkLiveCorrect, { current: 1, total: 2, combo: 1 })} ${battleAttack('enemyBugName', 50)}`,
   )
 
   // Advance to mission 2 (linear, keyed mission wrapper).
@@ -763,7 +769,7 @@ test('Slide Clinic linear flow: immediate check per mission, HUD hearts/combo/pr
     expect(document.activeElement?.textContent).toBe(tGames.feedbackWrongTitle)
   })
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(tGames.checkLiveWrong, { current: 2, total: 2, hearts: 2 }),
+    `${fill(tGames.checkLiveWrong, { current: 2, total: 2, hearts: 2 })} ${battleEnemyAttack(2)}`,
   )
 
   // Last feedback acknowledged -> server-scored submit.
@@ -828,7 +834,7 @@ test('Slide Clinic linear flow: immediate check per mission, HUD hearts/combo/pr
   })
   expect(document.activeElement?.textContent).toBe(tGames.resultTitle)
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(tGames.resultLive as string, { score: '600', stars: '1' }),
+    `${fill(tGames.resultLive as string, { score: '600', stars: '1' })} ${String(tGames.battleLiveEnemyDefeated)}`,
   )
   expect(container.querySelector('[data-ppg-game-back]')?.getAttribute('href')).toContain('/course/chapter-04')
   expect(container.querySelector('[data-ppg-game-back-arcade="true"]')?.getAttribute('href')).toBe('/arcade')
@@ -1164,7 +1170,7 @@ test('submit error maps from status/detail, clears the live region, focuses the 
   })
   await waitForPhase(container, 'result')
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(tGames.resultLive as string, { score: '1000', stars: '3' }),
+    `${fill(tGames.resultLive as string, { score: '1000', stars: '3' })} ${String(tGames.battleLiveEnemyDefeated)}`,
   )
   expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(2)
   expect(callsFor(fetchMock, '/api/games/check')).toHaveLength(1)

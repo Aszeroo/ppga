@@ -40,6 +40,12 @@ function fill(template: string, values: Record<string, string | number>): string
   return template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? ''))
 }
 
+const battleAttack = (enemyKey: string, hp: number) =>
+  fill(text('battleLiveAttack'), { enemy: text(enemyKey), hp })
+
+const battleEnemyAttack = (hearts: number) =>
+  fill(text('battleLiveEnemyAttack'), { count: hearts })
+
 const slideTools = [
   { key: 'a', label_th: 'Tool A' },
   { key: 'b', label_th: 'Tool B' },
@@ -403,7 +409,7 @@ test('practice mode: hearts can reach zero and play continues, while combo and l
     expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-ppg-game-combo')).toBe('0')
     expect(container.querySelector('[data-ppg-game-combo]')?.getAttribute('data-active')).toBe('false')
     expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-      fill(text('checkLiveWrong'), { current: order, total: 4, hearts }),
+      `${fill(text('checkLiveWrong'), { current: order, total: 4, hearts })} ${battleEnemyAttack(hearts)}`,
     )
     expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
     expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
@@ -611,7 +617,7 @@ test('Arcade Rush per-mission timer: low-time danger cue, timeout marks the miss
   expect(container.querySelector('[data-ppg-game-dot="2"]')?.getAttribute('data-ppg-game-dot-state')).toBe('wrong')
   expect(container.querySelector('[data-ppg-game-score-projection]')?.getAttribute('data-ppg-game-score-projection')).toBe('600')
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(text('checkLiveTimeout'), { current: 2, total: 2, hearts: 2 }),
+    `${fill(text('checkLiveTimeout'), { current: 2, total: 2, hearts: 2 })} ${battleEnemyAttack(2)}`,
   )
   // Screen feedback: timeout shake/flash layer on the round.
   expect(container.querySelector('[data-ppg-game-player]')?.getAttribute('data-ppg-game-fx')).toBe('timeout')
@@ -698,7 +704,7 @@ test('challenge mode auto-finishes immediately when hearts reach zero, filling o
   await waitForFeedback(container)
   expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('1')
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(text('checkLiveWrong'), { current: 2, total: 4, hearts: 1 }),
+    `${fill(text('checkLiveWrong'), { current: 2, total: 4, hearts: 1 })} ${battleEnemyAttack(1)}`,
   )
   expect(callsFor(fetchMock, '/api/games/submit')).toHaveLength(0)
   clickNext(container)
@@ -2008,7 +2014,7 @@ test('a check failing after the mission clock expired falls through to the timeo
   expect(feedback.getAttribute('data-ppg-game-feedback-correct')).toBe('false')
   expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('2')
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(text('checkLiveTimeout'), { current: 1, total: 2, hearts: 2 }),
+    `${fill(text('checkLiveTimeout'), { current: 1, total: 2, hearts: 2 })} ${battleEnemyAttack(2)}`,
   )
   expect(container.querySelector('[data-ppg-game-phase]')?.getAttribute('data-ppg-game-phase')).toBe('round')
 })
@@ -2176,7 +2182,7 @@ test('Arcade Rush Combo Fever turns on at a 3-mission streak, drives the HUD/mas
   expect(container.querySelector('[data-ppg-game-fever-badge]')).toBeNull()
   expect(container.querySelector('[data-ppg-game-fever-banner]')).toBeNull()
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(text('checkLiveCorrect'), { current: 1, total: 4, combo: 1 }),
+    `${fill(text('checkLiveCorrect'), { current: 1, total: 4, combo: 1 })} ${battleAttack('enemyChartName', 75)}`,
   )
 
   // Advancing clears the previous screen feedback and resets the mission wave.
@@ -2214,7 +2220,7 @@ test('Arcade Rush Combo Fever turns on at a 3-mission streak, drives the HUD/mas
   expect(banner?.querySelector('[data-ppg-mascot-bubble]')?.textContent).toBe(text('feverMascot'))
   expect(container.querySelectorAll('.ppg-game-fever-spark')).toHaveLength(10)
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    `${fill(text('checkLiveCorrect'), { current: 3, total: 4, combo: 3 })} ${text('feverStart')}`,
+    `${fill(text('checkLiveCorrect'), { current: 3, total: 4, combo: 3 })} ${text('feverStart')} ${battleAttack('enemyChartName', 25)}`,
   )
   // Fever sound is the last cue after the correct chime (ends at 1318.51Hz).
   const feverOscillators = FakeAudioContext.instances[0].oscillators
@@ -2245,7 +2251,7 @@ test('Arcade Rush Combo Fever turns on at a 3-mission streak, drives the HUD/mas
   expect(container.querySelector('[data-ppg-game-round]')?.getAttribute('data-ppg-game-shake')).toBe('true')
   expect(container.querySelector('[data-ppg-game-fx-layer="wrong"]')).toBeTruthy()
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    `${fill(text('checkLiveWrong'), { current: 4, total: 4, hearts: 2 })} ${text('feverEnd')}`,
+    `${fill(text('checkLiveWrong'), { current: 4, total: 4, hearts: 2 })} ${text('feverEnd')} ${battleEnemyAttack(2)}`,
   )
   // Wrong buzzer then the hurt tone (130.81Hz) played for the lost heart.
   const wrongOscillators = FakeAudioContext.instances[0].oscillators
@@ -2452,7 +2458,7 @@ test('a never-resolving check is aborted after the expiry grace and the timeout 
   expect(container.querySelector('[data-ppg-game-check]')).toBeNull()
   expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('2')
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(text('checkLiveTimeout'), { current: 1, total: 2, hearts: 2 }),
+    `${fill(text('checkLiveTimeout'), { current: 1, total: 2, hearts: 2 })} ${battleEnemyAttack(2)}`,
   )
   expect(document.activeElement?.textContent).toBe(text('feedbackTimeoutTitle'))
 
@@ -2564,7 +2570,7 @@ test('a complete but unchecked answer times out, focuses the timeout heading and
   expect(container.querySelector('[data-ppg-game-hearts]')?.getAttribute('data-ppg-game-hearts')).toBe('2')
   expect(container.querySelector('[data-ppg-game-timer]')?.getAttribute('data-ppg-game-timer')).toBe('0')
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    fill(text('checkLiveTimeout'), { current: 1, total: 1, hearts: 2 }),
+    `${fill(text('checkLiveTimeout'), { current: 1, total: 1, hearts: 2 })} ${battleEnemyAttack(2)}`,
   )
   expect(document.activeElement?.textContent).toBe(text('feedbackTimeoutTitle'))
 
@@ -2741,7 +2747,7 @@ test('Combo Fever ends with the fever-end announcement when the next mission tim
   expect(container.querySelector('[data-ppg-game-round]')?.getAttribute('data-ppg-game-fever')).toBe('false')
   expect(container.querySelector('[data-ppg-game-hud]')?.getAttribute('data-ppg-game-fever')).toBe('false')
   expect(container.querySelector('[data-ppg-game-live]')?.textContent).toBe(
-    `${fill(text('checkLiveTimeout'), { current: 4, total: 4, hearts: 2 })} ${text('feverEnd')}`,
+    `${fill(text('checkLiveTimeout'), { current: 4, total: 4, hearts: 2 })} ${text('feverEnd')} ${battleEnemyAttack(2)}`,
   )
 })
 

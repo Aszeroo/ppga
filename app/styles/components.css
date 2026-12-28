@@ -6641,6 +6641,1087 @@
   }
 }
 
+/* Phase 3 Battle layer: hero vs per-template boss arena, pixel-art enemies,
+ * enemy/hero HP, attack/hit choreography, damage floats, critical/fever aura,
+ * victory/defeat banner and the intro boss preview. Token-only colours;
+ * compact at 320-1440; reduced-motion, forced-colors and print overrides live
+ * in the blocks below. */
+.ppg-game-enemy {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  max-width: 100%;
+  color: var(--ppg-fg-heading);
+  transform-origin: center bottom;
+}
+
+.ppg-game-enemy-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ppg-game-enemy-mouth-open,
+.ppg-game-enemy-ko {
+  display: none;
+}
+
+.ppg-game-enemy-part-body {
+  fill: var(--ppg-pink-300);
+}
+
+.ppg-game-enemy-part-alt {
+  fill: var(--ppg-pink-500);
+}
+
+.ppg-game-enemy-part-glow {
+  fill: var(--ppg-yellow);
+}
+
+.ppg-game-enemy-part-eye {
+  fill: var(--ppg-bg-surface);
+}
+
+.ppg-game-enemy-part-pupil,
+.ppg-game-enemy-part-dark {
+  fill: var(--ppg-ink);
+}
+
+.ppg-game-enemy[data-ppg-enemy='glitch'] .ppg-game-enemy-part-body {
+  fill: var(--ppg-blue-300);
+}
+
+.ppg-game-enemy[data-ppg-enemy='glitch'] .ppg-game-enemy-part-alt {
+  fill: var(--ppg-purple);
+}
+
+.ppg-game-enemy[data-ppg-enemy='glitch'] .ppg-game-enemy-part-glow {
+  fill: var(--ppg-mint);
+}
+
+.ppg-game-enemy[data-ppg-enemy='phantom'] .ppg-game-enemy-part-body {
+  fill: var(--ppg-purple);
+}
+
+.ppg-game-enemy[data-ppg-enemy='phantom'] .ppg-game-enemy-part-alt {
+  fill: var(--ppg-pink-300);
+}
+
+.ppg-game-enemy[data-ppg-enemy='phantom'] .ppg-game-enemy-part-glow {
+  fill: var(--ppg-yellow);
+}
+
+.ppg-game-enemy--idle .ppg-game-enemy-svg {
+  animation: ppg-game-enemy-bob 2.6s ease-in-out infinite;
+}
+
+.ppg-game-enemy--attack .ppg-game-enemy-svg {
+  animation: ppg-game-enemy-attack 380ms ease;
+}
+
+.ppg-game-enemy--hit .ppg-game-enemy-svg {
+  animation: ppg-game-enemy-hit 440ms ease;
+}
+
+.ppg-game-enemy--defeated .ppg-game-enemy-svg {
+  transform: translateY(4px) rotate(6deg);
+  opacity: 0.85;
+}
+
+.ppg-game-enemy--hit::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-yellow);
+  border-radius: var(--ppg-radius-pill);
+  pointer-events: none;
+  animation: ppg-game-enemy-flash 440ms ease-out both;
+}
+
+.ppg-game-enemy--attack .ppg-game-enemy-mouth-idle,
+.ppg-game-enemy--hit .ppg-game-enemy-mouth-idle,
+.ppg-game-enemy--defeated .ppg-game-enemy-mouth-idle {
+  display: none;
+}
+
+.ppg-game-enemy--attack .ppg-game-enemy-mouth-open,
+.ppg-game-enemy--hit .ppg-game-enemy-mouth-open {
+  display: inline;
+}
+
+.ppg-game-enemy--defeated .ppg-game-enemy-eyes,
+.ppg-game-enemy--defeated .ppg-game-enemy-mouth-open {
+  display: none;
+}
+
+.ppg-game-enemy--defeated .ppg-game-enemy-ko {
+  display: inline;
+}
+
+/* Intro/start screen boss preview (inside the dark marquee, above the fold). */
+.ppg-game-boss-preview {
+  display: flex;
+  align-items: center;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+  box-sizing: border-box;
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  background-color: var(--ppg-rail-panel);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-rail-border);
+  border-radius: var(--ppg-radius-2);
+}
+
+.ppg-game-boss-preview-enemy {
+  width: 42px;
+  height: 42px;
+}
+
+.ppg-game-boss-preview-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ppg-game-boss-preview-title {
+  margin: 0;
+  font-family: var(--font-ppg-body);
+  font-size: 0.84rem;
+  line-height: 1.35;
+  color: var(--ppg-rail-text-strong);
+}
+
+.ppg-game-boss-preview-kicker {
+  font-weight: 800;
+  color: var(--ppg-gold);
+}
+
+.ppg-game-boss-preview-name {
+  font-weight: 800;
+  color: var(--ppg-rail-text);
+}
+
+.ppg-game-boss-preview-taunt {
+  margin: 0;
+  font-family: var(--font-ppg-body);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--ppg-rail-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Round/result battlefield. */
+.ppg-game-battle {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+  box-sizing: border-box;
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  overflow: hidden;
+  background-color: var(--ppg-cream);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-2);
+  box-shadow: var(--ppg-shadow-pixel-1);
+  font-family: var(--font-ppg-body);
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-game-battle-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: var(--ppg-space-2) var(--ppg-space-3);
+  width: 100%;
+  max-width: 760px;
+  min-width: 0;
+  min-height: 100px;
+  margin-inline: auto;
+  padding: var(--ppg-space-1) 0;
+}
+
+.ppg-game-battle-vs {
+  display: none;
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--ppg-muted);
+  pointer-events: none;
+}
+
+.ppg-game-battle-fighter {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ppg-game-battle-fighter--hero {
+  align-items: flex-start;
+}
+
+.ppg-game-battle-fighter--enemy {
+  align-items: flex-end;
+  text-align: end;
+}
+
+.ppg-game-battle-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ppg-space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ppg-game-battle-fighter--enemy .ppg-game-battle-identity {
+  justify-content: flex-end;
+}
+
+.ppg-game-battle-hero-name,
+.ppg-game-battle-enemy-name {
+  font-size: 0.86rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--ppg-fg-heading);
+  overflow-wrap: anywhere;
+}
+
+.ppg-game-battle-level {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 6px;
+  background-color: var(--ppg-yellow-tint);
+  border-width: var(--ppg-border-1);
+  border-style: solid;
+  border-color: var(--ppg-gold-deepest);
+  border-radius: var(--ppg-radius-pill);
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--ppg-fg-heading);
+  white-space: nowrap;
+}
+
+.ppg-game-battle-hero-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+}
+
+.ppg-game-battle-hero-wrap {
+  position: relative;
+  flex: 0 0 auto;
+  width: 60px;
+  max-width: 100%;
+  transform-origin: center bottom;
+}
+
+.ppg-game-battle-hero-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transform-origin: center bottom;
+}
+
+.ppg-game-battle-hearts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding-bottom: 2px;
+}
+
+.ppg-game-battle-heart {
+  display: inline-flex;
+}
+
+.ppg-game-battle-heart-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.ppg-game-battle-heart--on {
+  color: var(--ppg-pink-500);
+}
+
+.ppg-game-battle-heart--off {
+  color: var(--ppg-muted);
+}
+
+.ppg-game-battle-hp-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  width: 100%;
+  max-width: 190px;
+  min-width: 0;
+}
+
+.ppg-game-battle-hp {
+  width: 100%;
+  height: 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-pill);
+}
+
+.ppg-game-battle-hp-fill {
+  display: block;
+  width: var(--ppg-battle-hp, 100%);
+  height: 100%;
+  background-color: var(--ppg-pink-500);
+  border-radius: inherit;
+  transition: width 360ms ease;
+}
+
+.ppg-game-battle[data-ppg-battle-enemy='glitch'] .ppg-game-battle-hp-fill {
+  background-color: var(--ppg-blue-500);
+}
+
+.ppg-game-battle[data-ppg-battle-enemy='phantom'] .ppg-game-battle-hp-fill {
+  background-color: var(--ppg-purple);
+}
+
+.ppg-game-battle-hp-text {
+  font-size: 0.76rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ppg-fg-heading);
+  white-space: nowrap;
+}
+
+.ppg-game-battle-enemy-wrap {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  min-width: 0;
+}
+
+.ppg-game-battle .ppg-game-enemy {
+  width: 60px;
+  height: 60px;
+}
+
+.ppg-game-battle[data-ppg-battle-hero-pose='idle'] .ppg-game-battle-hero-img {
+  animation: ppg-game-battle-hero-idle 2.8s ease-in-out infinite;
+}
+
+.ppg-game-battle[data-ppg-battle-hero-pose='attack'] .ppg-game-battle-hero-img {
+  animation: ppg-game-battle-hero-fuel 420ms ease;
+}
+
+.ppg-game-battle[data-ppg-battle-hero-pose='hurt'] .ppg-game-battle-hero-img {
+  animation: ppg-game-battle-hero-hurt 440ms ease;
+}
+
+.ppg-game-battle[data-ppg-battle-hero-pose='victory'] .ppg-game-battle-hero-img {
+  animation: ppg-game-battle-hero-victory 900ms ease both;
+}
+
+.ppg-game-battle[data-ppg-battle-hero-pose='defeat'] .ppg-game-battle-hero-img {
+  animation: ppg-game-battle-hero-defeat 700ms ease both;
+}
+
+.ppg-game-battle[data-ppg-battle-fx='attack'] .ppg-game-battle-fighter--hero {
+  animation: ppg-game-battle-hero-lunge 420ms ease;
+}
+
+.ppg-game-battle[data-ppg-battle-fx='enemyAttack'] .ppg-game-battle-fighter--hero {
+  animation: ppg-game-battle-hero-knock 440ms ease;
+}
+
+.ppg-game-battle[data-ppg-battle-fx='enemyAttack'] .ppg-game-battle-hero-wrap::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-status-error);
+  border-radius: var(--ppg-radius-pill);
+  pointer-events: none;
+  animation: ppg-game-battle-hit-flash 440ms ease-out both;
+}
+
+.ppg-game-battle[data-ppg-battle-fx='enemyAttack'] .ppg-game-battle-fighter--enemy {
+  animation: ppg-game-battle-enemy-lunge 420ms ease;
+}
+
+.ppg-game-battle[data-ppg-battle-fx='attack'] .ppg-game-battle-fighter--enemy {
+  animation: ppg-game-battle-enemy-knock 440ms ease;
+}
+
+.ppg-game-battle-projectile {
+  position: absolute;
+  top: 44%;
+  left: 30%;
+  z-index: 2;
+  width: 18px;
+  height: 12px;
+  box-sizing: border-box;
+  background-color: var(--ppg-yellow);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: 2px;
+  box-shadow: 3px 0 0 var(--ppg-pink-300);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ppg-game-battle[data-ppg-battle-fx='attack'] .ppg-game-battle-projectile {
+  animation: ppg-game-battle-projectile-hero 420ms ease-in both;
+}
+
+.ppg-game-battle[data-ppg-battle-fx='enemyAttack'] .ppg-game-battle-projectile {
+  background-color: var(--ppg-pink-300);
+  box-shadow: -3px 0 0 var(--ppg-blue-300);
+  animation: ppg-game-battle-projectile-enemy 420ms ease-in both;
+}
+
+.ppg-game-battle-impact {
+  position: absolute;
+  top: 38%;
+  z-index: 2;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  border-width: var(--ppg-border-3);
+  border-style: solid;
+  border-color: var(--ppg-gold);
+  border-radius: var(--ppg-radius-pill);
+  pointer-events: none;
+  opacity: 0;
+  animation: ppg-game-battle-impact 440ms ease-out both;
+}
+
+.ppg-game-battle[data-ppg-battle-fx='attack'] .ppg-game-battle-impact {
+  right: 16%;
+}
+
+.ppg-game-battle[data-ppg-battle-fx='enemyAttack'] .ppg-game-battle-impact {
+  left: 16%;
+  border-color: var(--ppg-status-error);
+}
+
+.ppg-game-battle-float {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  padding: 2px var(--ppg-space-2);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-2);
+  box-shadow: var(--ppg-shadow-pixel-1);
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 0.86rem;
+  line-height: 1.1;
+  color: var(--ppg-fg-heading);
+  opacity: 0;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ppg-game-battle-float--damage {
+  top: 28%;
+  right: 14%;
+  animation: ppg-game-battle-float-up 820ms ease-out both;
+}
+
+.ppg-game-battle-float--critical {
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--ppg-space-1) var(--ppg-space-2);
+  background-color: var(--ppg-yellow);
+  color: var(--ppg-ink);
+  font-size: 1rem;
+  animation-duration: 860ms;
+}
+
+.ppg-game-battle-float--heart {
+  top: 28%;
+  left: 12%;
+  background-color: var(--ppg-pink-100);
+  border-color: var(--ppg-status-error);
+  color: var(--ppg-status-error);
+  font-family: var(--font-ppg-body);
+  font-size: 0.8rem;
+  font-weight: 800;
+  animation: ppg-game-battle-heart-float 760ms ease-out both;
+}
+
+.ppg-game-battle-damage-value {
+  display: block;
+}
+
+.ppg-game-battle-crit-label {
+  display: block;
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  color: var(--ppg-pink-ink);
+}
+
+.ppg-game-battle[data-ppg-battle-fever='true'] {
+  border-color: var(--ppg-pink-500);
+  box-shadow: 0 0 0 3px var(--ppg-gold), var(--ppg-shadow-pixel-2);
+}
+
+.ppg-game-battle[data-ppg-battle-fever='true'] .ppg-game-battle-hero-wrap::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-gold);
+  border-radius: var(--ppg-radius-2);
+  box-shadow: 0 0 0 2px var(--ppg-yellow-tint);
+  pointer-events: none;
+  opacity: 0.85;
+  animation: ppg-game-battle-fever-aura 900ms ease-in-out infinite alternate;
+}
+
+/* Result victory/defeat battle layer. */
+.ppg-game-battle--result {
+  gap: var(--ppg-space-2);
+}
+
+.ppg-game-battle--result .ppg-game-battle-stage {
+  min-height: 104px;
+}
+
+.ppg-game-battle--result[data-ppg-battle-outcome='victory'] {
+  border-color: var(--ppg-status-success);
+}
+
+.ppg-game-battle--result[data-ppg-battle-outcome='defeat'] {
+  border-color: var(--ppg-status-error);
+}
+
+.ppg-game-battle--result[data-ppg-battle-outcome='victory'] .ppg-game-battle-enemy-wrap {
+  filter: none;
+}
+
+.ppg-game-battle-final-blow {
+  margin: 0;
+  align-self: flex-start;
+  padding: 2px var(--ppg-space-2);
+  background-color: var(--ppg-yellow);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-pill);
+  box-shadow: var(--ppg-shadow-pixel-1);
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  color: var(--ppg-ink);
+  animation: ppg-game-battle-final-blow 620ms ease both;
+}
+
+.ppg-game-battle[data-ppg-battle-final-blow='true'] .ppg-game-battle-fighter--enemy {
+  animation: ppg-game-battle-enemy-knock 520ms ease;
+}
+
+.ppg-game-battle[data-ppg-battle-final-blow='true'] .ppg-game-battle-stage::after {
+  content: '';
+  position: absolute;
+  top: 34%;
+  right: 16%;
+  width: 40px;
+  height: 40px;
+  box-sizing: border-box;
+  border-width: var(--ppg-border-3);
+  border-style: solid;
+  border-color: var(--ppg-gold);
+  border-radius: var(--ppg-radius-pill);
+  pointer-events: none;
+  animation: ppg-game-battle-impact 620ms ease-out both;
+}
+
+.ppg-game-battle-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  background-color: var(--ppg-mint-tint);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-status-success);
+  border-radius: var(--ppg-radius-2);
+  font-family: var(--font-ppg-body);
+}
+
+.ppg-game-battle-banner[data-ppg-battle-banner='defeat'] {
+  background-color: var(--ppg-cream);
+  border-color: var(--ppg-status-error);
+}
+
+.ppg-game-battle-banner-title {
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.4;
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-game-battle-banner-body {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ppg-fg-body);
+}
+
+@keyframes ppg-game-enemy-bob {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes ppg-game-enemy-attack {
+  0% {
+    transform: translateX(0) scale(1);
+  }
+  40% {
+    transform: translateX(-8px) scale(1.05);
+  }
+  100% {
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes ppg-game-enemy-hit {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  15% {
+    transform: translateX(6px);
+  }
+  35% {
+    transform: translateX(-5px);
+  }
+  55% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+
+@keyframes ppg-game-enemy-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes ppg-game-battle-hero-idle {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes ppg-game-battle-hero-fuel {
+  0%, 100% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes ppg-game-battle-hero-hurt {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-7deg);
+  }
+  65% {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes ppg-game-battle-hero-victory {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(-14px) scale(1.08) rotate(-4deg);
+  }
+  65% {
+    transform: translateY(0) scale(0.97);
+  }
+  82% {
+    transform: translateY(-5px);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ppg-game-battle-hero-defeat {
+  0% {
+    transform: translateY(0) rotate(0deg);
+  }
+  100% {
+    transform: translateY(6px) rotate(-8deg);
+  }
+}
+
+@keyframes ppg-game-battle-hero-lunge {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  35% {
+    transform: translateX(16px);
+  }
+}
+
+@keyframes ppg-game-battle-hero-knock {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(-7px);
+  }
+  42% {
+    transform: translateX(6px);
+  }
+  66% {
+    transform: translateX(-4px);
+  }
+  84% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes ppg-game-battle-enemy-lunge {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  35% {
+    transform: translateX(-16px);
+  }
+}
+
+@keyframes ppg-game-battle-enemy-knock {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(6px);
+  }
+  42% {
+    transform: translateX(-5px);
+  }
+  66% {
+    transform: translateX(4px);
+  }
+  84% {
+    transform: translateX(-2px);
+  }
+}
+
+@keyframes ppg-game-battle-hit-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes ppg-game-battle-projectile-hero {
+  0% {
+    left: 30%;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  80% {
+    left: 68%;
+    opacity: 1;
+  }
+  100% {
+    left: 70%;
+    opacity: 0;
+  }
+}
+
+@keyframes ppg-game-battle-projectile-enemy {
+  0% {
+    left: 68%;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  80% {
+    left: 30%;
+    opacity: 1;
+  }
+  100% {
+    left: 28%;
+    opacity: 0;
+  }
+}
+
+@keyframes ppg-game-battle-impact {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
+@keyframes ppg-game-battle-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.7);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1.12);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-28px) scale(1);
+  }
+}
+
+@keyframes ppg-game-battle-heart-float {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.8);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(0) scale(1.08);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-24px) scale(1);
+  }
+}
+
+@keyframes ppg-game-battle-fever-aura {
+  from {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes ppg-game-battle-final-blow {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (min-width: 720px) {
+  .ppg-game-battle-vs {
+    display: inline;
+  }
+}
+
+@media (max-width: 640px) {
+  .ppg-game-boss-preview {
+    gap: var(--ppg-space-1);
+    padding: 4px var(--ppg-space-2);
+  }
+
+  .ppg-game-boss-preview-enemy {
+    width: 30px;
+    height: 30px;
+  }
+
+  .ppg-game-boss-preview-title {
+    font-size: 0.76rem;
+  }
+
+  .ppg-game-boss-preview-taunt {
+    font-size: 0.7rem;
+    line-height: 1.35;
+  }
+
+  .ppg-game-battle {
+    gap: var(--ppg-space-1);
+    padding: var(--ppg-space-1) var(--ppg-space-2);
+  }
+
+  .ppg-game-battle-stage {
+    min-height: 78px;
+    gap: var(--ppg-space-1) var(--ppg-space-2);
+    padding: 2px 0;
+  }
+
+  .ppg-game-battle-hero-name,
+  .ppg-game-battle-enemy-name {
+    font-size: 0.74rem;
+  }
+
+  .ppg-game-battle-level {
+    min-height: 18px;
+    padding: 0 4px;
+    font-size: 0.6rem;
+  }
+
+  .ppg-game-battle-hero-row {
+    gap: var(--ppg-space-1);
+  }
+
+  .ppg-game-battle-hero-wrap {
+    width: 44px;
+  }
+
+  .ppg-game-battle-heart-icon {
+    width: 15px;
+    height: 15px;
+  }
+
+  .ppg-game-battle .ppg-game-enemy {
+    width: 44px;
+    height: 44px;
+  }
+
+  .ppg-game-battle-hp-row {
+    max-width: 100%;
+  }
+
+  .ppg-game-battle-hp {
+    height: 9px;
+  }
+
+  .ppg-game-battle-hp-text {
+    font-size: 0.66rem;
+  }
+
+  .ppg-game-battle-float {
+    top: 24%;
+    font-size: 0.74rem;
+    padding: 1px 6px;
+  }
+
+  .ppg-game-battle-float--critical {
+    font-size: 0.86rem;
+  }
+
+  .ppg-game-battle-float--heart {
+    font-size: 0.7rem;
+  }
+
+  .ppg-game-battle-projectile {
+    width: 14px;
+    height: 10px;
+  }
+
+  .ppg-game-battle-impact {
+    width: 24px;
+    height: 24px;
+  }
+
+  .ppg-game-battle--result .ppg-game-battle-stage {
+    min-height: 82px;
+  }
+
+  .ppg-game-battle-final-blow {
+    font-size: 0.62rem;
+  }
+
+  .ppg-game-battle-banner {
+    padding: var(--ppg-space-1) var(--ppg-space-2);
+  }
+
+  .ppg-game-battle-banner-title {
+    font-size: 0.9rem;
+  }
+
+  .ppg-game-battle-banner-body {
+    font-size: 0.8rem;
+  }
+}
+
 /* Forced colors: never opt containers out of system colours. Map each
  * interactive surface and descendant explicitly so Windows High Contrast light
  * and dark themes keep text readable: controls use ButtonFace/ButtonText,
@@ -7000,6 +8081,91 @@
   .ppg-game-ready {
     display: none;
   }
+
+  .ppg-game-battle,
+  .ppg-game-boss-preview,
+  .ppg-game-battle-float,
+  .ppg-game-battle-banner {
+    background-color: ButtonFace;
+    border-color: ButtonText;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .ppg-game-battle-hero-name,
+  .ppg-game-battle-enemy-name,
+  .ppg-game-battle-level,
+  .ppg-game-battle-hp-text,
+  .ppg-game-battle-banner-title,
+  .ppg-game-battle-banner-body,
+  .ppg-game-battle-final-blow,
+  .ppg-game-boss-preview-title,
+  .ppg-game-boss-preview-kicker,
+  .ppg-game-boss-preview-name,
+  .ppg-game-boss-preview-taunt,
+  .ppg-game-battle-float--damage,
+  .ppg-game-battle-float--critical,
+  .ppg-game-battle-float--heart {
+    color: CanvasText;
+    text-shadow: none;
+  }
+
+  .ppg-game-battle-hp {
+    background-color: Canvas;
+    border-color: CanvasText;
+  }
+
+  .ppg-game-battle-hp-fill {
+    background-color: Highlight;
+  }
+
+  .ppg-game-enemy-part-body,
+  .ppg-game-enemy-part-alt {
+    fill: ButtonText;
+  }
+
+  .ppg-game-enemy-part-eye {
+    fill: Canvas;
+  }
+
+  .ppg-game-enemy-part-pupil,
+  .ppg-game-enemy-part-dark {
+    fill: CanvasText;
+  }
+
+  .ppg-game-enemy-part-glow {
+    fill: Highlight;
+  }
+
+  .ppg-game-enemy--hit::before {
+    border-color: Highlight;
+  }
+
+  .ppg-game-battle-heart--on {
+    color: Highlight;
+  }
+
+  .ppg-game-battle-heart--off {
+    color: CanvasText;
+  }
+
+  .ppg-game-battle-banner[data-ppg-battle-banner='victory'],
+  .ppg-game-battle-banner[data-ppg-battle-banner='defeat'] {
+    border-color: ButtonText;
+  }
+
+  .ppg-game-boss-preview {
+    background-image: none;
+  }
+
+  .ppg-game-battle-projectile,
+  .ppg-game-battle-impact,
+  .ppg-game-battle-float,
+  .ppg-game-enemy--hit::before,
+  .ppg-game-battle[data-ppg-battle-fever='true'] .ppg-game-battle-hero-wrap::before,
+  .ppg-game-battle[data-ppg-battle-final-blow='true'] .ppg-game-battle-stage::after {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -7092,6 +8258,32 @@
   .ppg-game-fever-particles,
   .ppg-game-ready {
     display: none;
+  }
+
+  .ppg-game-enemy .ppg-game-enemy-svg,
+  .ppg-game-enemy--hit::before,
+  .ppg-game-battle-hero-img,
+  .ppg-game-battle-fighter,
+  .ppg-game-battle-projectile,
+  .ppg-game-battle-impact,
+  .ppg-game-battle[data-ppg-battle-fever='true'] .ppg-game-battle-hero-wrap::before,
+  .ppg-game-battle[data-ppg-battle-final-blow='true'] .ppg-game-battle-stage::after,
+  .ppg-game-battle-final-blow,
+  .ppg-game-boss-preview .ppg-game-enemy-svg {
+    animation: none;
+  }
+
+  .ppg-game-enemy--hit::before,
+  .ppg-game-battle-projectile,
+  .ppg-game-battle-impact,
+  .ppg-game-battle-float,
+  .ppg-game-battle[data-ppg-battle-fever='true'] .ppg-game-battle-hero-wrap::before,
+  .ppg-game-battle[data-ppg-battle-final-blow='true'] .ppg-game-battle-stage::after {
+    display: none;
+  }
+
+  .ppg-game-battle-hp-fill {
+    transition: none;
   }
 }
 
@@ -7251,5 +8443,39 @@
   .ppg-game-round[data-ppg-game-fx='correct'] {
     animation: none;
     transform: none;
+  }
+
+  .ppg-game-battle-projectile,
+  .ppg-game-battle-impact,
+  .ppg-game-battle-float,
+  .ppg-game-battle-final-blow {
+    display: none;
+  }
+
+  .ppg-game-battle,
+  .ppg-game-battle-banner,
+  .ppg-game-boss-preview {
+    box-shadow: none;
+  }
+
+  .ppg-game-boss-preview {
+    background-color: var(--ppg-bg-surface);
+    border-color: var(--ppg-line);
+    color: var(--ppg-fg-heading);
+  }
+
+  .ppg-game-boss-preview-title,
+  .ppg-game-boss-preview-kicker,
+  .ppg-game-boss-preview-name,
+  .ppg-game-boss-preview-taunt {
+    color: var(--ppg-fg-heading);
+  }
+
+  .ppg-game-enemy .ppg-game-enemy-svg,
+  .ppg-game-battle-hero-img,
+  .ppg-game-battle-fighter,
+  .ppg-game-battle[data-ppg-battle-final-blow='true'] .ppg-game-battle-stage::after,
+  .ppg-game-battle[data-ppg-battle-fever='true'] .ppg-game-battle-hero-wrap::before {
+    animation: none;
   }
 }

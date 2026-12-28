@@ -255,6 +255,10 @@ describe('useGameSound', () => {
       'hurt',
       'fever',
       'hurry',
+      'attack',
+      'hit',
+      'enemyAttack',
+      'defeat',
     ]
     // Missing AudioContext: silent no-op.
     const silent = renderHook(() => useGameSound())
@@ -323,6 +327,42 @@ describe('useGameSound', () => {
       result.current.play('hurt')
       result.current.play('fever')
       result.current.play('hurry')
+    })
+    expect(context().oscillators.length).toBe(mutedCount)
+  })
+
+  test('battle cues schedule distinct attack, hit, enemyAttack and defeat tones and respect mute', () => {
+    installAudioContext()
+    const { result } = renderHook(() => useGameSound())
+    const context = () => FakeAudioContext.instances[0]
+    const playAndCapture = (name: GameSoundName) => {
+      const before = context() ? context().oscillators.length : 0
+      act(() => {
+        result.current.play(name)
+      })
+      return context().oscillators.slice(before)
+    }
+
+    const attack = playAndCapture('attack')
+    expect(attack.length).toBe(3)
+    expect(attack[attack.length - 1].frequency.value).toBe(783.99)
+    const hit = playAndCapture('hit')
+    expect(hit.length).toBe(2)
+    expect(hit[hit.length - 1].frequency.value).toBe(98)
+    const enemyAttack = playAndCapture('enemyAttack')
+    expect(enemyAttack.length).toBe(2)
+    expect(enemyAttack[enemyAttack.length - 1].frequency.value).toBe(164.81)
+    const defeat = playAndCapture('defeat')
+    expect(defeat.length).toBe(3)
+    expect(defeat[defeat.length - 1].frequency.value).toBe(146.83)
+
+    act(() => result.current.toggleMute())
+    const mutedCount = context().oscillators.length
+    act(() => {
+      result.current.play('attack')
+      result.current.play('hit')
+      result.current.play('enemyAttack')
+      result.current.play('defeat')
     })
     expect(context().oscillators.length).toBe(mutedCount)
   })
