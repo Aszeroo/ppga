@@ -245,12 +245,16 @@ test('the /arcade page is a dynamic server page with gate redirects, staff/empty
   expect(page).not.toMatch(/\.detail\b/)
 })
 
-test('game pages offer the back-to-Arcade link in GamePlayer intro and result actions', () => {
+test('game pages offer the back-to-Arcade link in GamePlayer intro and result actions (preview returns to /admin/arcade)', () => {
   const player = read('components/games/GamePlayer.tsx')
   const backArcade = player.match(/data-ppg-game-back-arcade="true"/g) ?? []
   expect(backArcade).toHaveLength(2)
-  expect(player).toContain('href="/arcade"')
+  expect(player).toContain("'/arcade'")
   expect(player).toContain("t('backToArcade')")
+  expect(player).toContain("previewBackHref")
+  expect(player).toContain("'/admin/arcade'")
+  expect(player).toContain("t('previewBackLink')")
+  expect(player).toContain('data-ppg-game-preview="true"')
 })
 
 test('new Thai arcade lobby copy and metadata exist and the retired dashboard copy is gone', () => {

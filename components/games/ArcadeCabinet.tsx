@@ -1,4 +1,4 @@
-import { Link } from '../../lib/i18n/routing'
+import { Link, type AppHref } from '../../lib/i18n/routing'
 import { Icon, type IconName } from '../Icon'
 import { gameThemeFor, type GameTheme } from './gameIdentity'
 
@@ -42,6 +42,15 @@ export interface ArcadeCabinetCopy {
 }
 
 export type ArcadeCabinetVariant = 'full' | 'compact'
+
+/** Optional admin-preview badge (draft/published) and preview link hooks. */
+export interface ArcadeCabinetPreviewBadge {
+  state: 'draft' | 'published'
+  /** Visible badge text (DRAFT / PUBLISHED). */
+  label: string
+  /** Translated accessible description of the state. */
+  ariaLabel?: string
+}
 
 const TEMPLATE_ICONS: Record<string, IconName> = {
   slide_clinic: 'palette',
@@ -90,11 +99,17 @@ export function ArcadeCabinet({
   machineNumber = 1,
   variant = 'full',
   copy,
+  playHref,
+  previewBadge,
 }: {
   game: ArcadeCabinetGame
   machineNumber?: number
   variant?: ArcadeCabinetVariant
   copy: ArcadeCabinetCopy
+  /** Optional custom play target (admin preview links to the preview player). */
+  playHref?: AppHref
+  /** Admin preview only: adds the publication badge + preview data attributes. */
+  previewBadge?: ArcadeCabinetPreviewBadge
 }) {
   const { attempts, played, score, stars, cleared } = readCabinetStats(game)
   const machine = String(Math.max(1, Math.trunc(machineNumber))).padStart(2, '0')
@@ -112,6 +127,11 @@ export function ArcadeCabinet({
     chapterKey: game.chapter_key,
   })
   const themeLabel = copy.themeLabels?.[theme]
+  const href: AppHref =
+    playHref ?? {
+      pathname: '/course/[moduleKey]/game' as const,
+      params: { moduleKey: game.chapter_key },
+    }
 
   return (
     <article
@@ -122,6 +142,7 @@ export function ArcadeCabinet({
       data-ppg-cabinet-state={state}
       data-ppg-cabinet-template={game.template}
       data-ppg-cabinet-theme={theme}
+      data-ppg-admin-cabinet={previewBadge ? game.game_key : undefined}
       aria-labelledby={titleId}
     >
       <header className="ppg-cabinet-marquee">
@@ -131,6 +152,15 @@ export function ArcadeCabinet({
           {themeLabel ? (
             <p className="ppg-cabinet-theme" data-ppg-cabinet-theme-label={theme}>
               {themeLabel}
+            </p>
+          ) : null}
+          {previewBadge ? (
+            <p
+              className={`ppg-cabinet-publication ppg-cabinet-publication--${previewBadge.state}`}
+              data-ppg-admin-publication={previewBadge.state}
+              aria-label={previewBadge.ariaLabel}
+            >
+              {previewBadge.label}
             </p>
           ) : null}
         </div>
@@ -207,11 +237,9 @@ export function ArcadeCabinet({
           <Link
             className="ppg-cabinet-play"
             data-ppg-game-link={game.game_key}
+            data-ppg-admin-preview-link={previewBadge ? game.game_key : undefined}
             aria-label={playAria}
-            href={{
-              pathname: '/course/[moduleKey]/game' as const,
-              params: { moduleKey: game.chapter_key },
-            }}
+            href={href}
           >
             <span className="ppg-cabinet-play-icon" aria-hidden="true">
               <Icon name="play" size={14} />

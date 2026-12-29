@@ -225,6 +225,37 @@ test('QA: admin paths enforce the DB role before rendering (admin only users/aud
   expect(rewrittenPath(adminUsers)).toBe('/th/admin/users')
 })
 
+test('admin preview paths are admin-only: teacher/learner redirect home, anonymous goes to login, admin renders', async () => {
+  const anon = await middleware(makeRequest('/admin/arcade'))
+  expect(locationPath(anon)).toBe('/login')
+
+  mockState(learnerState({ role: 'teacher', consent: true, submitted: true }))
+  const teacher = await middleware(
+    makeRequest('/admin/arcade', { ppga_session: sessionToken('teacher') }),
+  )
+  expect(locationPath(teacher)).toBe('/')
+
+  mockState(learnerState({ role: 'learner', consent: true, submitted: true }))
+  const learner = await middleware(
+    makeRequest('/admin/arcade/chapter-04-text-doctor', { ppga_session: sessionToken('learner') }),
+  )
+  expect(locationPath(learner)).toBe('/')
+
+  mockState(learnerState({ role: 'admin', consent: false, submitted: false }))
+  const admin = await middleware(
+    makeRequest('/admin/arcade', { ppga_session: sessionToken('admin') }),
+  )
+  expect(locationPath(admin)).toBeNull()
+  expect(rewrittenPath(admin)).toBe('/th/admin/arcade')
+
+  mockState(learnerState({ role: 'admin', consent: false, submitted: false }))
+  const adminGame = await middleware(
+    makeRequest('/admin/arcade/chapter-04-text-doctor', { ppga_session: sessionToken('admin') }),
+  )
+  expect(locationPath(adminGame)).toBeNull()
+  expect(rewrittenPath(adminGame)).toBe('/th/admin/arcade/chapter-04-text-doctor')
+})
+
 test('ADMIN-06 D3: /health requires a session for anonymous callers and renders for a signed-in learner', async () => {
   const anon = await middleware(makeRequest('/health'))
   expect(locationPath(anon)).toBe('/login')

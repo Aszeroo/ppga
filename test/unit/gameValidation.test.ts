@@ -845,3 +845,84 @@ test('isValidGameAnswer and isGameAnswerComplete cover story_order and hotspot',
   expect(isGameAnswerComplete(hotspot, 'pick=table|pick=pictures')).toBe(false)
   expect(isGameAnswerComplete(hotspot, '')).toBe(false)
 })
+
+test('validateGameStart accepts the admin preview zero-XP shape only in preview mode and keeps learner strict', () => {
+  const previewStart = slideStart({
+    reward: { xp_per_clear: 0, daily_cap: 50, daily_xp: 0, cleared: false },
+  })
+  // Learner mode stays strict: xp_per_clear 0 is still rejected.
+  expect(validateGameStart(previewStart)).toBe('invalid')
+  // Preview mode accepts the neutral zero-XP start (best 0 / attempts 0).
+  expect(validateGameStart(previewStart, { preview: true })).toBe('ok')
+  // Preview mode still requires the exact zero-XP / 50-cap / uncleared shape.
+  for (const [label, reward] of [
+    ['xp_per_clear 10', { xp_per_clear: 10, daily_cap: 50, daily_xp: 0, cleared: false }],
+    ['daily_xp 10', { xp_per_clear: 0, daily_cap: 50, daily_xp: 10, cleared: false }],
+    ['daily_cap 40', { xp_per_clear: 0, daily_cap: 40, daily_xp: 0, cleared: false }],
+    ['cleared true', { xp_per_clear: 0, daily_cap: 50, daily_xp: 0, cleared: true }],
+  ] as const) {
+    expect(validateGameStart(slideStart({ reward }), { preview: true }), label).toBe('invalid')
+  }
+  // Non-zero best without attempts still fails cross-field validation.
+  expect(
+    validateGameStart(
+      slideStart({
+        best: { score: 900, stars: 3 },
+        attempts: 0,
+        reward: { xp_per_clear: 0, daily_cap: 50, daily_xp: 0, cleared: false },
+      }),
+      { preview: true },
+    ),
+  ).toBe('invalid')
+  // Preview starts never carry saved attempts or best stats.
+  expect(
+    validateGameStart(
+      slideStart({
+        best: { score: 900, stars: 3 },
+        attempts: 2,
+        reward: { xp_per_clear: 0, daily_cap: 50, daily_xp: 0, cleared: false },
+      }),
+      { preview: true },
+    ),
+  ).toBe('invalid')
+})
+
+test('isGameSubmitOkPayload accepts the admin preview reward shape and keeps learner rewards strict', () => {
+  const base = validResult()
+  const preview = {
+    ...base,
+    best: { score: base.best.score, stars: base.best.stars, is_personal_best: false },
+    reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'preview' },
+  }
+  expect(isGameSubmitOkPayload(preview)).toBe(true)
+  // A preview round may fail the pass score while still reporting the preview reason.
+  expect(
+    isGameSubmitOkPayload({
+      ...preview,
+      score: 500,
+      stars: 1,
+      accuracy: base.accuracy,
+      passed: false,
+      best: { score: 500, stars: 1, is_personal_best: false },
+    }),
+  ).toBe(true)
+  for (const [label, payload] of [
+    ['preview xp awarded', { ...preview, reward: { ...preview.reward, xp_awarded: 10 } }],
+    ['preview daily_xp non-zero', { ...preview, reward: { ...preview.reward, daily_xp: 10 } }],
+    ['preview daily_cap wrong', { ...preview, reward: { ...preview.reward, daily_cap: 40 } }],
+    ['preview personal best flag', { ...preview, best: { ...preview.best, is_personal_best: true } }],
+    [
+      'preview reason with first_clear xp',
+      { ...preview, reward: { ...preview.reward, xp_awarded: 10 } },
+    ],
+  ] as const) {
+    expect(isGameSubmitOkPayload(payload), label).toBe(false)
+  }
+  // Learner first_clear still requires its 10 XP.
+  expect(
+    isGameSubmitOkPayload({
+      ...base,
+      reward: { xp_awarded: 0, daily_xp: 0, daily_cap: 50, reason: 'first_clear' },
+    }),
+  ).toBe(false)
+})

@@ -475,6 +475,14 @@ test('the games namespace is in the client message subset and carries Thai copy 
     'hotspotDeliveryLabel',
     'hotspotFallbackLabel',
     'arcadeSummaryTotal',
+    'previewBanner',
+    'previewRewardNote',
+    'rewardPreview',
+    'previewHighscoreNote',
+    'previewBackLink',
+    'previewCabinetNotPlayed',
+    'adminPreviewEntry',
+    'adminPreviewEntryNote',
   ]
   // Arcade marquee labels that are intentionally English-only stage signifiers.
   const englishArcade = [
@@ -636,6 +644,9 @@ test('the games namespace is in the client message subset and carries Thai copy 
   expect(hasThai(pages.arcade?.title)).toBe(true)
   expect(hasThai(pages.arcade?.description)).toBe(true)
   expect(pages.arcade?.title).not.toBe(pages.game?.title)
+  expect(hasThai(pages.adminArcade?.title)).toBe(true)
+  expect(hasThai(pages.adminArcade?.description)).toBe(true)
+  expect(pages.adminArcade?.title).not.toBe(pages.arcade?.title)
 })
 
 test('game components are client-safe, token-only and never compute a score; validation is shared', () => {
@@ -749,8 +760,13 @@ test('game components are client-safe, token-only and never compute a score; val
   expect(review).toContain('parseStoryOrderAnswer')
   expect(review).toContain('parseHotspotAnswer')
   const player = read('components/games/GamePlayer.tsx')
-  expect(player).toContain("fetch('/api/games/submit'")
-  expect(player).toContain("fetch('/api/games/check'")
+  expect(player).toContain("fetch(submitEndpoint")
+  expect(player).toContain("fetch(checkEndpoint")
+  expect(player).toContain("'/api/games/submit'")
+  expect(player).toContain("'/api/games/check'")
+  expect(player).toContain("'/api/admin/arcade/submit'")
+  expect(player).toContain("'/api/admin/arcade/check'")
+  expect(player).toContain('if (!isPreview) router.refresh()')
   expect(player).toContain('mode,')
   expect(player).toContain('gameScoreForProgress')
   expect(player).toContain('gameWrongPlaceholderAnswer')

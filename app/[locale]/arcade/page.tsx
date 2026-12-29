@@ -44,6 +44,7 @@ function ArcadeStateSurface({
   backHome,
   backCourse,
   backLabel,
+  adminEntry,
 }: {
   state: 'staff' | 'empty' | 'error'
   title: string
@@ -52,6 +53,7 @@ function ArcadeStateSurface({
   backHome: string
   backCourse: string
   backLabel: string
+  adminEntry?: { label: string; note: string }
 }) {
   return (
     <section
@@ -63,6 +65,19 @@ function ArcadeStateSurface({
         <h1 className="ppg-heading ppg-heading-text">{title}</h1>
       </header>
       <p className="ppg-card-text" role={state === 'error' ? 'alert' : undefined}>{body}</p>
+      {adminEntry ? (
+        <div className="ppg-admin-preview-entry" data-ppg-admin-preview-entry-box="true">
+          <p className="ppg-game-card-note">{adminEntry.note}</p>
+          <Link
+            className="ppg-arcade-enter"
+            data-ppg-admin-preview-entry="true"
+            href="/admin/arcade"
+          >
+            <span>{adminEntry.label}</span>
+            <span aria-hidden="true" className="ppg-arcade-enter-arrow">{'\u2192'}</span>
+          </Link>
+        </div>
+      ) : null}
       <nav className="ppg-arcade-back-links" aria-label={backLabel}>
         {retry ? (
           <Link className="ppg-link" href="/arcade" data-ppg-arcade-retry="true">
@@ -105,6 +120,10 @@ async function ArcadeLobby() {
   if (access === 'home') redirect('/')
   if (access === 'pretest') redirect('/pre-test')
   if (access === 'staff') {
+    const adminEntry =
+      role === 'admin'
+        ? { label: t('adminPreviewEntry'), note: t('adminPreviewEntryNote') }
+        : undefined
     return (
       <ArcadeStateSurface
         state="staff"
@@ -113,6 +132,7 @@ async function ArcadeLobby() {
         backHome={stateCopy.backHome}
         backCourse={stateCopy.backCourse}
         backLabel={stateCopy.backLabel}
+        adminEntry={adminEntry}
       />
     )
   }

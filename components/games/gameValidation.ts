@@ -71,11 +71,12 @@ const SUPPORTED_TEMPLATES = new Set([
   'story_order',
   'hotspot',
 ])
-const REWARD_REASONS: readonly GameRewardReason[] = [
+const REWARD_REASONS: readonly (GameRewardReason | 'preview')[] = [
   'first_clear',
   'replay',
   'daily_cap',
   'not_cleared',
+  'preview',
 ]
 const CHAPTER_KEY_RE = /^chapter-\d{2}$/
 const MAX_REWARD_VALUE = 100000
@@ -217,7 +218,11 @@ export function itemIsPlayable(item: unknown, template: unknown): item is GameIt
  * non-ok status, unsupported template, empty list, or any unplayable/duplicate
  * item rejects the whole game (never a half-playable round). Bounds mirror
  * the server start contract. */
-export function validateGameStart(start: GameStartOk | null | undefined): GameStartValidity {
+export function validateGameStart(
+  start: GameStartOk | null | undefined,
+  options: { preview?: boolean } = {},
+): GameStartValidity {
+  const preview = options.preview === true
   const candidate = start as unknown
   if (!isRecord(candidate) || candidate.status !== 'ok') return 'invalid'
   if (!isRecord(candidate.game)) return 'invalid'
@@ -242,6 +247,8 @@ export function validateGameStart(start: GameStartOk | null | undefined): GameSt
   } else if (best.stars < 1 || best.stars !== gameStarsForScore(best.score)) {
     return 'invalid'
   }
+  // Admin preview starts are stateless: neutral best/attempts only.
+  if (preview && (attempts !== 0 || best.score !== 0 || best.stars !== 0)) return 'invalid'
   const reward = candidate.reward
   if (
     !isIntInRange(reward.xp_per_clear, 0, MAX_REWARD_VALUE) ||
@@ -251,7 +258,18 @@ export function validateGameStart(start: GameStartOk | null | undefined): GameSt
   ) {
     return 'invalid'
   }
-  if (
+  // Admin preview starts carry zero XP and no saved stats; learner starts
+  // keep the full reward contract strict.
+  if (preview) {
+    if (
+      reward.xp_per_clear !== 0 ||
+      reward.daily_cap !== GAME_DAILY_XP_CAP ||
+      reward.daily_xp !== 0 ||
+      reward.cleared !== false
+    ) {
+      return 'invalid'
+    }
+  } else if (
     reward.xp_per_clear !== GAME_XP_PER_CLEAR ||
     reward.daily_cap !== GAME_DAILY_XP_CAP ||
     reward.daily_xp > reward.daily_cap
@@ -352,7 +370,14 @@ export function isGameSubmitOkPayload(value: unknown): value is GameSubmitOk {
   if (reward.daily_cap !== GAME_DAILY_XP_CAP) return false
   if (reward.daily_xp > reward.daily_cap || reward.xp_awarded > reward.daily_xp) return false
   if (typeof reward.reason !== 'string') return false
-  if (!REWARD_REASONS.includes(reward.reason as GameRewardReason)) return false
+  if (!REWARD_REASONS.includes(reward.reason as GameRewardReason | 'preview')) return false
+  if (reward.reason === 'preview') {
+    // Admin preview: no XP and no personal-best claim; pass/fail still follows
+    // the server score like a learner round.
+    if (reward.xp_awarded !== 0 || reward.daily_xp !== 0) return false
+    if (value.best.is_personal_best !== false) return false
+    return true
+  }
   if (reward.reason === 'first_clear') {
     if (reward.xp_awarded !== GAME_XP_PER_CLEAR) return false
   } else if (reward.xp_awarded !== 0) {

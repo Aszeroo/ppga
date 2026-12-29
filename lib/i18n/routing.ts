@@ -47,6 +47,8 @@ export const routing = defineRouting({
     '/leaderboard': '/leaderboard',
     '/admin/publication': '/admin/publication',
     '/admin/export': '/admin/export',
+    '/admin/arcade': '/admin/arcade',
+    '/admin/arcade/[gameKey]': '/admin/arcade/[gameKey]',
   },
 })
 

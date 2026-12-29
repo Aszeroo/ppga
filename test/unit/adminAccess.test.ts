@@ -19,6 +19,10 @@ test('admin-only paths: users, audit, publication (and fail-closed default)', ()
   expect(adminPathRequirement('/admin/users')).toBe('admin')
   expect(adminPathRequirement('/admin/audit')).toBe('admin')
   expect(adminPathRequirement('/admin/publication')).toBe('admin')
+  expect(adminPathRequirement('/admin/arcade')).toBe('admin')
+  expect(adminPathRequirement('/admin/arcade/chapter-04-text-doctor')).toBe('admin')
+  expect(adminPathRequirement('/admin/arcade/')).toBe('admin')
+  expect(adminPathRequirement('/th/admin/arcade')).toBe('admin')
   expect(adminPathRequirement('/admin')).toBe('admin')
   expect(adminPathRequirement('/admin/unknown')).toBe('admin')
   expect(adminPathRequirement('')).toBe('admin')
@@ -61,7 +65,11 @@ test('canAccessAdminPath: the page gate decision matrix', () => {
   expect(canAccessAdminPath('admin', '/admin/publication')).toBe(true)
   expect(canAccessAdminPath('admin', '/admin/export')).toBe(true)
   expect(canAccessAdminPath('admin', '/admin/provisioning')).toBe(true)
+  expect(canAccessAdminPath('admin', '/admin/arcade')).toBe(true)
+  expect(canAccessAdminPath('admin', '/admin/arcade/chapter-04-text-doctor')).toBe(true)
 
+  expect(canAccessAdminPath('teacher', '/admin/arcade')).toBe(false)
+  expect(canAccessAdminPath('teacher', '/admin/arcade/chapter-04-text-doctor')).toBe(false)
   expect(canAccessAdminPath('teacher', '/admin/users')).toBe(false)
   expect(canAccessAdminPath('teacher', '/admin/audit')).toBe(false)
   expect(canAccessAdminPath('teacher', '/admin/publication')).toBe(false)
@@ -69,7 +77,7 @@ test('canAccessAdminPath: the page gate decision matrix', () => {
   expect(canAccessAdminPath('teacher', '/admin/provisioning')).toBe(true)
   expect(canAccessAdminPath('teacher', '/th/admin/export')).toBe(true)
 
-  for (const path of ['/admin/users', '/admin/audit', '/admin/publication', '/admin/export', '/admin/provisioning']) {
+  for (const path of ['/admin/users', '/admin/audit', '/admin/publication', '/admin/export', '/admin/provisioning', '/admin/arcade', '/admin/arcade/chapter-04-text-doctor']) {
     expect(canAccessAdminPath('learner', path)).toBe(false)
     expect(canAccessAdminPath(undefined, path)).toBe(false)
   }

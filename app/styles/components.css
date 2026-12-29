@@ -6242,6 +6242,125 @@
   }
 }
 
+/* Admin-only Learning Arcade preview: lobby banner, cabinet publication badge
+ * and the compact persistent GamePlayer preview bar. Token-only colours;
+ * 44px links; forced-colors and print overrides live in the blocks below. */
+.ppg-admin-arcade {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ppg-space-4);
+  min-width: 0;
+}
+
+.ppg-admin-arcade-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ppg-space-3);
+  min-width: 0;
+  box-sizing: border-box;
+  padding: var(--ppg-space-4);
+  background-color: var(--ppg-yellow-tint);
+  border-width: var(--ppg-border-3);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-2);
+  box-shadow: var(--ppg-shadow-pixel-3);
+}
+
+.ppg-admin-arcade-note {
+  margin: 0;
+  box-sizing: border-box;
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  background-color: var(--ppg-bg-surface);
+  border-width: var(--ppg-border-1);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-1);
+  font-family: var(--font-ppg-body);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--ppg-fg-heading);
+  overflow-wrap: break-word;
+}
+
+.ppg-admin-preview-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ppg-space-2);
+  min-width: 0;
+}
+
+.ppg-admin-preview-entry .ppg-game-card-note {
+  margin: 0;
+}
+
+.ppg-cabinet-publication {
+  margin: var(--ppg-space-1) 0 0;
+  align-self: flex-start;
+  box-sizing: border-box;
+  padding: 2px var(--ppg-space-2);
+  background-color: var(--ppg-yellow-tint);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-radius: var(--ppg-radius-pill);
+  font-family: var(--font-ppg-display), var(--font-ppg-body);
+  font-size: 0.62rem;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  color: var(--ppg-ink);
+}
+
+.ppg-cabinet-publication--published {
+  background-color: var(--ppg-mint-tint);
+}
+
+.ppg-game-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ppg-space-2) var(--ppg-space-3);
+  min-width: 0;
+  box-sizing: border-box;
+  padding: var(--ppg-space-2) var(--ppg-space-3);
+  background-color: var(--ppg-yellow-tint);
+  border-width: var(--ppg-border-2);
+  border-style: solid;
+  border-color: var(--ppg-ink);
+  border-left-width: var(--ppg-border-3);
+  border-radius: var(--ppg-radius-1);
+  font-family: var(--font-ppg-body);
+  color: var(--ppg-fg-heading);
+}
+
+.ppg-game-preview-text {
+  margin: 0;
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 0.86rem;
+  font-weight: 800;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+
+.ppg-game-preview-back {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 480px) {
+  .ppg-admin-arcade-banner {
+    padding: var(--ppg-space-3);
+  }
+
+  .ppg-admin-arcade-note {
+    padding: var(--ppg-space-2);
+  }
+}
+
 /* Phase 3 Arcade Rush: arcade marquee intro, per-mission timer ring, Combo
  * Fever, screen feedback, READY/GO slam and per-template themed screens.
  * Token-only colours; 44px targets; layout holds 320-1440. Reduced-motion,
@@ -9825,5 +9944,33 @@
 
   .ppg-game-intro[data-ppg-game-theme] .ppg-game-marquee {
     background-image: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .ppg-admin-arcade-banner,
+  .ppg-admin-arcade-note,
+  .ppg-cabinet-publication,
+  .ppg-game-preview-bar {
+    background-color: Canvas;
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .ppg-cabinet-publication--published {
+    border-color: Highlight;
+  }
+}
+
+@media print {
+  .ppg-admin-arcade-banner,
+  .ppg-admin-arcade-note,
+  .ppg-cabinet-publication,
+  .ppg-game-preview-bar {
+    background-color: var(--ppg-bg-surface);
+    background-image: none;
+    border-color: var(--ppg-line);
+    color: var(--ppg-fg-heading);
+    box-shadow: none;
   }
 }

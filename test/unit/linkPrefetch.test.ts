@@ -18,6 +18,8 @@ test('routing Link defaults prefetch to false while keeping the pathname table',
   expect(routing).toContain("'/course': '/course'")
   expect(routing).toContain("'/gallery': '/gallery'")
   expect(routing).toContain("'/teacher/students': '/teacher/students'")
+  expect(routing).toContain("'/admin/arcade': '/admin/arcade'")
+  expect(routing).toContain("'/admin/arcade/[gameKey]': '/admin/arcade/[gameKey]'")
   expect(routing).toContain('export const { usePathname, useRouter } = navigation')
   expect(routing).toContain("export type AppHref = Parameters<typeof Link>[0]['href']")
 })

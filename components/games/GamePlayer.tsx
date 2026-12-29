@@ -14,7 +14,7 @@ import { useRouter } from 'next/navigation'
 
 import { useTranslations } from 'next-intl'
 
-import { Link } from '../../lib/i18n/routing'
+import { Link, type AppHref } from '../../lib/i18n/routing'
 import {
   gameAnswerSyntaxValid,
   gameGradeForScore,
@@ -432,6 +432,7 @@ function rewardCopyKey(reason: string): string {
   if (reason === 'first_clear') return 'rewardFirstClear'
   if (reason === 'replay') return 'rewardReplay'
   if (reason === 'daily_cap') return 'rewardDailyCap'
+  if (reason === 'preview') return 'rewardPreview'
   return 'rewardNotCleared'
 }
 
@@ -544,6 +545,9 @@ export interface GamePlayerProps {
   start: GameStartOk
   /** Chapter route the back link targets (defaults to the game's chapter). */
   chapterKey?: string
+  /** Admin preview mode: checks/submits ride `/api/admin/arcade/*`, links
+   * return to the preview lobby, and learner XP/high-score claims are hidden. */
+  preview?: { backHref?: string }
 }
 
 /** Identity-keyed wrapper: a different game_key remounts the player, resetting
@@ -555,12 +559,16 @@ export function GamePlayer(props: GamePlayerProps) {
   return <GamePlayerInner key={key} {...props} />
 }
 
-function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
+function GamePlayerInner({ start, chapterKey, preview }: GamePlayerProps) {
   const t = useTranslations('games')
   const tRaw = t as unknown as (key: string, values?: Record<string, string | number>) => string
   const router = useRouter()
+  const isPreview = Boolean(preview)
+  const previewBackHref = preview?.backHref ?? '/admin/arcade'
+  const checkEndpoint = isPreview ? '/api/admin/arcade/check' : '/api/games/check'
+  const submitEndpoint = isPreview ? '/api/admin/arcade/submit' : '/api/games/submit'
   const game = (start?.game ?? {}) as GameStartOk['game']
-  const validation = validateGameStart(start)
+  const validation = validateGameStart(start, { preview: isPreview })
   const safeItems = Array.isArray(start?.items) ? start.items : []
   const orderedItems: GameItem[] =
     validation === 'ok'
@@ -956,7 +964,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     }
     if (controller) requestInit.signal = controller.signal
     try {
-      const response = await fetch('/api/games/submit', requestInit)
+      const response = await fetch(submitEndpoint, requestInit)
       if (!mountedRef.current || runId !== runIdRef.current) return
       const payload: unknown = await response.json().catch(() => null)
       if (!mountedRef.current || runId !== runIdRef.current) return
@@ -964,7 +972,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
         if (isGameSubmitOkPayload(payload) && gameFeedbackCoversItems(payload.feedback, orderedItems)) {
           setSubmittedAnswers({ ...finalAnswers })
           setResult(payload)
-          setAttemptsCount((count) => count + 1)
+          if (!isPreview) setAttemptsCount((count) => count + 1)
           setError(null)
           setReplayMode(mode)
           clearBattleTimer()
@@ -972,7 +980,8 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
           updatePhase('result')
           // Refresh the Server Component Shell HUD so XP/reward totals update
           // without remounting this player; client round/result state stays.
-          router.refresh()
+          // Preview submits write no XP/attempts, so the Shell HUD stays put.
+          if (!isPreview) router.refresh()
           setLiveText(
             `${tRaw('resultLive', { score: payload.score, stars: payload.stars })} ${tRaw(
               payload.passed ? 'battleLiveEnemyDefeated' : 'battleLiveDefeat',
@@ -1461,7 +1470,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     }
     if (controller) requestInit.signal = controller.signal
     try {
-      const response = await fetch('/api/games/check', requestInit)
+      const response = await fetch(checkEndpoint, requestInit)
       if (!isCurrent()) return
       const payload: unknown = await response.json().catch(() => null)
       if (!isCurrent()) return
@@ -1572,6 +1581,19 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
     </>
   )
 
+  const previewNotice = isPreview ? (
+    <div className="ppg-game-preview-bar" data-ppg-game-preview="true" role="note">
+      <p className="ppg-game-preview-text">{t('previewBanner')}</p>
+      <Link
+        className="ppg-link ppg-game-preview-back"
+        data-ppg-game-preview-back="true"
+        href={previewBackHref as AppHref}
+      >
+        {t('previewBackLink')}
+      </Link>
+    </div>
+  ) : null
+
   if (validation !== 'ok' || !currentItem) {
     const messageKey =
       validation === 'unsupported'
@@ -1589,6 +1611,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
         data-ppg-game-template={game.template}
       >
         {header}
+        {previewNotice}
         <p
           className="ppg-state-line"
           role="alert"
@@ -1842,7 +1865,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
         </p>
         <p className="ppg-card-text" data-ppg-game-best="true">
           {t('bestLabel')}: {data.best.score} / 1000
-          {data.best.is_personal_best ? (
+          {!isPreview && data.best.is_personal_best ? (
             <>
               {' '}
               <strong className="ppg-game-new-best" data-ppg-game-new-best="true">
@@ -1851,12 +1874,20 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
             </>
           ) : null}
         </p>
-        <p className="ppg-card-text" data-ppg-game-attempts="true">
-          {tRaw('attemptsLabel', { count: attemptsCount })}
-        </p>
+        {!isPreview ? (
+          <p className="ppg-card-text" data-ppg-game-attempts="true">
+            {tRaw('attemptsLabel', { count: attemptsCount })}
+          </p>
+        ) : null}
         <div className="ppg-game-reward" data-ppg-game-reward={data.reward.reason}>
-          <p>{tRaw(rewardKey, { xp: data.reward.xp_awarded, cap: data.reward.daily_cap })}</p>
-          <p>{tRaw('dailyProgress', { daily: data.reward.daily_xp, cap: data.reward.daily_cap })}</p>
+          {isPreview ? (
+            <p data-ppg-game-preview-reward="true">{t('rewardPreview')}</p>
+          ) : (
+            <>
+              <p>{tRaw(rewardKey, { xp: data.reward.xp_awarded, cap: data.reward.daily_cap })}</p>
+              <p>{tRaw('dailyProgress', { daily: data.reward.daily_xp, cap: data.reward.daily_cap })}</p>
+            </>
+          )}
         </div>
         <p className="ppg-game-practice">{t('practiceNote')}</p>
         <p
@@ -1896,8 +1927,12 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
               {t('backToChapter')}
             </Link>
           ) : null}
-          <Link className="ppg-link" data-ppg-game-back-arcade="true" href="/arcade">
-            {t('backToArcade')}
+          <Link
+            className="ppg-link"
+            data-ppg-game-back-arcade="true"
+            href={(isPreview ? previewBackHref : '/arcade') as AppHref}
+          >
+            {isPreview ? t('previewBackLink') : t('backToArcade')}
           </Link>
         </div>
         <h3 className="ppg-list-title">{t('reviewHeading')}</h3>
@@ -1997,6 +2032,7 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
       data-ppg-game-auto-finish={autoFinish ?? undefined}
     >
       {header}
+      {previewNotice}
       {phase === 'intro' && (
         <section
           className="ppg-game-intro"
@@ -2047,7 +2083,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
               <div className="ppg-game-highscore" data-ppg-game-highscore="true">
                 <p className="ppg-game-highscore-label">{t('highScoreTag')}</p>
                 <div className="ppg-game-stats">
-                  {start.attempts > 0 ? (
+                  {isPreview ? (
+                    <p data-ppg-game-preview-highscore="true">{t('previewHighscoreNote')}</p>
+                  ) : start.attempts > 0 ? (
                     <>
                       <p>
                         {t('bestLabel')}: <strong>{start.best.score} / 1000</strong>
@@ -2096,8 +2134,12 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
               {t('start')}
             </button>
             <span className="ppg-game-start-hint">{t('startHint')}</span>
-            <Link className="ppg-link" data-ppg-game-back-arcade="true" href="/arcade">
-              {t('backToArcade')}
+            <Link
+              className="ppg-link"
+              data-ppg-game-back-arcade="true"
+              href={(isPreview ? previewBackHref : '/arcade') as AppHref}
+            >
+              {isPreview ? t('previewBackLink') : t('backToArcade')}
             </Link>
           </div>
           <p className="ppg-card-text ppg-game-practice ppg-game-intro-practice" data-ppg-game-practice-note="true">
@@ -2127,13 +2169,25 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
                   {t('ruleFever')}
                 </li>
               </ul>
-              <p className="ppg-game-reward" data-ppg-game-reward-note="true">
-                {tRaw('rewardNote', { xp: start.reward.xp_per_clear, cap: start.reward.daily_cap })}
-              </p>
-              <p className="ppg-card-text">
-                {tRaw('dailyProgress', { daily: start.reward.daily_xp, cap: start.reward.daily_cap })}
-              </p>
-              {start.reward.cleared ? <p className="ppg-card-text">{t('alreadyCleared')}</p> : null}
+              {isPreview ? (
+                <p
+                  className="ppg-game-reward"
+                  data-ppg-game-reward-note="true"
+                  data-ppg-game-preview-reward="true"
+                >
+                  {t('previewRewardNote')}
+                </p>
+              ) : (
+                <>
+                  <p className="ppg-game-reward" data-ppg-game-reward-note="true">
+                    {tRaw('rewardNote', { xp: start.reward.xp_per_clear, cap: start.reward.daily_cap })}
+                  </p>
+                  <p className="ppg-card-text">
+                    {tRaw('dailyProgress', { daily: start.reward.daily_xp, cap: start.reward.daily_cap })}
+                  </p>
+                  {start.reward.cleared ? <p className="ppg-card-text">{t('alreadyCleared')}</p> : null}
+                </>
+              )}
             </div>
           </details>
         </section>
@@ -2255,7 +2309,9 @@ function GamePlayerInner({ start, chapterKey }: GamePlayerProps) {
               >
                 <p>
                   {tRaw(
-                    `${error.scope === 'check' ? 'checkErrors' : 'errors'}.${error.code}`,
+                    isPreview
+                      ? `previewErrors.${error.code}`
+                      : `${error.scope === 'check' ? 'checkErrors' : 'errors'}.${error.code}`,
                   )}
                 </p>
                 <button

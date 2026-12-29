@@ -230,3 +230,49 @@ test('full publication lobby shows all nine cabinets and computes the dynamic su
   expect(container.textContent).not.toContain('9 \u0e1a\u0e17')
   expect(container.textContent).not.toContain('\u0e17\u0e31\u0e49\u0e07 9')
 })
+
+async function renderStaffSurface(role: 'admin' | 'teacher') {
+  mocks.readOwnProfile.mockResolvedValue({
+    status: 'ok',
+    row: { id: 'u1', student_id: 'staff01', full_name: 'Staff', role, locale: 'th' },
+  })
+  const pageElement = (await ArcadePage()) as unknown as {
+    type: (props: unknown) => Promise<unknown>
+    props: unknown
+  }
+  const content = (await pageElement.type(pageElement.props)) as ReactNode
+  return render(
+    <NextIntlClientProvider locale="th" messages={thMessages}>
+      {content}
+    </NextIntlClientProvider>,
+  )
+}
+
+test('admin staff surface shows the admin-only preview entry linking to /admin/arcade', async () => {
+  const { container } = await renderStaffSurface('admin')
+  expect(container.querySelector('[data-ppg-arcade="staff"]')).toBeTruthy()
+  const entry = container.querySelector('[data-ppg-admin-preview-entry="true"]')
+  expect(entry).toBeTruthy()
+  expect(entry?.getAttribute('href')).toBe('/admin/arcade')
+  expect(entry?.textContent).toContain(g.adminPreviewEntry)
+  expect(container.querySelector('[data-ppg-admin-preview-entry-box="true"]')?.textContent).toContain(
+    g.adminPreviewEntryNote,
+  )
+  expect(mocks.listPublishedGames).not.toHaveBeenCalled()
+})
+
+test('teacher staff surface never shows the admin preview entry', async () => {
+  const { container } = await renderStaffSurface('teacher')
+  expect(container.querySelector('[data-ppg-arcade="staff"]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-admin-preview-entry="true"]')).toBeNull()
+  expect(container.querySelector('[data-ppg-admin-preview-entry-box="true"]')).toBeNull()
+  expect(container.textContent).not.toContain(g.adminPreviewEntry)
+  expect(mocks.listPublishedGames).not.toHaveBeenCalled()
+})
+
+test('learner arcade lobby is unaffected and carries no admin preview entry', async () => {
+  const { container } = await renderLobby(threeGames)
+  expect(container.querySelector('[data-ppg-arcade="lobby"]')).toBeTruthy()
+  expect(container.querySelector('[data-ppg-admin-preview-entry="true"]')).toBeNull()
+  expect(container.textContent).not.toContain(g.adminPreviewEntry)
+})

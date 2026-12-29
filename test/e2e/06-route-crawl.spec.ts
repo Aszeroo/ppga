@@ -33,6 +33,7 @@ const PROTECTED_ROUTES = [
   '/arcade',
   '/admin/publication',
   '/admin/export',
+  '/admin/arcade',
   '/content',
   '/teacher/progress',
   '/teacher/students',
@@ -451,6 +452,10 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
     await expect(page.locator('#admin_consent_target_id')).toHaveCount(0)
     await expect(page.locator('[data-ppg-hub]').first()).toBeVisible()
 
+    await page.goto('/admin/arcade')
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.locator('[data-ppg-admin-cabinet]')).toHaveCount(0)
+
     await page.goto('/teacher/attendance')
     await expect(page).toHaveURL(/\/teacher\/attendance$/)
     await expect(page.locator('main').first()).toContainText(t(['attendance', 'states', 'denied']))
@@ -524,7 +529,7 @@ test.describe('TEST-01 teacher crawl + role doors', () => {
     ]
     for (const route of routes) await expectCrawlPage(page, route)
 
-    for (const adminOnly of ['/admin/users', '/admin/audit', '/admin/publication']) {
+    for (const adminOnly of ['/admin/users', '/admin/audit', '/admin/publication', '/admin/arcade']) {
       await page.goto(adminOnly)
       await expect(page, `${adminOnly} falls back home`).toHaveURL(/\/$/)
       await expect(page.locator('[data-ppg-staff-role="teacher"]')).toBeVisible()
@@ -556,6 +561,12 @@ test.describe('TEST-01 admin crawl + role doors', () => {
       { path: '/admin/export', titleKey: 'adminExport', allowRetiredTerms: true },
       { path: '/admin/provisioning', titleKey: 'adminProvisioning', allowRetiredTerms: true },
       {
+        path: '/admin/arcade',
+        titleKey: 'adminArcade',
+        snippet: ['admin', 'arcadePreview', 'title'],
+        allowRetiredTerms: true,
+      },
+      {
         path: '/teacher/attendance',
         titleKey: 'teacherAttendance',
         snippet: ['attendance', 'title'],
@@ -577,6 +588,12 @@ test.describe('TEST-01 admin crawl + role doors', () => {
     await expect(page).toHaveURL(/\/admin\/users$/)
     await expect(page.locator('main').first()).toContainText(t(['admin', 'users', 'title']))
     await expect(page.locator('#admin_consent_target_id')).toBeVisible()
+
+    await page.goto('/arcade')
+    await expect(page.locator('[data-ppg-admin-preview-entry="true"]')).toBeVisible()
+    await page.locator('[data-ppg-admin-preview-entry="true"]').click()
+    await expect(page).toHaveURL(/\/admin\/arcade$/)
+    await expect(page.locator('[data-ppg-admin-arcade="ready"]')).toBeVisible()
 
     await page.goto('/teacher/attendance')
     await expect(page).toHaveURL(/\/teacher\/attendance$/)
