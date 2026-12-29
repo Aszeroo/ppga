@@ -18,6 +18,8 @@ import {
   hasGameAnswerControlChars,
   isGameCheckOkPayload,
   isGameKey,
+  type GameAdminCatalogRow,
+  type GameAdminPublicationState,
   type GameCheckError,
   type GameCheckFailureStatus,
   type GameCheckResult,
@@ -33,14 +35,21 @@ import {
 } from '../games'
 
 /**
- * Learning Arcade server helpers (GAME-02 backend).
+ * Learning Arcade server helpers (GAME-02 backend + admin preview).
  *
- * Both calls run on the request's own user JWT through the session client
- * (never service_role). The security-definer RPCs re-check the active learner
- * role, the consent/Pre-Test gate, publication state, answer formats and
- * scoring; these helpers only guard the transport shape and map stable
+ * Both learner calls run on the request's own user JWT through the session
+ * client (never service_role). The security-definer RPCs re-check the active
+ * learner role, the consent/Pre-Test gate, publication state, answer formats
+ * and scoring; these helpers only guard the transport shape and map stable
  * tokens. Answer values reject control characters before reaching PostgREST.
  * Upstream errors are logged server-side and never returned raw.
+ *
+ * The `admin*` helpers call the admin-only preview RPCs (`ppg_game_admin_*`)
+ * on the same session client. Those RPCs allow draft/published games without
+ * the learner gate or chapter availability and never write attempts/XP; the
+ * helpers validate the preview shapes (`xp_per_clear: 0`, neutral best/
+ * attempts, reward reason `preview`) strictly so learner reward validation
+ * stays unchanged.
  */
 
 type OwnedSessionClient = NonNullable<Awaited<ReturnType<typeof createSupaSessionClient>>>
@@ -91,7 +100,8 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 const TEMPLATE_SET = new Set<string>(GAME_TEMPLATES)
-const REWARD_REASONS = new Set<string>(['first_clear', 'replay', 'daily_cap', 'not_cleared'])
+const REWARD_REASONS = new Set<string>(['first_clear', 'replay', 'daily_cap', 'not_cleared', 'preview'])
+const ADMIN_PUBLICATION_STATES = new Set<string>(['draft', 'published'])
 const CHAPTER_KEY_RE = /^chapter-\d{2}$/
 const MAX_REWARD_VALUE = 100000
 // The RPC stores `round(accuracy, 4)`; exact ratios can differ from the
@@ -108,7 +118,16 @@ function isValidPayloadForTemplate(template: string, payload: unknown): boolean 
   return false
 }
 
-function isStartOk(value: unknown, expectedGameKey?: string): value is GameStartOk {
+interface StartValidationOptions {
+  /** Admin preview start: neutral progress and reward xp_per_clear 0. */
+  preview?: boolean
+}
+
+function isStartOk(
+  value: unknown,
+  expectedGameKey?: string,
+  options: StartValidationOptions = {},
+): value is GameStartOk {
   if (!isRecord(value) || value.status !== 'ok') return false
   if (!isRecord(value.game)) return false
   const { game } = value
@@ -122,6 +141,9 @@ function isStartOk(value: unknown, expectedGameKey?: string): value is GameStart
   const orderIndexes = new Set<number>()
   for (const item of value.items) {
     if (!isRecord(item)) return false
+    // The start payload is client-safe: reject any accidental answer/explanation
+    // leak on an item before it reaches the UI.
+    if ('check_answer_key' in item || 'explanation_th' in item) return false
     if (!isIntInRange(item.order_index, 1, GAME_MAX_ANSWER_KEYS)) return false
     if (orderIndexes.has(item.order_index)) return false
     orderIndexes.add(item.order_index)
@@ -147,7 +169,18 @@ function isStartOk(value: unknown, expectedGameKey?: string): value is GameStart
     typeof value.reward.cleared !== 'boolean'
   )
     return false
-  if (
+  if (options.preview) {
+    // Admin preview is stateless: no attempts/best, no XP, not cleared.
+    if (value.attempts !== 0) return false
+    if (
+      value.reward.xp_per_clear !== 0 ||
+      value.reward.daily_cap !== GAME_DAILY_XP_CAP ||
+      value.reward.daily_xp !== 0 ||
+      value.reward.cleared !== false
+    ) {
+      return false
+    }
+  } else if (
     value.reward.xp_per_clear !== GAME_XP_PER_CLEAR ||
     value.reward.daily_cap !== GAME_DAILY_XP_CAP ||
     value.reward.daily_xp > value.reward.daily_cap
@@ -167,7 +200,17 @@ function isFeedbackEntry(value: unknown): boolean {
   )
 }
 
-function isSubmitOk(value: unknown): value is GameSubmitOk {
+interface SubmitValidationOptions {
+  /** Admin preview submit: allow the read-only `preview` reward reason. */
+  allowPreview?: boolean
+  /** Admin preview submit: only the `preview` reward reason is valid. */
+  requirePreview?: boolean
+}
+
+function isSubmitOk(
+  value: unknown,
+  options: SubmitValidationOptions = {},
+): value is GameSubmitOk {
   if (!isRecord(value) || value.ok !== true) return false
   if (!isIntInRange(value.score, 0, 1000) || !isFiniteNumber(value.accuracy)) return false
   if (value.accuracy < 0 || value.accuracy > 1) return false
@@ -211,13 +254,21 @@ function isSubmitOk(value: unknown): value is GameSubmitOk {
   if (typeof value.reward.reason !== 'string' || !REWARD_REASONS.has(value.reward.reason))
     return false
   const reason = value.reward.reason as GameRewardReason
+  if (reason === 'preview' && !options.allowPreview) return false
+  if (options.requirePreview && reason !== 'preview') return false
   if (reason === 'first_clear') {
     if (value.reward.xp_awarded !== GAME_XP_PER_CLEAR) return false
+  } else if (reason === 'preview') {
+    // Admin preview never awards XP: zero awarded, zero daily total, cap 50.
+    if (value.reward.xp_awarded !== 0 || value.reward.daily_xp !== 0) return false
   } else if (value.reward.xp_awarded !== 0) {
     return false
   }
   if (reason === 'not_cleared') {
     if (value.passed) return false
+  } else if (reason === 'preview') {
+    // Preview is stateless: `passed` is still derived from the preview score,
+    // but the reward reason does not depend on it.
   } else if (!value.passed) {
     return false
   }
@@ -460,4 +511,216 @@ export async function checkGameItem(input: CheckGameItemInput): Promise<GameChec
 
   logUpstreamError('games check', 'malformed check payload')
   return { ok: false, status: 'error', detail: 'error' }
+}
+
+// ---------------------------------------------------------------------------
+// Admin-only preview helpers (draft + published, stateless; never write).
+// ---------------------------------------------------------------------------
+
+/** Result state for the admin preview catalog read (`ppg_game_admin_catalog`). */
+export interface GameAdminCatalogState {
+  status: 'ok' | 'empty' | 'denied' | 'not-configured' | 'unauthorized' | 'error'
+  detail?: string
+  games?: GameAdminCatalogRow[]
+}
+
+function toAdminCatalogRow(value: unknown): GameAdminCatalogRow | null {
+  if (!isRecord(value)) return null
+  const { game_key, chapter_key, template, title_th, description_th, publication_state } =
+    value
+  if (typeof game_key !== 'string' || !isGameKey(game_key)) return null
+  if (typeof chapter_key !== 'string' || !CHAPTER_KEY_RE.test(chapter_key)) return null
+  if (typeof template !== 'string' || !TEMPLATE_SET.has(template)) return null
+  if (!isNonEmptyString(title_th) || !isNonEmptyString(description_th)) return null
+  if (
+    typeof publication_state !== 'string' ||
+    !ADMIN_PUBLICATION_STATES.has(publication_state)
+  )
+    return null
+  return {
+    game_key,
+    chapter_key,
+    template: template as GameAdminCatalogRow['template'],
+    title_th,
+    description_th,
+    publication_state: publication_state as GameAdminPublicationState,
+  }
+}
+
+const ADMIN_CATALOG_SCOPE = 'games admin catalog'
+
+/**
+ * Read every draft/published arcade game (archived excluded) for the admin
+ * preview surface. Rows carry catalog columns + publication_state only (no
+ * stats) and are ordered by the RPC. Requires an admin session: the RPC raises
+ * permission_denied for other roles, mapped to `denied`/`forbidden`.
+ */
+export async function adminGameCatalog(): Promise<GameAdminCatalogState> {
+  const sup = await createSupaSessionClient()
+  const session = await requireSession(sup)
+  if (session.kind === 'not-configured')
+    return { status: 'not-configured', detail: 'not-configured' }
+  if (session.kind === 'unauthorized') return { status: 'unauthorized', detail: 'unauthorized' }
+
+  const { data, error } = await session.sup.rpc('ppg_game_admin_catalog', {} as never)
+
+  if (error) {
+    logUpstreamError(ADMIN_CATALOG_SCOPE, error.message)
+    if (rpcErrorToken(error.message, []) === 'forbidden')
+      return { status: 'denied', detail: 'forbidden' }
+    return { status: 'error', detail: 'error' }
+  }
+
+  if (!Array.isArray(data)) {
+    logUpstreamError(ADMIN_CATALOG_SCOPE, 'malformed catalog payload')
+    return { status: 'error', detail: 'error' }
+  }
+
+  const games: GameAdminCatalogRow[] = []
+  let dropped = 0
+  for (const entry of data) {
+    const row = toAdminCatalogRow(entry)
+    if (row) games.push(row)
+    else dropped += 1
+  }
+  if (dropped > 0) {
+    logUpstreamError(
+      ADMIN_CATALOG_SCOPE,
+      games.length === 0
+        ? `malformed catalog payload: all ${dropped} row(s) rejected`
+        : `dropped ${dropped} malformed catalog row(s)`,
+    )
+  }
+  if (data.length > 0 && games.length === 0) return { status: 'error', detail: 'error' }
+  if (games.length === 0) return { status: 'empty', detail: 'no games' }
+  return { status: 'ok', games }
+}
+
+/**
+ * Admin preview start payload for a draft or published game. Same client-safe
+ * shape as `readGameStart` (items never include answer keys/explanations), but
+ * progress is neutral (`best` 0/0, `attempts` 0) and reward uses the preview
+ * contract (`xp_per_clear` 0, `daily_xp` 0, `cleared` false). No learner gate
+ * or chapter/course availability is required; the RPC enforces admin-only.
+ */
+export async function adminGameStart(gameKey: string): Promise<GameStartResult> {
+  if (!isGameKey(gameKey)) return { status: 'invalid_input', detail: 'invalid_game_key' }
+
+  const sup = await createSupaSessionClient()
+  const session = await requireSession(sup)
+  if (session.kind === 'not-configured')
+    return { status: 'not-configured', detail: 'not-configured' }
+  if (session.kind === 'unauthorized') return { status: 'unauthorized', detail: 'unauthorized' }
+
+  const { data, error } = await session.sup.rpc('ppg_game_admin_start', {
+    p_game_key: gameKey,
+  } as never)
+
+  if (error) {
+    logUpstreamError('games admin start', error.message)
+    return mapStartError(error.message)
+  }
+
+  if (isStartOk(data, gameKey, { preview: true })) return data
+  if (
+    isRecord(data) &&
+    typeof data.status === 'string' &&
+    START_FAILURE_STATUSES.has(data.status as GameStartFailureStatus)
+  ) {
+    const status = data.status as GameStartFailureStatus
+    const detail =
+      typeof data.detail === 'string' && data.detail.length > 0 ? data.detail : status
+    return { status, detail }
+  }
+
+  logUpstreamError('games admin start', 'malformed start payload')
+  return { status: 'error', detail: 'error' }
+}
+
+/**
+ * Admin preview per-item check. Same validation/response as `checkGameItem`
+ * (`{ok:true, correct, correct_answer, explanation_th}` or
+ * `{ok:false, status, detail}`), read-only, for draft or published games.
+ */
+export async function adminCheckGameItem(input: CheckGameItemInput): Promise<GameCheckResult> {
+  const invalid = validateCheckInput(input)
+  if (invalid) return invalid
+
+  const sup = await createSupaSessionClient()
+  const session = await requireSession(sup)
+  if (session.kind === 'not-configured')
+    return { ok: false, status: 'not-configured', detail: 'not-configured' }
+  if (session.kind === 'unauthorized')
+    return { ok: false, status: 'unauthorized', detail: 'unauthorized' }
+
+  const { data, error } = await session.sup.rpc('ppg_game_admin_check_item', {
+    p_game_key: input.gameKey,
+    p_order_index: input.orderIndex,
+    p_answer: input.answer,
+  } as never)
+
+  if (error) {
+    logUpstreamError('games admin check', error.message)
+    return mapCheckError(error.message)
+  }
+
+  if (isGameCheckOkPayload(data)) return data
+
+  if (isRecord(data) && data.ok === false) {
+    const rawStatus = typeof data.status === 'string' ? data.status : 'error'
+    const status = CHECK_FAILURE_STATUSES.has(rawStatus as GameCheckFailureStatus)
+      ? (rawStatus as GameCheckFailureStatus)
+      : 'error'
+    const detail =
+      typeof data.detail === 'string' && data.detail.length > 0 ? data.detail : status
+    return { ok: false, status, detail }
+  }
+
+  logUpstreamError('games admin check', 'malformed check payload')
+  return { ok: false, status: 'error', detail: 'error' }
+}
+
+/**
+ * Admin preview submit. Same validation, scoring, stars, pass state and
+ * feedback as `submitGame`, but the RPC performs no attempts/XP writes and
+ * returns `best: {score, stars, is_personal_best:false}` and
+ * `reward: {xp_awarded:0, daily_xp:0, daily_cap:50, reason:'preview'}`.
+ */
+export async function adminSubmitGame(input: SubmitGameInput): Promise<GameSubmitResult> {
+  const invalid = validateSubmitInput(input)
+  if (invalid) return invalid
+
+  const sup = await createSupaSessionClient()
+  const session = await requireSession(sup)
+  if (session.kind === 'not-configured')
+    return { ok: false, status: 'not-configured', detail: 'not-configured' }
+  if (session.kind === 'unauthorized')
+    return { ok: false, status: 'unauthorized', detail: 'unauthorized' }
+
+  const { data, error } = await session.sup.rpc('ppg_game_admin_submit', {
+    p_game_key: input.gameKey,
+    // Plain JSON object binds as jsonb object; stringifying would bind a scalar.
+    p_answers: input.answers as never,
+    p_mode: input.mode ?? 'practice',
+    p_duration_ms: input.durationMs ?? null,
+  } as never)
+
+  if (error) {
+    logUpstreamError('games admin submit', error.message)
+    return mapSubmitError(error.message)
+  }
+
+  if (isSubmitOk(data, { allowPreview: true, requirePreview: true })) return data
+
+  if (isRecord(data) && data.ok === false) {
+    const rawStatus = typeof data.status === 'string' ? data.status : 'error'
+    const status = SUBMIT_FAILURE_STATUSES.has(rawStatus as GameSubmitFailureStatus)
+      ? (rawStatus as GameSubmitFailureStatus)
+      : 'error'
+    const detail =
+      typeof data.detail === 'string' && data.detail.length > 0 ? data.detail : status
+    return { ok: false, status, detail }
+  }
+
+  return upstreamFailure('malformed submit payload', 'games admin submit')
 }

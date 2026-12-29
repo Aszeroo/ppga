@@ -458,6 +458,14 @@ export interface GameSummary {
   description_th: string
 }
 
+/** Publication states surfaced by the admin preview catalog (archived excluded). */
+export type GameAdminPublicationState = 'draft' | 'published'
+
+/** Admin preview catalog row (`ppg_game_admin_catalog`): catalog columns + state. */
+export interface GameAdminCatalogRow extends GameSummary {
+  publication_state: GameAdminPublicationState
+}
+
 export interface GameItem {
   order_index: number
   prompt_th: string
@@ -519,7 +527,12 @@ export interface GameSubmitBest extends GameBest {
   is_personal_best: boolean
 }
 
-export type GameRewardReason = 'first_clear' | 'replay' | 'daily_cap' | 'not_cleared'
+export type GameRewardReason =
+  | 'first_clear'
+  | 'replay'
+  | 'daily_cap'
+  | 'not_cleared'
+  | 'preview'
 
 export interface GameSubmitReward {
   xp_awarded: number
