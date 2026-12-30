@@ -10,6 +10,7 @@ import {
   signIn,
   t,
 } from './helpers'
+import { decodeNextFlightScripts, extractJsonArrayAfterKey } from '../helpers/nextFlight'
 
 /**
  * Phase 2 TEST-01 route crawl + regression gates (Thai-only prefixless app):
@@ -29,8 +30,10 @@ const PROTECTED_ROUTES = [
   '/post-test',
   '/survey',
   '/course',
+  '/arcade',
   '/admin/publication',
   '/admin/export',
+  '/admin/arcade',
   '/content',
   '/teacher/progress',
   '/teacher/students',
@@ -72,6 +75,20 @@ interface CrawlRoute {
   titleKey: string
   snippet?: string[]
   allowRetiredTerms?: boolean
+}
+
+/** Decode the Next.js RSC flight stream from the page's inline push chunks.
+ * Chunk types 0 (bootstrap) and 2 (form state) carry no data; type 1 is a
+ * UTF-8 string and type 3 is base64 binary decoded through TextDecoder. The
+ * decoder throws on malformed scripts or unknown chunk types so a protocol
+ * change fails loudly instead of weakening the leak assertions below. */
+async function readNextFlight(page: Page): Promise<string> {
+  const scripts = await page.evaluate(() =>
+    Array.from(document.scripts)
+      .map((script) => script.textContent ?? '')
+      .filter((text) => text.includes('self.__next_f.push(')),
+  )
+  return decodeNextFlightScripts(scripts)
 }
 
 async function expectCrawlPage(page: Page, route: CrawlRoute): Promise<void> {
@@ -148,12 +165,22 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
 
     const routes: CrawlRoute[] = [
       { path: '/', titleKey: 'home', snippet: ['home', 'nextAction'] },
+      {
+        path: '/arcade',
+        titleKey: 'arcade',
+        snippet: ['games', 'arcadeTitle'],
+      },
       { path: '/course', titleKey: 'course', snippet: ['course', 'title'] },
       { path: '/course/chapter-01', titleKey: 'chapter', snippet: ['lesson', 'list'] },
       {
         path: '/course/chapter-01/chapter-01-lesson-01',
         titleKey: 'lesson',
         snippet: ['lesson', 'linkMap'],
+      },
+      {
+        path: '/course/chapter-04/game',
+        titleKey: 'game',
+        snippet: ['games', 'title'],
       },
       {
         path: '/course/chapter-01/chapter-test/pre',
@@ -180,6 +207,218 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
       { path: '/health', titleKey: 'health', snippet: ['health', 'systemTitle'] },
     ]
     for (const route of routes) await expectCrawlPage(page, route)
+
+    // Gated learner lobby: the hero plus one full cabinet per published game,
+    // each linking into its chapter game route, with clean Thai copy.
+    await page.goto('/arcade')
+    await expect(page.locator('[data-ppg-arcade="lobby"]')).toBeVisible()
+    await expect(page.locator('[data-ppg-arcade-hero="true"]')).toBeVisible()
+    await expect(page.locator('[data-ppg-arcade-practice-note="true"]')).toBeVisible()
+    await expect(page.locator('[data-ppg-cabinet]')).toHaveCount(9)
+    await expect(page.locator('[data-ppg-game-link]')).toHaveCount(9)
+    await expect(page.locator('[data-ppg-arcade-summary="total"]')).toContainText('9')
+    await expect(page.locator('[data-ppg-arcade-summary="stars"]')).toContainText('27')
+    const cabinetLinks = await page.locator('[data-ppg-game-link]').evaluateAll((links) =>
+      links.map((link) => link.getAttribute('data-ppg-game-link')),
+    )
+    expect(cabinetLinks).toEqual([
+      'chapter-01-slide-storyline',
+      'chapter-02-storyboard-builder',
+      'chapter-03-ribbon-rush',
+      'chapter-04-text-doctor',
+      'chapter-05-object-fixer',
+      'chapter-06-chart-match',
+      'chapter-07-diagram-detective',
+      'chapter-08-timing-director',
+      'chapter-09-presentation-day',
+    ])
+    expectCleanCopy(await page.locator('main').first().innerText(), '/arcade cabinets')
+
+    // The arcade start payload never ships answer keys or explanations to
+    // the browser: the intro page HTML/flight data stays client-safe. Check
+    // the unquoted key names (so escaped JSON keys cannot slip through) and
+    // decode the RSC flight to assert the exact interactive template payload
+    // shapes for all nine chapter games.
+    const forbiddenKeys = [
+      'check_answer_key',
+      'explanation_th',
+      'correct_answer',
+      'answer_key',
+      'is_correct',
+    ]
+    const gameRoutes = [
+      { path: '/course/chapter-01/game', template: 'story_order' },
+      { path: '/course/chapter-02/game', template: 'story_order' },
+      { path: '/course/chapter-03/game', template: 'hotspot' },
+      { path: '/course/chapter-04/game', template: 'slide_clinic' },
+      { path: '/course/chapter-05/game', template: 'slide_clinic' },
+      { path: '/course/chapter-06/game', template: 'chart_lab' },
+      { path: '/course/chapter-07/game', template: 'hotspot' },
+      { path: '/course/chapter-08/game', template: 'stage_cue' },
+      { path: '/course/chapter-09/game', template: 'hotspot' },
+    ] as const
+    const hotspotSurfaces = ['ribbon', 'smartart', 'table', 'delivery']
+    const stageEffects = ['fade', 'slide', 'zoom', 'pop', 'pulse', 'exit']
+    for (const route of gameRoutes) {
+      await page.goto(route.path)
+      await expect(page.locator('[data-ppg-game-phase="intro"]')).toBeVisible()
+      await expect(page.locator('[data-ppg-game-start]')).toBeVisible()
+      expectCleanCopy(await page.locator('main').first().innerText(), `${route.path} intro`)
+      const gameHtml = await page.content()
+      for (const key of forbiddenKeys) {
+        expect(gameHtml, `${route.path} game HTML leaks ${key}`).not.toContain(key)
+      }
+      const flight = await readNextFlight(page)
+      expect(flight.length, `${route.path} Next flight stream decoded`).toBeGreaterThan(100)
+      for (const key of forbiddenKeys) {
+        expect(flight, `${route.path} game flight payload leaks ${key}`).not.toContain(key)
+      }
+      const startItems = extractJsonArrayAfterKey(flight, 'items')
+      expect(startItems, `${route.path} start payload items present in flight data`).toBeTruthy()
+      expect(startItems!.length).toBeGreaterThan(0)
+      for (const rawItem of startItems!) {
+        const item = rawItem as Record<string, unknown>
+        // ppg_game_start projects ONLY order_index, prompt_th and payload.
+        expect(Object.keys(item).sort()).toEqual(['order_index', 'payload', 'prompt_th'])
+        expect(Number.isInteger(item.order_index)).toBe(true)
+        expect(item.order_index as number).toBeGreaterThanOrEqual(1)
+        expect(item.order_index as number).toBeLessThanOrEqual(50)
+        expect(typeof item.prompt_th).toBe('string')
+        const payload = item.payload as Record<string, unknown>
+        expect(payload.kind).toBe(route.template)
+        if (route.template === 'slide_clinic') {
+          expect(Object.keys(payload).sort()).toEqual(['kind', 'slide', 'tools', 'zones'])
+          const slide = payload.slide as Record<string, unknown>
+          expect(Object.keys(slide).sort()).toEqual(['lines', 'title_th'])
+          expect(Array.isArray(slide.lines)).toBe(true)
+          expect((slide.lines as unknown[]).length).toBeGreaterThan(0)
+          const zones = payload.zones as Record<string, unknown>[]
+          expect(zones).toHaveLength(2)
+          for (const zone of zones) {
+            expect(Object.keys(zone).sort()).toEqual(['key', 'label_th'])
+          }
+          const tools = payload.tools as Record<string, unknown>[]
+          expect(tools.length).toBeGreaterThanOrEqual(4)
+          expect(tools.length).toBeLessThanOrEqual(5)
+          for (const tool of tools) {
+            expect(Object.keys(tool).sort()).toEqual(['key', 'label_th'])
+          }
+        } else if (route.template === 'chart_lab') {
+          expect(Object.keys(payload).sort()).toEqual([
+            'axis_x_th',
+            'axis_y_th',
+            'chartOptions',
+            'data',
+            'elementOptions',
+            'kind',
+            'legend_th',
+            'story_th',
+            'title_th',
+          ])
+          for (const previewField of ['title_th', 'axis_x_th', 'axis_y_th', 'legend_th']) {
+            expect(typeof payload[previewField], `chart_lab ${previewField}`).toBe('string')
+            expect((payload[previewField] as string).trim().length).toBeGreaterThan(0)
+          }
+          const data = payload.data as Record<string, unknown>
+          expect(Object.keys(data).sort()).toEqual(['labels', 'values'])
+          expect(Array.isArray(data.labels)).toBe(true)
+          expect(Array.isArray(data.values)).toBe(true)
+          expect((data.labels as unknown[]).length).toBe((data.values as unknown[]).length)
+          expect((data.labels as unknown[]).length).toBeGreaterThan(0)
+          const chartOptions = payload.chartOptions as Record<string, unknown>[]
+          expect(chartOptions).toHaveLength(4)
+          for (const option of chartOptions) {
+            expect(Object.keys(option).sort()).toEqual(['key', 'label_th'])
+          }
+          const elementOptions = payload.elementOptions as Record<string, unknown>[]
+          expect(elementOptions).toHaveLength(4)
+          for (const option of elementOptions) {
+            expect(Object.keys(option).sort()).toEqual(['key', 'label_th'])
+          }
+        } else if (route.template === 'stage_cue') {
+          expect(Object.keys(payload).sort()).toEqual(['cueOptions', 'kind', 'scene', 'slots'])
+          const scene = payload.scene as Record<string, unknown>
+          expect(Object.keys(scene).sort()).toEqual(['objects', 'title_th'])
+          const objects = scene.objects as Record<string, unknown>[]
+          expect(objects.length).toBeGreaterThanOrEqual(1)
+          expect(objects.length).toBeLessThanOrEqual(10)
+          for (const object of objects) {
+            expect(Object.keys(object).sort()).toEqual(['key', 'label_th'])
+          }
+          const slots = payload.slots as Record<string, unknown>[]
+          expect(slots).toHaveLength(3)
+          const objectKeys = new Set(
+            objects.map((object) => String(object.key)),
+          )
+          for (const slot of slots) {
+            expect(Object.keys(slot).sort()).toEqual(['key', 'label_th', 'object_key'])
+            expect(typeof slot.object_key).toBe('string')
+            expect(objectKeys.has(slot.object_key as string)).toBe(true)
+          }
+          const cueOptions = payload.cueOptions as Record<string, unknown>[]
+          expect(cueOptions.length).toBeGreaterThanOrEqual(4)
+          expect(cueOptions.length).toBeLessThanOrEqual(5)
+          for (const cue of cueOptions) {
+            expect(Object.keys(cue).sort()).toEqual(['effect', 'key', 'label_th'])
+            expect(stageEffects).toContain(cue.effect)
+          }
+        } else if (route.template === 'story_order') {
+          expect(Object.keys(payload).sort()).toEqual([
+            'cards',
+            'kind',
+            'scene_title_th',
+            'slots',
+          ])
+          expect(typeof payload.scene_title_th).toBe('string')
+          expect((payload.scene_title_th as string).trim().length).toBeGreaterThan(0)
+          const slots = payload.slots as Record<string, unknown>[]
+          const cards = payload.cards as Record<string, unknown>[]
+          expect(slots.length).toBeGreaterThanOrEqual(4)
+          expect(slots.length).toBeLessThanOrEqual(6)
+          expect(cards).toHaveLength(slots.length)
+          for (const slot of slots) {
+            expect(Object.keys(slot).sort()).toEqual(['key', 'label_th'])
+            expect(typeof slot.key).toBe('string')
+            expect((slot.label_th as string).trim().length).toBeGreaterThan(0)
+          }
+          for (const card of cards) {
+            expect(Object.keys(card).sort()).toEqual(['key', 'text_th'])
+            expect(typeof card.key).toBe('string')
+            expect((card.text_th as string).trim().length).toBeGreaterThan(0)
+          }
+        } else {
+          expect(Object.keys(payload).sort()).toEqual([
+            'groups',
+            'headline_th',
+            'kind',
+            'surface',
+          ])
+          expect(hotspotSurfaces).toContain(payload.surface)
+          expect(typeof payload.headline_th).toBe('string')
+          expect((payload.headline_th as string).trim().length).toBeGreaterThan(0)
+          const groups = payload.groups as Record<string, unknown>[]
+          expect(groups.length).toBeGreaterThanOrEqual(1)
+          expect(groups.length).toBeLessThanOrEqual(3)
+          let hotspotCount = 0
+          for (const group of groups) {
+            expect(Object.keys(group).sort()).toEqual(['hotspots', 'key', 'label_th'])
+            expect(typeof group.key).toBe('string')
+            expect((group.label_th as string).trim().length).toBeGreaterThan(0)
+            const hotspots = group.hotspots as Record<string, unknown>[]
+            expect(hotspots.length).toBeGreaterThanOrEqual(1)
+            expect(hotspots.length).toBeLessThanOrEqual(8)
+            hotspotCount += hotspots.length
+            for (const hotspot of hotspots) {
+              expect(Object.keys(hotspot).sort()).toEqual(['key', 'label_th'])
+              expect(typeof hotspot.key).toBe('string')
+              expect((hotspot.label_th as string).trim().length).toBeGreaterThan(0)
+            }
+          }
+          expect(hotspotCount).toBeGreaterThanOrEqual(4)
+          expect(hotspotCount).toBeLessThanOrEqual(8)
+        }
+      }
+    }
 
     // Chapter vs lesson metadata must be distinct, Thai, and route-specific.
     await page.goto('/course/chapter-01')
@@ -212,6 +451,10 @@ test.describe('TEST-01 learner crawl + role doors + soft navigation', () => {
     await expect(page).toHaveURL(/\/$/)
     await expect(page.locator('#admin_consent_target_id')).toHaveCount(0)
     await expect(page.locator('[data-ppg-hub]').first()).toBeVisible()
+
+    await page.goto('/admin/arcade')
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.locator('[data-ppg-admin-cabinet]')).toHaveCount(0)
 
     await page.goto('/teacher/attendance')
     await expect(page).toHaveURL(/\/teacher\/attendance$/)
@@ -286,7 +529,7 @@ test.describe('TEST-01 teacher crawl + role doors', () => {
     ]
     for (const route of routes) await expectCrawlPage(page, route)
 
-    for (const adminOnly of ['/admin/users', '/admin/audit', '/admin/publication']) {
+    for (const adminOnly of ['/admin/users', '/admin/audit', '/admin/publication', '/admin/arcade']) {
       await page.goto(adminOnly)
       await expect(page, `${adminOnly} falls back home`).toHaveURL(/\/$/)
       await expect(page.locator('[data-ppg-staff-role="teacher"]')).toBeVisible()
@@ -318,6 +561,12 @@ test.describe('TEST-01 admin crawl + role doors', () => {
       { path: '/admin/export', titleKey: 'adminExport', allowRetiredTerms: true },
       { path: '/admin/provisioning', titleKey: 'adminProvisioning', allowRetiredTerms: true },
       {
+        path: '/admin/arcade',
+        titleKey: 'adminArcade',
+        snippet: ['admin', 'arcadePreview', 'title'],
+        allowRetiredTerms: true,
+      },
+      {
         path: '/teacher/attendance',
         titleKey: 'teacherAttendance',
         snippet: ['attendance', 'title'],
@@ -339,6 +588,12 @@ test.describe('TEST-01 admin crawl + role doors', () => {
     await expect(page).toHaveURL(/\/admin\/users$/)
     await expect(page.locator('main').first()).toContainText(t(['admin', 'users', 'title']))
     await expect(page.locator('#admin_consent_target_id')).toBeVisible()
+
+    await page.goto('/arcade')
+    await expect(page.locator('[data-ppg-admin-preview-entry="true"]')).toBeVisible()
+    await page.locator('[data-ppg-admin-preview-entry="true"]').click()
+    await expect(page).toHaveURL(/\/admin\/arcade$/)
+    await expect(page.locator('[data-ppg-admin-arcade="ready"]')).toBeVisible()
 
     await page.goto('/teacher/attendance')
     await expect(page).toHaveURL(/\/teacher\/attendance$/)

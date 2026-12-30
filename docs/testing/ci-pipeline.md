@@ -40,6 +40,10 @@ Locally the same command runs against the developer's local Supabase stack when 
 npm run test:seam
 ```
 
+For the complete local suite with the live database stack (unit + component + seam) use
+`npx vitest run --maxWorkers=2`; higher worker counts can push the shared local Postgres
+past the per-test psql timeout.
+
 ## Playwright reporters and failure artifacts
 
 `playwright.config.ts` selects `line` and `html` reporters when `CI` is set. The HTML report is written to `test/e2e/report` (the same folder local runs use). Traces are captured on failure.

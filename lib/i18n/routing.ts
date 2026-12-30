@@ -30,10 +30,12 @@ export const routing = defineRouting({
     '/content': '/content',
     '/gallery': '/gallery',
     '/course': '/course',
+    '/arcade': '/arcade',
     '/course/[moduleKey]': '/course/[moduleKey]',
     '/course/[moduleKey]/chapter-test/[phase]': '/course/[moduleKey]/chapter-test/[phase]',
     '/course/[moduleKey]/[lessonKey]': '/course/[moduleKey]/[lessonKey]',
     '/course/[moduleKey]/mission': '/course/[moduleKey]/mission',
+    '/course/[moduleKey]/game': '/course/[moduleKey]/game',
     '/course/[moduleKey]/practical': '/course/[moduleKey]/practical',
     '/course/[moduleKey]/review': '/course/[moduleKey]/review',
     '/teacher/review': '/teacher/review',
@@ -45,6 +47,8 @@ export const routing = defineRouting({
     '/leaderboard': '/leaderboard',
     '/admin/publication': '/admin/publication',
     '/admin/export': '/admin/export',
+    '/admin/arcade': '/admin/arcade',
+    '/admin/arcade/[gameKey]': '/admin/arcade/[gameKey]',
   },
 })
 

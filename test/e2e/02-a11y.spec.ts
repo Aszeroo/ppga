@@ -35,6 +35,9 @@ test.describe('PPGA #18 accessibility sweep', () => {
     ['chapter pre-test', '/course/chapter-01/chapter-test/pre'],
     ['chapter post-test', '/course/chapter-01/chapter-test/post'],
     ['badges gallery', '/badges'],
+    ['arcade lobby', '/arcade'],
+    ['game intro slide clinic', '/course/chapter-04/game'],
+    ['game intro chart lab', '/course/chapter-06/game'],
     ['final test', '/post-test'],
     ['survey', '/survey'],
   ] as [string, string][]

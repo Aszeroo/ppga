@@ -47,8 +47,10 @@ for branch deploys). Names only:
 | `SUP_URL` | no | Server-side health probe and service-role calls; snapshotted per deployment |
 | `SUP_SERVICE_ROLE_KEY` | no | Server-side only; `lib/sup/server.ts` carries `import 'server-only'` |
 
-Optional tuning names (see `.env.example`): `PPGA_AUTH_HANDLE_MAX_ATTEMPTS`,
-`PPGA_AUTH_IP_MAX_ATTEMPTS`, `PPGA_AUTH_WINDOW_SECONDS`, and
+Optional tuning names: auth throttle `PPGA_AUTH_HANDLE_MAX_ATTEMPTS`,
+`PPGA_AUTH_IP_MAX_ATTEMPTS`, `PPGA_AUTH_WINDOW_SECONDS` (also listed in
+`.env.example`), arcade check throttle `PPGA_GAME_CHECK_MAX_CHECKS` (default
+60) and `PPGA_GAME_CHECK_WINDOW_SECONDS` (default 60), and
 `PPGA_ALLOWED_ORIGINS` (comma-separated absolute origins; unset derives the
 request's own origin). Rate-limit counters are in-process, so serverless
 instances count separately.

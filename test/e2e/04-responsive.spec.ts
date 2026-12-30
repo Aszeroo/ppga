@@ -45,8 +45,10 @@ test.describe('PPGA #18 responsive sweep', () => {
       await signIn(page, locale, learner, '')
 
       // No horizontal overflow on the dashboard, the course map, a chapter,
-      // the CAI lesson player, a chapter test and the Knowledge Mission —
-      // the CAI loop's signed-in surfaces in both locales.
+      // the CAI lesson player, a chapter test, the Knowledge Mission and the
+      // Learning Arcade game intro — the CAI loop's signed-in surfaces in
+      // both locales. The game route rides the same post-journey gate state
+      // as the chapter routes in this spec (Learner One).
       for (const path of [
         '/',
         '/course',
@@ -54,6 +56,7 @@ test.describe('PPGA #18 responsive sweep', () => {
         '/course/chapter-01/chapter-01-lesson-01',
         '/course/chapter-01/chapter-test/pre',
         '/course/chapter-01/mission',
+        '/course/chapter-04/game',
       ]) {
         await page.goto(`${path}`)
         const scroll = await page.evaluate(() => ({

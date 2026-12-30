@@ -62,7 +62,7 @@ export const dynamic = 'force-dynamic'
 
 /** The client components' namespaces; the rest stay server-rendered.
  * PERF-01 regression: Next layouts persist across client-side Link navigations,
- * so the provider must carry the full client subset on every route — scoping
+ * so the provider must carry the full client subset on every route; scoping
  * it to the initial pathname leaks raw message keys on later soft navigations.
  * Keep this list covering every `useTranslations` namespace in a Client
  * Component (test/unit/layoutClientMessages.test.ts pins that). */
@@ -82,6 +82,7 @@ const CLIENT_MESSAGE_NAMESPACES = [
   'slides',
   'attendance',
   'teacherProgress',
+  'games',
 ] as const
 
 export default async function LocaleLayout({

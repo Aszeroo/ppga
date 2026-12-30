@@ -27,12 +27,14 @@ test('legacyLocaleRedirect maps /th and /en prefixes to the prefixless path', ()
 })
 
 test('isProtectedPath catches case, slash and sub-path variants', () => {
-  const routes = ['/admin/users', '/course', '/teacher/progress']
+  const routes = ['/admin/users', '/course', '/teacher/progress', '/arcade']
   expect(isProtectedPath('/admin/users', routes)).toBe(true)
   expect(isProtectedPath('/Admin/Users/', routes)).toBe(true)
   expect(isProtectedPath('//course/chapter-01', routes)).toBe(true)
   expect(isProtectedPath('/teacher/progress/student-1', routes)).toBe(true)
   expect(isProtectedPath('/courseware', routes)).toBe(false)
+  expect(isProtectedPath('/arcade', routes)).toBe(true)
+  expect(isProtectedPath('/Arcade/', routes)).toBe(true)
   expect(isProtectedPath('/x.y/admin/users', routes)).toBe(false)
   expect(sameCanonicalPath('/Admin/users/', '/admin/users')).toBe(true)
 })
