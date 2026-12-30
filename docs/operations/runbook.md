@@ -12,16 +12,17 @@ and the non-secret project ref only. Set values through an interactive prompt
 or a redirect from a file outside the repo (`vercel env add NAME production <
 /tmp/value.txt`); never `echo <value> | vercel env add`.
 
-## Current production baseline (2026-12-21)
+## Current production baseline (2026-12-30)
 
 | Item | State |
 |---|---|
 | Production URL | `https://ppga.vercel.app` |
-| Production commit | `main@443a70f` |
-| Production migrations | 53 applied, head `20261224000100_badge_copy_cai.sql` |
-| Repo migration head | 53 files, ending `20261224000100_badge_copy_cai.sql` |
-| Pending migration | None; `20261224000100_badge_copy_cai.sql` was applied and verified during the Phase 2 rollout (2026-12-21) |
+| Production commit | `main@04221fb` |
+| Production migrations | 58 applied, head `20261229000100_arcade_admin_preview.sql` |
+| Repo migration head | 58 files, ending `20261229000100_arcade_admin_preview.sql` |
+| Pending migration | None; the five Phase 3 migrations were applied and verified during the admin-preview rollout (2026-12-30) |
 | Phase 2 status | **Live** at `main@443a70f` (PR #160 squash-merged 2026-12-21; pre-rollout backup `~/ppga-backups/auto/2026-12-21T06-45-10-621Z`; `verify-production.sh` all automated checks pass) |
+| Phase 3 status | **Live (admin-only preview)** at `main@04221fb` (PR #162 squash-merged 2026-12-30; pre-rollout backup `~/ppga-backups/auto/2026-12-30T01-16-21-753Z`; 9 games / 54 items all `draft`; learners and teachers see no games; the owner tests via `/admin/arcade`, which writes no XP or attempts) |
 | App shape | Thai-only, prefixless public URLs, V3 design, single `th` locale |
 | Function region | `iad1` on the current Hobby plan; `preferredRegion = 'sin1'` is ignored (see D6 in `docs/operations/decisions-signoff.md`) |
 | Supabase project ref | Read from the Vercel Production scope or the Supabase dashboard. A remembered ref is not authoritative; the ref from #48 did not resolve on 2026-10-19. |
@@ -186,12 +187,13 @@ Then eyeball signed-in pages after a deployment:
 
 ### Migration count and head
 
-- Repository head: **53** files under `supabase/migrations/`, starting at
+- Repository head: **58** files under `supabase/migrations/`, starting at
   `20260925000000_health_table.sql` and ending at
-  `20261224000100_badge_copy_cai.sql`.
-- Production today (`main@443a70f`): **53** applied migrations, ending at
-  `20261224000100_badge_copy_cai.sql` (applied and verified 2026-12-21 during
-  the Phase 2 rollout; 53/53 repo-versus-remote versions match).
+  `20261229000100_arcade_admin_preview.sql`.
+- Production today (`main@04221fb`): **58** applied migrations, ending at
+  `20261229000100_arcade_admin_preview.sql` (the five Phase 3 migrations were
+  applied and verified 2026-12-30 during the admin-preview rollout;
+  58/58 repo-versus-remote versions match).
 - Applied migrations are immutable (ADR-0003); content or copy corrections are
   new migrations, not edits to old files or hand-edits in the SQL console.
 
@@ -261,7 +263,7 @@ PY
 
 Also inspect `manifest.json` for the expected table counts and
 `migrations.json` for the current migration count (52 before the Phase 2
-rollout).
+rollout, 53 before the Phase 3 admin-preview rollout, 58 after it).
 
 ### 4.2 Preflight invariants
 
@@ -270,8 +272,8 @@ Management API `/database/query` endpoint. Record the before values in the PR
 or release note; section 7 compares after deploy.
 
 ```sql
--- Migration count and head (expect 52 before the Phase 2 rollout,
--- latest version 20261223000200; no 20261224000100 row).
+-- Migration count and head (expect 58 after the 2026-12-30 Phase 3
+-- admin-preview rollout; head 20261229000100_arcade_admin_preview).
 select count(*) as migrations from supabase_migrations.schema_migrations;
 select version, name from supabase_migrations.schema_migrations
  order by version desc limit 3;
@@ -373,7 +375,7 @@ the migration path.
 ### 4.4 Verify migration count and database checks
 
 ```sql
--- Expect 53 after the Phase 2 rollout; head is 20261224000100_badge_copy_cai.
+-- Expect 58 after the 2026-12-30 admin-preview rollout; head is 20261229000100_arcade_admin_preview.
 select count(*) as migrations from supabase_migrations.schema_migrations;
 select version, name from supabase_migrations.schema_migrations
  order by version desc limit 3;
@@ -573,13 +575,20 @@ commit and timestamp in the release note; update
 
 1. **Automated public probe:** `scripts/verify-production.sh <ref>` exits 0.
 2. **Migration state:** `npx supabase migration list --linked` shows all repo
-   migrations applied with no drift; after the Phase 2 rollout expect 53 and
-   history head `20261224000100_badge_copy_cai`. Re-run the section 4.4
-   checks.
+   migrations applied with no drift; after the 2026-12-30 admin-preview rollout
+   expect 58 and history head `20261229000100_arcade_admin_preview`. Re-run the
+   section 4.4 checks.
 3. **Key routes:** `/login` renders in Thai; `/` redirects anonymous callers to
    `/login`; `/api/health` returns `status: ok` with `no-store`; signed-in
    learner reaches `/` and `/course`; `/health` requires a session and renders
    Thai status; `/gallery` is still public until D3 is decided.
+   Phase 3 admin preview: `/arcade`, `/admin/arcade`, and
+   `/admin/arcade/<gameKey>` redirect anonymous callers to `/login`;
+   `/api/admin/arcade/check` and `/api/admin/arcade/submit` return 401
+   anonymously and 403 `origin_not_allowed` for foreign origins. Only an
+   admin sees the preview entry and can call `ppg_game_admin_*`; preview runs
+   write no `ppg_game_attempts` or `ppg_xp_ledger` rows; all nine games stay
+   `draft` until a separate owner-approved publish step.
 4. **Security headers:** `/login` and `/api/health` carry CSP with
    `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
    `X-Frame-Options: DENY`, `Referrer-Policy:

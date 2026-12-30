@@ -2,9 +2,13 @@
 
 Date: 2026-12-21. Target: `https://ppga.vercel.app`.
 Status: Phase 2 is **live** on `main@443a70f` with 53 applied migrations
-(rolled out 2026-12-21; PR #160 merged). This document was the pre-rollout
-test plan; recorded local, CI, and production rollout results are in
-`docs/testing/production-test-results.md`. This plan replaces the 2026-11-17
+(rolled out 2026-12-21; PR #160 merged). Phase 3 Learning Arcade was deployed
+on 2026-12-30 as an admin-only preview on `main@04221fb` (58 migrations; all
+nine games remain `draft` and invisible to learners/teachers); its rollout
+results are in the final section of
+`docs/testing/production-test-results.md`. This document was the Phase 2
+pre-rollout test plan; recorded local, CI, and production rollout results are
+in `docs/testing/production-test-results.md`. This plan replaces the 2026-11-17
 bilingual plan for the current Thai-only, prefixless contract.
 
 Test accounts: local/e2e seeds and production owner accounts. Local seeds are

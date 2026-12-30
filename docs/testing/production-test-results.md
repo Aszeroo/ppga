@@ -4,10 +4,12 @@ Date: 2026-12-21. Target: `https://ppga.vercel.app`.
 Plan: [`production-test-plan.md`](production-test-plan.md).
 Phase 2 release: PR #160 squash-merged as `main@443a70f` (2026-12-21).
 
-**Rollout status: Phase 2 is live.** Production runs `main@443a70f` with 53
-applied migrations, head `20261224000100_badge_copy_cai.sql`. The rollout
-followed `docs/operations/runbook.md` and
-`docs/operations/release-checklist.md`; the recorded results are below.
+**Rollout status: Phase 2 is live; Phase 3 admin-only preview is live on top
+of it.** Production runs `main@04221fb` with 58 applied migrations, head
+`20261229000100_arcade_admin_preview.sql`; the Phase 3 results are recorded in
+the final section below. The Phase 2 rollout ran on `main@443a70f` with 53
+migrations and followed `docs/operations/runbook.md` and
+`docs/operations/release-checklist.md`; its recorded results are below.
 
 ## Superseded 2026-11-17 pass
 
@@ -123,3 +125,77 @@ These are pre-rollout results on the Phase 2 branch, not production results.
 - **Owner sign-off:** still pending in `docs/operations/decisions-signoff.md`;
   Vercel/Supabase dashboard log review and signed-in smoke remain owner-side
   checklist items.
+
+## Phase 3 admin-only preview rollout results (2026-12-30)
+
+- **Scope:** the owner asked to deploy Learning Arcade to production for
+  admins only so the owner/teacher can try the games; learners and teachers
+  must not see any game until a separate owner-approved publish step.
+- **Deployment:** PR #162 squash-merged as `main@04221fb`; Vercel production
+  promoted and the new `/api/admin/arcade/check` route returned 401 (instead of
+  the pre-deploy 404) within about two minutes of the merge.
+- **Pre-rollout backup:** `~/ppga-backups/auto/2026-12-30T01-16-21-753Z`
+  (41 files including manifest, 37 tables, 53 migrations, 1776.1 KB;
+  directory mode 700, files mode 600; SHA-256 verified 40/40 OK).
+- **Pre-apply state:** 53 migrations, head `20261224000100_badge_copy_cai.sql`;
+  no `ppg_games`/`ppg_game_items`/`ppg_game_attempts` tables; 31 users and 31
+  profiles (27 learners, 3 teachers, 1 admin; 27 learners consented); 478 XP
+  ledger rows totaling 55,200 XP; audit 386; pretest 24; missions 255;
+  attendance records 0.
+- **Local verification (clean reset, 58 migrations):** typecheck and lint
+  clean; `validate:thai` 0 failures over 1606 leaves; `validate:copy` 0 over
+  1606; `validate-content.py --mode replay --strict` 0 findings / 3036 values
+  / 65 blueprints / 58 migrations and `--self-test` OK; `--mode live --strict`
+  0 / 2952; full `npx vitest run --maxWorkers=2` **162 files, 1154 passed,
+  2 skipped, 0 failed**; `npm run build` succeeds; Playwright e2e **37
+  passed**; PR #162 CI Typecheck, Tests, Critical journey E2E (6m37s), and
+  Vercel all pass.
+- **Migrations applied (five, each one transaction with its
+  `schema_migrations` row, HTTP 201):**
+  `20261225000100_learning_arcade_schema`,
+  `20261225000200_learning_arcade_mvp_content`,
+  `20261226000100_arcade_gamefeel`,
+  `20261228000100_learning_arcade_chapter_games`,
+  `20261229000100_arcade_admin_preview`. Post-apply: **58** migrations, head
+  `20261229000100`, 58/58 match the repository. `supabase/seed.sql` was not
+  run in production, so every game stays `draft`.
+- **Production data:** 9 games / 54 items, **all 9 `draft`, 0 published**;
+  0 game attempts; 0 `game_clear` XP rows. Baseline unchanged after apply and
+  after the preview RPC probes: 31 users/profiles, 478 XP rows / 55,200 XP,
+  audit 386, attendance 0.
+- **Grants and role boundaries:** all `ppg_game_*` functions are security
+  definer; anon and service_role execute is revoked on the learner and admin
+  preview RPCs (authenticated only; `ppg_game_daily_xp` remains a
+  service_role-only helper). Verified with signed SQL transactions:
+  - admin `ppg_game_admin_catalog()` returns 9 rows, all `draft`;
+  - admin `ppg_game_admin_start('chapter-04-text-doctor')` returns the
+    client-safe item payload with `best {0,0}`;
+  - admin `ppg_game_admin_check_item` works and returns `correct_answer` plus
+    `explanation_th`; admin `ppg_game_admin_submit` with perfect answers
+    returned score 1000, passed, `best {1000,3,is_personal_best:false}`,
+    `reward {reason:'preview', xp_awarded:0, daily_xp:0, daily_cap:50}` and no
+    writes;
+  - learner `ppg_game_catalog()` returns 0 rows; learner
+    `ppg_game_start`/`ppg_game_submit` on a draft game returns
+    `game_not_found`; learner `ppg_game_admin_start` returns `denied`;
+  - teacher `ppg_game_admin_catalog` raises `permission_denied`; anonymous
+    calls get `permission denied for function`.
+- **Automated probe:** `bash scripts/verify-production.sh ywbpefrcepgvkgchruhk`
+  -> `Automated checks: all pass`; `/login` TTFB about 0.45s;
+  `x-vercel-id: sin1::iad1` (D6 pending, no region claim).
+- **New route and API probes (anonymous):** `/admin/arcade`,
+  `/admin/arcade/chapter-04-text-doctor`, and `/arcade` return 307 to `/login`
+  with `private, no-store`, CSP, nosniff, and `X-Frame-Options: DENY`;
+  `POST /api/admin/arcade/check` and `/api/admin/arcade/submit` return 401
+  `{"ok":false,"detail":"unauthorized"}` with `private, no-store`; a foreign
+  `Origin` returns 403 `{"ok":false,"detail":"origin_not_allowed"}` before
+  auth.
+- **Owner preview steps:** sign in at `https://ppga.vercel.app/login` with
+  the admin account, open `/arcade` and use the admin-only
+  "ทดลองเล่นเกม (Admin Preview)" entry, or open `/admin/arcade` directly.
+  Preview runs write no XP, attempts, or stats; learners and teachers see no
+  games.
+- **Pending:** D7 content review, D8 reward/answer-oracle policy, and D9 scope
+  sign-off; publishing games to learners needs a separate approved publish
+  step; GAME-06 (arcade board/teacher summary) and GAME-08 (class pilot) are
+  not built; D3 `/gallery` and D6 region remain pending.

@@ -46,15 +46,18 @@ repo's documented gates.
 | Local runtime spot checks | security headers, no `x-powered-by`, cross-site export 403, no prefetch RSC wave on `/course`, Thai 404, `/api/health` | |
 | Secret hygiene | `git status --short`; no `.env*` staged, no secret values in diff or logs | |
 
-Known baseline note (2026-12-21, Phase 2 PR #160 / closeout): unit/component
-suite has 100 test files and 648 tests passing; e2e passed 34 tests, including
-`06-route-crawl` and `07-perf-budget`; the full `npx vitest run --maxWorkers=4`
-on a freshly reset local stack passes 128 files / 820 tests with 2 skipped and 0
-failed (the two previously stale seam files were repaired and are included in
-`npm run test:seam`); lint is clean; the production build succeeded; PR #160 CI
-is green. Record any new failure by file and test. Include build output showing
-the static metadata routes (`/icon.svg`, `/manifest.webmanifest`, `/robots.txt`,
-`/sitemap.xml`) when a release touches them.
+Known baseline note (2026-12-30, Phase 3 admin-preview rollout PR #162): full
+`npx vitest run --maxWorkers=2` on a freshly reset local stack (58 migrations)
+passes **162 files / 1154 tests with 2 skipped and 0 failed**; Playwright e2e
+passes **37 tests** (including `/admin/arcade` anon redirect, role doors, and
+the admin preview entry on `/arcade`); `validate-content.py --strict` passes
+replay (3036 values) and live (2952 values) with the self-test OK; lint and
+typecheck are clean; the production build succeeds; PR #162 CI is green.
+Earlier baseline (2026-12-21, Phase 2 PR #160): 128 files / 820 tests passed
+and 34 e2e passed. Record any new failure by file and test. Include build
+output showing the static metadata routes (`/icon.svg`,
+`/manifest.webmanifest`, `/robots.txt`, `/sitemap.xml`) when a release touches
+them.
 
 ## Backup, migrations, and invariants
 
@@ -77,14 +80,17 @@ the static metadata routes (`/icon.svg`, `/manifest.webmanifest`, `/robots.txt`,
 | | | | |
 | | | | |
 
-- [ ] Pre-apply count and head recorded (production before Phase 2: 52
-      migrations, head `20261223000200_lesson_read_completion_gate.sql`; after
-      the Phase 2 rollout: 53, head `20261224000100_badge_copy_cai.sql`)
+- [ ] Pre-apply count and head recorded (production before the 2026-12-30
+      admin-preview rollout: 53 migrations, head
+      `20261224000100_badge_copy_cai.sql`; after it: 58, head
+      `20261229000100_arcade_admin_preview.sql`)
 - [ ] Migration SQL applied through the Management API in one transaction,
       wrapped `BEGIN` ... `INSERT INTO supabase_migrations.schema_migrations
-      (version, name)` ... `COMMIT`
-- [ ] Post-apply count and head match the repo migration count (53 at repo head
-      `20261224000100_badge_copy_cai.sql` after Phase 2 rollout)
+      (version, name)` ... `COMMIT` (strip a migration file's own outer
+      `BEGIN;`/`COMMIT;` wrapper so the body and history row share one
+      transaction)
+- [ ] Post-apply count and head match the repo migration count (58 at repo head
+      `20261229000100_arcade_admin_preview.sql` after the 2026-12-30 rollout)
 - [ ] Database checks recorded (security-definer functions, dropped direct
       write policies, answer-key/reward grants, copy rows)
 
